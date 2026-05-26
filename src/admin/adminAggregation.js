@@ -1,12 +1,15 @@
 import { getScopedCellNames } from './adminScope'
+import { normalizeOperationalCell } from '../utils/v2Contracts.mjs'
+import { inferCongestedFromKpis } from '../utils/v2Contracts.mjs'
+import { normalizeAdminNames, normalizeDelegationName, normalizeGovernorateName } from './adminNaming'
 
 export const METRIC_MODES = [
-  { id: 'congestion_rate', label: 'Congestion Rate', unit: '%' },
-  { id: 'avg_prb', label: 'Avg PRB Load', unit: '%' },
-  { id: 'avg_throughput', label: 'Avg Throughput', unit: 'Mbps' },
-  { id: 'avg_cqi', label: 'Avg CQI', unit: '' },
-  { id: 'lost_traffic', label: 'Lost Traffic', unit: 'GB' },
-  { id: 'recoverable_traffic', label: 'Recoverable Traffic', unit: 'GB' },
+  { id: 'congestion_rate', label: 'Taux de congestion', unit: '%' },
+  { id: 'avg_prb', label: 'Charge PRB moyenne', unit: '%' },
+  { id: 'avg_throughput', label: 'Débit moyen', unit: 'Mbps' },
+  { id: 'avg_cqi', label: 'CQI moyen', unit: '' },
+  { id: 'lost_traffic', label: 'Trafic perdu', unit: 'GB' },
+  { id: 'recoverable_traffic', label: 'Trafic récupérable', unit: 'GB' },
 ]
 
 function num(value, fallback = 0) {
@@ -14,36 +17,24 @@ function num(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
+function isCongestedBySourceRules(cell) {
+  const prbLoad = num(cell?.prb_load)
+  const throughputKbps = num(cell?.throughput_kbps) || (num(cell?.throughput) * 1000)
+  const activeUsers = num(cell?.active_users)
+  return inferCongestedFromKpis({ prbLoad, throughputKbps, activeUsers })
+}
+
 export function normalizeObservation(base = {}, obs = {}) {
-  const prb = num(obs.prb_load ?? obs.prb ?? obs.dl_prb_load ?? obs.load, 0)
-  const throughputRaw = num(obs.throughput ?? obs.dl_throughput ?? obs.user_throughput ?? obs.avg_throughput, 0)
-  return {
-    cell_name: obs.cell_name,
-    site_name: base.enodeb_name || base.site_name || '',
-    longitude: num(base.longitude, null),
-    latitude: num(base.latitude, null),
-    azimuth: num(base.azimuth, 0),
-    frequency_band: base.frequency_band ?? null,
-    localcell_id: base.localcell_id ?? null,
-    prb_load: prb,
-    throughput: throughputRaw > 1000 ? throughputRaw / 1000 : throughputRaw,
-    cqi: num(obs.cqi ?? obs.avg_cqi, 0),
-    active_users: num(obs.active_users ?? obs.rrc_connected_users ?? obs.users ?? obs.rrc_users ?? obs.traffic, 0),
-    rrc_users: num(obs.rrc_users ?? obs.rrc_connected_users ?? obs.active_users, 0),
-    ta: num(obs.ta ?? obs.avg_ta ?? obs.timing_advance, 0),
-    traffic: num(obs.traffic ?? obs.data_traffic ?? obs.dl_traffic_gb, 0),
-    congested: Boolean(obs.congested) || prb >= 85,
-    health: num(obs.health ?? obs.health_score, Math.max(0, 100 - Math.max(0, prb - 50) * 1.4)),
-    lost_traffic: num(obs.lost_traffic ?? obs.lost_gb ?? obs.potential_lost_gb, 0),
-    recoverable_traffic: num(obs.recoverable_traffic ?? obs.recoverable_gb, 0),
-  }
+  return normalizeOperationalCell(base, obs, null)
 }
 
 export function buildCells(baseline = {}, observations = {}, adminCellIndex = {}) {
   return Object.entries(baseline).map(([cellName, base]) => ({
     ...normalizeObservation(base, { ...(observations[cellName] || {}), cell_name: cellName }),
     cell_name: cellName,
-    admin: adminCellIndex[cellName] || null,
+    // Keep baseline admin mapping as fallback when cell index does not contain
+    // generated/mock cells yet.
+    admin: normalizeAdminNames(adminCellIndex[cellName] || base?.admin || null),
   }))
 }
 
@@ -63,7 +54,7 @@ function weightedAverage(cells, key, weightKey = 'active_users') {
 
 export function aggregateCells(cells = [], label = 'Scope') {
   const observed = cells.length
-  const congested = cells.filter((cell) => cell.congested || num(cell.prb_load) >= 85).length
+  const congested = cells.filter((cell) => cell.congested || isCongestedBySourceRules(cell)).length
   const activeUsers = cells.reduce((sum, cell) => sum + num(cell.active_users), 0)
   const traffic = cells.reduce((sum, cell) => sum + num(cell.traffic), 0)
   const sites = new Set(cells.map((cell) => cell.site_name).filter(Boolean)).size
@@ -107,20 +98,37 @@ export function aggregateDelegationScope(cells, delegationId) {
   return aggregateCells(cells.filter((cell) => cell.admin?.deleg_id === delegationId), delegationId)
 }
 
+function groupCellsByAdmin(cells = [], key) {
+  const grouped = new Map()
+  for (const cell of cells) {
+    const id = cell.admin?.[key]
+    if (!id) continue
+    if (!grouped.has(id)) grouped.set(id, [])
+    grouped.get(id).push(cell)
+  }
+  return grouped
+}
+
 export function rankGovernorates(cells, registry, metricMode = 'congestion_rate') {
+  const cellsByGov = groupCellsByAdmin(cells, 'gov_id')
   return (registry?.governorates || []).map((gov) => {
-    const scoped = cells.filter((cell) => cell.admin?.gov_id === gov.gov_id)
-    return { ...gov, ...aggregateCells(scoped, gov.gov_name), id: gov.gov_id, name: gov.gov_name, value: metricValue(aggregateCells(scoped), metricMode) }
+    const scoped = cellsByGov.get(gov.gov_id) || []
+    const govName = normalizeGovernorateName(gov.gov_name)
+    const agg = aggregateCells(scoped, govName)
+    return { ...gov, gov_name: govName, ...agg, id: gov.gov_id, name: govName, value: metricValue(agg, metricMode) }
   }).sort((a, b) => b.value - a.value)
 }
 
 export function rankDelegations(cells, registry, governorateId, metricMode = 'congestion_rate') {
+  const cellsByDelegation = groupCellsByAdmin(cells, 'deleg_id')
   return (registry?.delegations || [])
     .filter((deleg) => !governorateId || deleg.gov_id === governorateId)
     .map((deleg) => {
-      const scoped = cells.filter((cell) => cell.admin?.deleg_id === deleg.deleg_id)
-      const agg = aggregateCells(scoped, deleg.deleg_name)
-      return { ...deleg, ...agg, id: deleg.deleg_id, name: deleg.deleg_name, value: metricValue(agg, metricMode) }
+      const scoped = cellsByDelegation.get(deleg.deleg_id) || []
+      const delegName = normalizeDelegationName(deleg.deleg_name)
+      const govName = normalizeGovernorateName(deleg.gov_name)
+      const agg = aggregateCells(scoped, delegName)
+      return { ...deleg, deleg_name: delegName, gov_name: govName, ...agg, id: deleg.deleg_id, name: delegName, value: metricValue(agg, metricMode) }
     })
     .sort((a, b) => b.value - a.value)
 }
@@ -151,83 +159,76 @@ export function formatMetric(value, digits = 1) {
 }
 
 export function diagnoseCell(cell) {
-  if (!cell) return 'Select a cell to calculate multi-KPI diagnosis.'
-  const highPrb = cell.prb_load >= 85
+  if (!cell) return 'Sélectionnez une cellule pour calculer le diagnostic multi-KPI.'
+  const highPrb = cell.prb_load >= 80
   const lowThroughput = cell.throughput > 0 && cell.throughput < 15
   const lowCqi = cell.cqi > 0 && cell.cqi < 8
   const goodThroughput = cell.throughput >= 15
   const goodCqi = cell.cqi >= 9
   const highTa = cell.ta >= 2.5
-  if (highPrb && lowThroughput && lowCqi && highTa) return 'High PRB, low throughput, low CQI and elevated TA indicate edge coverage or interference pressure.'
-  if (highPrb && lowThroughput && !lowCqi) return 'High PRB with low throughput and acceptable CQI indicates capacity pressure.'
-  if (highPrb && goodThroughput && goodCqi) return 'The cell is loaded but throughput and CQI remain acceptable in this slice.'
-  if (highPrb) return 'PRB is elevated; compare with recurring busy-hour patterns before treating it as structural congestion.'
-  if (lowThroughput && lowCqi) return 'Throughput and CQI degradation suggest radio quality or interference review.'
-  return 'No severe multi-KPI fault pattern detected in the selected time slice.'
+  if (highPrb && lowThroughput && lowCqi && highTa) return 'PRB élevée, débit faible, CQI faible et TA élevée : vérifier couverture de bord de cellule ou interférence.'
+  if (highPrb && lowThroughput && !lowCqi) return 'PRB élevée avec débit faible et CQI acceptable : pression capacitaire probable.'
+  if (highPrb && goodThroughput && goodCqi) return 'Cellule chargée, mais débit et CQI restent acceptables sur cette tranche.'
+  if (highPrb) return 'PRB élevée : comparer avec les heures critiques récurrentes avant de conclure à une congestion structurelle.'
+  if (lowThroughput && lowCqi) return 'Débit et CQI dégradés : revue qualité radio ou interférence recommandée.'
+  return 'Aucun défaut multi-KPI sévère détecté sur cette tranche.'
 }
 
 export function classifyRanIssue(cellOrScope) {
-  if (!cellOrScope) return { issue: 'No data', severity: 'unknown', confidence: 0, evidence: [] }
+  if (!cellOrScope) return { issue: 'No data', severity: 'unknown', evidence: [] }
   
   const prb = num(cellOrScope.prb_load || cellOrScope.avg_prb)
   const throughput = num(cellOrScope.throughput || cellOrScope.avg_throughput)
+  const throughputKbps = num(cellOrScope.throughput_kbps) || (throughput > 0 ? throughput * 1000 : 0)
   const cqi = num(cellOrScope.cqi || cellOrScope.avg_cqi)
   const ta = num(cellOrScope.ta || cellOrScope.avg_ta)
+  const activeUsers = num(cellOrScope.active_users || cellOrScope.active_users_at_peak)
   const recurrence = num(cellOrScope.recurrence_ratio || 0)
+  const congestedByRules = inferCongestedFromKpis({ prbLoad: prb, throughputKbps, activeUsers })
   
   const evidence = []
   let issue = 'Normal'
   let severity = 'low'
-  let confidence = 0.5
   
-  if (!prb && !throughput && !cqi && !num(cellOrScope.active_users || cellOrScope.active_users_at_peak)) {
+  if (!prb && !throughput && !cqi && !activeUsers) {
     issue = 'Telemetry/Data Gap'
     severity = 'unknown'
-    confidence = 0.8
-    evidence.push('Missing PRB, throughput, CQI or user samples')
-  } else if (prb >= 85 && (!throughput || !cqi)) {
+    evidence.push('KPI PRB, débit, CQI ou utilisateurs manquants')
+  } else if (prb >= 80 && (!throughput || !cqi)) {
     issue = 'Telemetry/Data Gap'
     severity = 'unknown'
-    confidence = 0.75
-    evidence.push('PRB is high but throughput or CQI evidence is missing')
-  } else if (prb >= 85 && throughput < 15 && cqi < 8 && ta >= 2.5) {
+    evidence.push('PRB élevée avec débit ou CQI incomplet')
+  } else if (congestedByRules && throughput < 15 && cqi < 8 && ta >= 2.5) {
     issue = 'Edge/Interference Pressure'
     severity = 'critical'
-    confidence = 0.9
-    evidence.push('High PRB', 'Low throughput', 'Low CQI', 'Elevated TA')
+    evidence.push('PRB élevée', 'Débit faible', 'CQI faible', 'TA élevée')
   } else if (recurrence > 0.6 && prb >= 70) {
     issue = 'Structural Busy-Hour Pattern'
     severity = 'high'
-    confidence = 0.82
-    evidence.push(`Recurrent ${Math.round(recurrence * 100)}% of observations`, 'Busy-hour pressure repeats')
-  } else if (prb >= 85 && throughput < 15 && cqi >= 8) {
+    evidence.push(`Récurrent sur ${Math.round(recurrence * 100)}% des observations`, 'Pression répétée en heure critique')
+  } else if (congestedByRules && throughput < 15 && cqi >= 8) {
     issue = 'Capacity Pressure'
     severity = 'high'
-    confidence = 0.85
-    evidence.push('High PRB', 'Low throughput', 'CQI acceptable')
-  } else if (prb >= 85 && throughput >= 15 && cqi >= 8) {
+    evidence.push('PRB élevée', 'Débit faible', 'CQI acceptable')
+  } else if (congestedByRules && throughput >= 15 && cqi >= 8) {
     issue = 'Loaded but Acceptable'
     severity = 'medium'
-    confidence = 0.7
-    evidence.push('High PRB', 'Throughput acceptable', 'CQI acceptable')
-  } else if (recurrence < 0.2 && prb >= 85) {
+    evidence.push('PRB élevée', 'Débit acceptable', 'CQI acceptable')
+  } else if (recurrence < 0.2 && prb >= 80) {
     issue = 'Temporary Spike / Anomaly'
     severity = 'medium'
-    confidence = 0.65
-    evidence.push(`Low recurrence ${Math.round(recurrence * 100)}%`, 'High load is not persistent')
+    evidence.push(`Récurrence faible ${Math.round(recurrence * 100)}%`, 'Charge élevée non persistante')
   } else if (prb > 60 && throughput < 15 && cqi < 8) {
     issue = 'QoS Degradation Trend'
     severity = 'medium'
-    confidence = 0.68
-    evidence.push('Moderate PRB elevation', 'Low throughput', 'Low CQI')
+    evidence.push('PRB modérément élevée', 'Débit faible', 'CQI faible')
   } else if (prb > 60 && throughput >= 15 && cqi >= 8) {
     issue = 'Loaded but Acceptable'
     severity = 'low'
-    confidence = 0.62
-    evidence.push('Moderate PRB elevation', 'Throughput acceptable', 'CQI acceptable')
+    evidence.push('PRB modérément élevée', 'Débit acceptable', 'CQI acceptable')
   }
   
-  return { issue, severity, confidence, evidence }
+  return { issue, severity, evidence }
 }
 
 export function computeRecurrenceMetrics(rows = []) {
@@ -249,17 +250,17 @@ export function buildWhyCritical({ summary = {}, peakPayload = {}, peakRows = []
   const peak = peakPayload?.summary || peakRows?.[0] || null
   const recurrence = peakRows?.length ? computeRecurrenceMetrics(peakRows).recurrence_ratio : num(peak?.recurrence_ratio)
 
-  if (congestionRate > 0) rows.push(`${formatMetric(congestionRate)}% congested cells`)
-  if (prb >= 70) rows.push(`PRB pressure at ${formatMetric(prb)}%`)
-  if (throughput > 0 && throughput < 15) rows.push(`Low throughput at ${formatMetric(throughput)} Mbps`)
-  if (cqi > 0 && cqi < 8) rows.push(`CQI degradation at ${formatMetric(cqi)}`)
-  if (peak?.peak_hour) rows.push(`Peak at ${peak.peak_hour}`)
-  if (recurrence > 0) rows.push(`${formatMetric(recurrence * 100, 0)}% busy-hour recurrence`)
-  if (summary.congested_cells || summary.delegations) rows.push(`${summary.congested_cells || 0} affected cells across ${summary.delegations || 0} zones`)
-  if (issue?.issue && issue.issue !== 'Normal') rows.push(`Likely cause: ${issue.issue}`)
-  for (const warning of warnings.slice(0, 2)) rows.push(`Data warning: ${warning}`)
+  if (congestionRate > 0) rows.push(`${formatMetric(congestionRate)}% cellules congestionnées`)
+  if (prb >= 70) rows.push(`Pression PRB à ${formatMetric(prb)}%`)
+  if (throughput > 0 && throughput < 15) rows.push(`Débit faible ? ${formatMetric(throughput)} Mbps`)
+  if (cqi > 0 && cqi < 8) rows.push(`CQI dégradé à ${formatMetric(cqi)}`)
+  if (peak?.peak_hour) rows.push(`Pic à ${peak.peak_hour}`)
+  if (recurrence > 0) rows.push(`${formatMetric(recurrence * 100, 0)}% récurrence heure critique`)
+  if (summary.congested_cells || summary.delegations) rows.push(`${summary.congested_cells || 0} cellules touchées sur ${summary.delegations || 0} zones`)
+  if (issue?.issue && issue.issue !== 'Normal') rows.push(`Cause probable : ${issue.issue}`)
+  for (const warning of warnings.slice(0, 2)) rows.push(`Alerte données : ${warning}`)
 
-  return rows.length ? rows : ['No critical pattern detected for the current scope.']
+  return rows.length ? rows : ['Aucun signal critique détecté pour le périmètre courant.']
 }
 
 export function computeConfidence({ cells = [], summary = {}, peakRows = [], dataMode = 'real', timeIndex = [], reconciliation = {} } = {}) {
@@ -280,14 +281,14 @@ export function computeConfidence({ cells = [], summary = {}, peakRows = [], dat
   score = Math.max(0, Math.min(100, score))
 
   const reasons = []
-  reasons.push(`${formatMetric(total, 0)} scoped cells`)
-  if (missingKpi) reasons.push(`${formatMetric((missingKpi / total) * 100, 0)}% missing KPI fields`)
-  if (unmatched) reasons.push(`${unmatched} cells need spatial review`)
-  if (dataMode === 'mock') reasons.push('Mock demo mode reduces operational confidence')
-  if (Array.isArray(timeIndex)) reasons.push(`${timeIndex.length} time slices available`)
-  if (peakRows.length) reasons.push(`${formatMetric(recurrence * 100, 0)}% recurrence consistency`)
+  reasons.push(`${formatMetric(total, 0)} cellules du périmètre`)
+  if (missingKpi) reasons.push(`${formatMetric((missingKpi / total) * 100, 0)}% KPI manquants`)
+  if (unmatched) reasons.push(`${unmatched} cellules à revoir spatialement`)
+  if (dataMode === 'mock') reasons.push('Jeu de démonstration : confiance opérationnelle réduite')
+  if (Array.isArray(timeIndex)) reasons.push(`${timeIndex.length} tranches horaires disponibles`)
+  if (peakRows.length) reasons.push(`${formatMetric(recurrence * 100, 0)}% cohérence de récurrence`)
 
-  return { score, label: score >= 75 ? 'High' : score >= 50 ? 'Medium' : 'Low', reasons }
+  return { score, label: score >= 75 ? 'élevée' : score >= 50 ? 'Moyenne' : 'Faible', reasons }
 }
 
 export function computeDataQuality({ data = {}, cells = [], timeIndex = [], peakPayload = {}, dataMode = 'real' } = {}) {
@@ -317,11 +318,11 @@ export function computeDataQuality({ data = {}, cells = [], timeIndex = [], peak
 
 export function computeSliceDelta(currentCells = [], previousCells = []) {
   if (!previousCells.length) {
-    return { available: false, reason: 'No previous time slice available for comparison.' }
+    return { available: false, reason: 'Aucune tranche précédente disponible pour comparaison.' }
   }
   const prevByName = new Map(previousCells.map((cell) => [cell.cell_name, cell]))
   const comparable = currentCells.map((cell) => ({ current: cell, previous: prevByName.get(cell.cell_name) })).filter((pair) => pair.previous)
-  if (!comparable.length) return { available: false, reason: 'Previous slice has no comparable cells for this scope.' }
+  if (!comparable.length) return { available: false, reason: 'La tranche précédente ne contient pas de cellules comparables sur ce périmètre.' }
   const becameCongested = comparable.filter(({ current, previous }) => current.congested && !previous.congested)
   const recovered = comparable.filter(({ current, previous }) => !current.congested && previous.congested)
   const worsened = comparable.filter(({ current, previous }) => num(current.prb_load) - num(previous.prb_load) >= 10 || num(previous.throughput) - num(current.throughput) >= 5)
@@ -344,7 +345,7 @@ export function computeSliceDelta(currentCells = [], previousCells = []) {
   }
 }
 
-export function buildAnalyticalReport({ scope = {}, timestamp = '', summary = {}, peakPayload = {}, peakRows = [], issue = {}, whyCritical = [], confidence = {}, dataQuality = {}, topRows = [] } = {}) {
+export function buildAnalyticalReport({ scope = {}, timestamp = '', summary = {}, peakPayload = {}, peakRows = [], issue = {}, whyCritical = [], dataQuality = {}, topRows = [] } = {}) {
   return {
     title: 'NetVision analytical scope report',
     generated_at: new Date().toISOString(),
@@ -365,7 +366,6 @@ export function buildAnalyticalReport({ scope = {}, timestamp = '', summary = {}
     },
     qos_diagnosis: issue,
     why_critical: whyCritical,
-    confidence,
     data_quality_warnings: dataQuality?.warnings || [],
     top_affected: topRows.slice(0, 8),
   }

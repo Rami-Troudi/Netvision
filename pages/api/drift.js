@@ -1,257 +1,126 @@
 import path from 'path'
-import { stat } from 'fs/promises'
-import { ParquetReader } from 'parquetjs-lite'
+import { readFile } from 'fs/promises'
 import { enforceRateLimit, requireAuthenticatedRequest } from './_lib/security'
+import { getRuntimeDataRoot } from './_lib/dataMode'
 
-const VAL_PREDICTIONS_PATH = path.resolve(process.cwd(), 'runtime_data', 'model_assets', 'val_predictions.parquet')
-
-const DEFAULT_ABS_THRESHOLD = Number.parseFloat(process.env.DRIFT_ABS_PRB_THRESHOLD || '15')
-const DEFAULT_PCT_THRESHOLD = Number.parseFloat(process.env.DRIFT_PCT_PRB_THRESHOLD || '30')
-const DEFAULT_LIMIT = 100
-
-let driftCache = {
-  mtimeMs: 0,
-  rows: [],
+function n(value, fallback = 0) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
 }
 
-export const config = {
-  api: {
-    bodyParser: false,
-    responseLimit: false,
-  },
-}
-
-function parseNumber(value) {
-  const n = Number(value)
-  return Number.isFinite(n) ? n : null
-}
-
-function parseDate(value) {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) return value
-  const asDate = new Date(value)
-  return Number.isNaN(asDate.getTime()) ? null : asDate
-}
-
-function isBigIntMixError(error) {
-  const message = error instanceof Error ? error.message : String(error || '')
-  const normalized = message.toLowerCase()
-  return normalized.includes('cannot mix bigint') || normalized.includes('bigint')
-}
-
-async function safeCursorNext(cursor) {
-  try {
-    return await cursor.next()
-  } catch (error) {
-    if (!isBigIntMixError(error)) {
-      throw error
-    }
-
-    console.warn('Drift parquet decode hit BigInt incompatibility; returning partial/empty alerts for this cycle.')
-    return null
-  }
-}
-
-function parsePositiveNumber(raw, fallbackValue) {
-  const parsed = Number.parseFloat(String(raw ?? ''))
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackValue
-}
-
-function parseLimit(raw) {
-  const parsed = Number.parseInt(String(raw ?? ''), 10)
-  if (!Number.isInteger(parsed) || parsed <= 0) return DEFAULT_LIMIT
-  return Math.min(parsed, 2000)
-}
-
-function getSeverity(absDelta, pctDelta, absThreshold, pctThreshold) {
-  if (absDelta >= absThreshold * 2 || pctDelta >= pctThreshold * 2) return 'critical'
-  if (absDelta >= absThreshold || pctDelta >= pctThreshold) return 'high'
-  return 'medium'
-}
-
-async function computeDriftRows() {
-  const byCell = new Map()
-  const reader = await ParquetReader.openFile(VAL_PREDICTIONS_PATH)
-
-  try {
-    const cursor = reader.getCursor()
-    let record = await safeCursorNext(cursor)
-
-    while (record) {
-      const cellName = String(record?.CELLNAME || '').trim()
-      const enodeb = String(record?.ENODEB_NAME || '').trim()
-      const actualPrb = parseNumber(record?.y_true_prb)
-      const predictedPrb = parseNumber(record?.y_pred_prb)
-      const timestamp = parseDate(record?.DATE_ID)
-
-      if (!cellName || actualPrb === null || predictedPrb === null) {
-        record = await safeCursorNext(cursor)
-        continue
-      }
-
-      const absDelta = Math.abs(actualPrb - predictedPrb)
-      const pctDelta = (absDelta / Math.max(1, Math.abs(predictedPrb))) * 100
-
-      let bucket = byCell.get(cellName)
-      if (!bucket) {
-        bucket = {
-          cell_name: cellName,
-          enodeb_name: enodeb,
-          samples: 0,
-          abs_delta_sum: 0,
-          pct_delta_sum: 0,
-          max_abs_delta: 0,
-          max_pct_delta: 0,
-          last_timestamp: null,
-          last_actual_prb: null,
-          last_predicted_prb: null,
-          last_abs_delta: null,
-          last_pct_delta: null,
-        }
-        byCell.set(cellName, bucket)
-      }
-
-      bucket.samples += 1
-      bucket.abs_delta_sum += absDelta
-      bucket.pct_delta_sum += pctDelta
-      if (absDelta > bucket.max_abs_delta) bucket.max_abs_delta = absDelta
-      if (pctDelta > bucket.max_pct_delta) bucket.max_pct_delta = pctDelta
-
-      if (!timestamp || !Number.isFinite(timestamp.getTime())) {
-        record = await safeCursorNext(cursor)
-        continue
-      }
-
-      const lastTs = bucket.last_timestamp ? new Date(bucket.last_timestamp) : null
-      if (!lastTs || timestamp.getTime() >= lastTs.getTime()) {
-        bucket.last_timestamp = timestamp.toISOString()
-        bucket.last_actual_prb = Number(actualPrb.toFixed(4))
-        bucket.last_predicted_prb = Number(predictedPrb.toFixed(4))
-        bucket.last_abs_delta = Number(absDelta.toFixed(4))
-        bucket.last_pct_delta = Number(pctDelta.toFixed(4))
-      }
-
-      record = await safeCursorNext(cursor)
-    }
-  } finally {
-    await reader.close()
-  }
-
-  const rows = Array.from(byCell.values()).map((bucket) => {
-    const meanAbs = bucket.samples ? bucket.abs_delta_sum / bucket.samples : 0
-    const meanPct = bucket.samples ? bucket.pct_delta_sum / bucket.samples : 0
-    return {
-      cell_name: bucket.cell_name,
-      enodeb_name: bucket.enodeb_name,
-      samples: bucket.samples,
-      mean_abs_delta: Number(meanAbs.toFixed(4)),
-      mean_pct_delta: Number(meanPct.toFixed(4)),
-      max_abs_delta: Number(bucket.max_abs_delta.toFixed(4)),
-      max_pct_delta: Number(bucket.max_pct_delta.toFixed(4)),
-      last_timestamp: bucket.last_timestamp,
-      last_actual_prb: bucket.last_actual_prb,
-      last_predicted_prb: bucket.last_predicted_prb,
-      last_abs_delta: bucket.last_abs_delta,
-      last_pct_delta: bucket.last_pct_delta,
-    }
-  })
-
-  rows.sort((a, b) => {
-    const aDelta = Number(a.last_abs_delta || 0)
-    const bDelta = Number(b.last_abs_delta || 0)
-    if (bDelta !== aDelta) return bDelta - aDelta
-    return b.mean_abs_delta - a.mean_abs_delta
-  })
-
-  return rows
-}
-
-async function loadDriftRows() {
-  let info
-  try {
-    info = await stat(VAL_PREDICTIONS_PATH)
-  } catch (err) {
-    if (err?.code === 'ENOENT') {
-      return null
-    }
-    throw err
-  }
-
-  if (driftCache.rows.length && driftCache.mtimeMs === info.mtimeMs) {
-    return driftCache.rows
-  }
-
-  const rows = await computeDriftRows()
-  driftCache = {
-    mtimeMs: info.mtimeMs,
-    rows,
-  }
-  return rows
+function keyOf(cell, ts) {
+  return `${cell}::${ts}`
 }
 
 export default async function handler(req, res) {
   if (!requireAuthenticatedRequest(req, res)) return
   if (!enforceRateLimit(req, res, { keyPrefix: 'drift', maxRequests: 20, windowMs: 60_000 })) return
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
 
-  if (req.method !== 'GET') {
-    return res.status(405).json({ error: 'Method not allowed' })
-  }
-
-  const absThreshold = parsePositiveNumber(req.query?.abs_threshold, DEFAULT_ABS_THRESHOLD)
-  const pctThreshold = parsePositiveNumber(req.query?.pct_threshold, DEFAULT_PCT_THRESHOLD)
-  const limit = parseLimit(req.query?.limit)
+  const absThreshold = Math.max(1, Number.parseFloat(String(req.query?.abs_threshold ?? '15')) || 15)
+  const pctThreshold = Math.max(1, Number.parseFloat(String(req.query?.pct_threshold ?? '30')) || 30)
+  const limit = Math.max(1, Math.min(2000, Number.parseInt(String(req.query?.limit ?? '200'), 10) || 200))
 
   try {
-    const rows = await loadDriftRows()
-    if (rows === null) {
+    const { root, mode } = getRuntimeDataRoot()
+    const forecastIndexPath = path.resolve(root, 'forecast_index.json')
+    const timeIndexPath = path.resolve(root, 'time_index.json')
+    const [forecastIndexRaw, timeIndexRaw] = await Promise.all([
+      readFile(forecastIndexPath, 'utf8'),
+      readFile(timeIndexPath, 'utf8'),
+    ])
+    const forecastIndex = JSON.parse(forecastIndexRaw)
+    const timeIndex = JSON.parse(timeIndexRaw)
+    const timeSet = new Set((timeIndex?.timestamps || []).map((x) => x?.timestamp).filter(Boolean))
+    const entries = (forecastIndex || []).filter((x) => timeSet.has(x.timestamp)).slice(0, limit)
+    if (!entries.length) {
       return res.status(200).json({
-        generated_at: new Date().toISOString(),
-        source: 'runtime_data/model_assets/val_predictions.parquet',
         available: false,
-        reason: 'Drift model artifacts are not available for this runtime dataset.',
-        thresholds: {
-          abs_prb_delta: absThreshold,
-          pct_prb_delta: pctThreshold,
-        },
+        mode,
+        reason: 'Aucun overlap forecast/observed pour calculer le drift.',
+        thresholds: { abs_prb_delta: absThreshold, pct_prb_delta: pctThreshold },
         total_cells: 0,
         alert_cells: 0,
         alerts: [],
       })
     }
-
-    const enrichedRows = rows.map((row) => {
-      const absDelta = Number(row.last_abs_delta || 0)
-      const pctDelta = Number(row.last_pct_delta || 0)
-      const isAlert = absDelta >= absThreshold || pctDelta >= pctThreshold
-      return {
-        ...row,
-        is_alert: isAlert,
-        severity: getSeverity(absDelta, pctDelta, absThreshold, pctThreshold),
+    const agg = new Map()
+    for (const entry of entries) {
+      const forecastPath = path.resolve(root, 'forecast_data', entry.filename)
+      const observedPath = path.resolve(root, 'time_data', entry.filename.replace(/\.parquet$/i, '.json'))
+      let forecastObs = {}
+      let observedObs = {}
+      try {
+        forecastObs = JSON.parse(await readFile(forecastPath, 'utf8'))?.observations || {}
+      } catch { continue }
+      try {
+        observedObs = JSON.parse(await readFile(observedPath, 'utf8'))?.observations || {}
+      } catch { continue }
+      for (const [cell, f] of Object.entries(forecastObs)) {
+        const o = observedObs[cell]
+        if (!o) continue
+        const pred = n(f.prb_load ?? f.prb)
+        const actual = n(o.prb_load ?? o.prb)
+        const abs = Math.abs(actual - pred)
+        const pct = (abs / Math.max(1, Math.abs(pred))) * 100
+        const k = keyOf(cell, entry.timestamp)
+        agg.set(k, { cell_name: cell, timestamp: entry.timestamp, last_abs_delta: abs, last_pct_delta: pct, last_actual_prb: actual, last_predicted_prb: pred })
       }
-    })
+    }
+    const byCell = new Map()
+    for (const row of agg.values()) {
+      const prev = byCell.get(row.cell_name)
+      if (!prev) {
+        byCell.set(row.cell_name, { ...row, samples: 1, abs_sum: row.last_abs_delta, pct_sum: row.last_pct_delta, max_abs_delta: row.last_abs_delta })
+      } else {
+        prev.samples += 1
+        prev.abs_sum += row.last_abs_delta
+        prev.pct_sum += row.last_pct_delta
+        prev.max_abs_delta = Math.max(prev.max_abs_delta, row.last_abs_delta)
+        if (row.timestamp >= prev.timestamp) Object.assign(prev, row)
+      }
+    }
+    const rows = Array.from(byCell.values()).map((row) => {
+      const meanAbs = row.samples ? row.abs_sum / row.samples : 0
+      const meanPct = row.samples ? row.pct_sum / row.samples : 0
+      const isAlert = row.last_abs_delta >= absThreshold || row.last_pct_delta >= pctThreshold
+      const severity = row.last_abs_delta >= absThreshold * 2 || row.last_pct_delta >= pctThreshold * 2 ? 'critical' : (isAlert ? 'high' : 'medium')
+      return {
+        cell_name: row.cell_name,
+        samples: row.samples,
+        mean_abs_delta: Number(meanAbs.toFixed(2)),
+        mean_pct_delta: Number(meanPct.toFixed(2)),
+        max_abs_delta: Number(row.max_abs_delta.toFixed(2)),
+        last_timestamp: row.timestamp,
+        last_actual_prb: Number(row.last_actual_prb.toFixed(2)),
+        last_predicted_prb: Number(row.last_predicted_prb.toFixed(2)),
+        last_abs_delta: Number(row.last_abs_delta.toFixed(2)),
+        last_pct_delta: Number(row.last_pct_delta.toFixed(2)),
+        is_alert: isAlert,
+        severity,
+      }
+    }).sort((a, b) => b.last_abs_delta - a.last_abs_delta)
 
-    const alerts = enrichedRows
-      .filter((row) => row.is_alert)
-      .sort((a, b) => {
-        const delta = Number(b.last_abs_delta || 0) - Number(a.last_abs_delta || 0)
-        if (delta !== 0) return delta
-        return Number(b.mean_abs_delta || 0) - Number(a.mean_abs_delta || 0)
-      })
-      .slice(0, limit)
-
+    const alerts = rows.filter((r) => r.is_alert).slice(0, limit)
     return res.status(200).json({
-      generated_at: new Date().toISOString(),
-      source: 'runtime_data/model_assets/val_predictions.parquet',
       available: true,
-      thresholds: {
-        abs_prb_delta: absThreshold,
-        pct_prb_delta: pctThreshold,
-      },
-      total_cells: enrichedRows.length,
+      mode,
+      source: `${root}/forecast_data + ${root}/time_data`,
+      generated_at: new Date().toISOString(),
+      thresholds: { abs_prb_delta: absThreshold, pct_prb_delta: pctThreshold },
+      total_cells: rows.length,
       alert_cells: alerts.length,
       alerts,
     })
   } catch (err) {
-    console.error('Failed to compute drift alerts:', err)
-    return res.status(500).json({ error: 'Failed to compute drift alerts' })
+    return res.status(200).json({
+      available: false,
+      reason: err instanceof Error ? err.message : String(err),
+      thresholds: { abs_prb_delta: absThreshold, pct_prb_delta: pctThreshold },
+      total_cells: 0,
+      alert_cells: 0,
+      alerts: [],
+    })
   }
 }
+
