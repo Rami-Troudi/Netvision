@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "source_provider": "TUM",
+  "source_dataset": "Global Building Atlas",
+  "source_release": "2024",
+  "dataset_revision": "stage7-gba-v1",
+  "source_index": "https://huggingface.co/datasets/zhu-xlab/GBA.ODbLPolygon",
+  "license": "ODbL",
+  "crs": "EPSG:3857",
+  "tiles": [
+    {
+      "name": "e005_n35_e010_n30",
+      "bbox_wgs84": [5, 30, 10, 35],
+      "url": "https://huggingface.co/datasets/zhu-xlab/GBA.ODbLPolygon/resolve/main/africa/e005_n35_e010_n30.geojson",
+      "sha256": "2a54762be06c68f5425cd4810bfe9a97b015985a391859796db629327b0b1cd4",
+      "bytes": 135447812,
+      "feature_count": 250531
+    },
+    {
+      "name": "e005_n40_e010_n35",
+      "bbox_wgs84": [5, 35, 10, 40],
+      "url": "https://huggingface.co/datasets/zhu-xlab/GBA.ODbLPolygon/resolve/main/africa/e005_n40_e010_n35.geojson",
+      "sha256": "35675239ea7e1a88034b0b809d53cbe255d0cd90282b6e8247c5f44657546920",
+      "bytes": 296008352,
+      "feature_count": 585454
+    },
+    {
+      "name": "e010_n35_e015_n30",
+      "bbox_wgs84": [10, 30, 15, 35],
+      "url": "https://huggingface.co/datasets/zhu-xlab/GBA.ODbLPolygon/resolve/main/africa/e010_n35_e015_n30.geojson",
+      "sha256": "0aadb19ef39e24b3121cba66cda81e8b0e1424e76a13b06576ddde2f4978a12d",
+      "bytes": 1039847693,
+      "feature_count": 2084664
+    },
+    {
+      "name": "e010_n40_e015_n35",
+      "bbox_wgs84": [10, 35, 15, 40],
+      "url": "https://huggingface.co/datasets/zhu-xlab/GBA.ODbLPolygon/resolve/main/africa/e010_n40_e015_n35.geojson",
+      "sha256": "8538c98a35926798787649d700caf788532cbaebeb23e740c4986c5a813228a6",
+      "bytes": 633751059,
+      "feature_count": 1225301
+    }
+  ]
+}

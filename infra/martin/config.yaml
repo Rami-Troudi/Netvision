@@ -1,0 +1,384 @@
+listen_addresses: 0.0.0.0:3000
+preferred_encoding: gzip
+web_ui: disable
+postgres:
+  connection_string: ${DATABASE_URL}
+  pool_size: 5
+  auto_bounds: calc
+  auto_publish: false
+  tables:
+    stage1-synthetic:
+      schema: stage1
+      table: synthetic_feature
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: GEOMETRY
+      minzoom: 0
+      maxzoom: 14
+      bounds: [9.8, 36.7, 10.0, 36.9]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+    stage2-governorates:
+      schema: stage2
+      table: governorates
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: MULTIPOLYGON
+      minzoom: 0
+      maxzoom: 14
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+      properties:
+        code: text
+        name_fr: text
+        name_ar: text
+        parent_code: text
+        geometry_status: text
+    stage2-governorate-boundaries:
+      schema: stage2
+      table: governorate_internal_boundaries
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: MULTILINESTRING
+      minzoom: 0
+      maxzoom: 14
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+      properties:
+        code: text
+        neighbor_code: text
+    stage2-admin-internal-boundaries:
+      schema: stage2
+      table: administrative_internal_boundaries
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: MULTILINESTRING
+      minzoom: 5
+      maxzoom: 14
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+      properties:
+        admin_level: text
+    stage2-delegations:
+      schema: stage2
+      table: delegations
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: MULTIPOLYGON
+      minzoom: 5
+      maxzoom: 11
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+      properties:
+        code: text
+        name_fr: text
+        name_ar: text
+        parent_code: text
+        geometry_status: text
+    stage2-imadas:
+      schema: stage2
+      table: imadas
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: MULTIPOLYGON
+      minzoom: 5
+      maxzoom: 14
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+      properties:
+        code: text
+        name_fr: text
+        name_ar: text
+        parent_code: text
+        geometry_status: text
+    operational-sites-v1:
+      schema: stage4
+      table: operational_site_public
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: POINT
+      minzoom: 9
+      maxzoom: 22
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+      properties:
+        site_id: text
+        infrastructure_type: text
+        technology_code: int2
+        operational_status_code: int2
+        capacity: numeric
+        utilization_pct: numeric
+        investment_priority: int2
+        dataset_revision: text
+    operational-site-aggregates-v1:
+      schema: stage4
+      table: operational_site_aggregate
+      geometry_column: geom
+      id_column: id
+      srid: 4326
+      geometry_type: POINT
+      minzoom: 4
+      maxzoom: 13
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 64
+      clip_geom: true
+      properties:
+        site_count: int4
+        avg_utilization_pct: numeric
+        total_capacity: numeric
+        max_priority: int2
+        dataset_revision: text
+    buildings-v1:
+      schema: stage4
+      table: overture_buildings_public
+      geometry_column: geom
+      srid: 4326
+      geometry_type: MULTIPOLYGON
+      minzoom: 15
+      maxzoom: 22
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 16
+      clip_geom: true
+      properties:
+        id: text
+        source_feature_id: text
+        source_provider: text
+        source_dataset: text
+        source_release: text
+        upstream_dataset: text
+        dataset_revision: text
+        height_m: numeric
+        height_source: text
+        height_quality: text
+        footprint_area_m2: numeric
+    gba-buildings-v1:
+      schema: stage4
+      table: gba_buildings_public
+      geometry_column: geom
+      srid: 4326
+      geometry_type: MULTIPOLYGON
+      minzoom: 15
+      maxzoom: 22
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 16
+      clip_geom: true
+      properties:
+        id: text
+        source_feature_id: text
+        source_provider: text
+        source_dataset: text
+        source_release: text
+        upstream_dataset: text
+        dataset_revision: text
+        height_m: numeric
+        height_source: text
+        height_quality: text
+        footprint_area_m2: numeric
+    population-dots-v1:
+      schema: stage4
+      table: population_dot_public
+      geometry_column: geom
+      id_column: ordinal
+      srid: 4326
+      geometry_type: POINT
+      minzoom: 6
+      maxzoom: 22
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 32
+      clip_geom: true
+      properties:
+        ordinal: int4
+        cohort: int2
+        source_cell_id: text
+        source_cell_value: numeric
+        source_dataset: text
+        source_revision: text
+        dataset_revision: text
+    population-h3-v1:
+      schema: stage4
+      table: population_h3_public
+      geometry_column: geom
+      id_column: h3_index
+      srid: 4326
+      geometry_type: POLYGON
+      minzoom: 4
+      maxzoom: 12
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 8
+      clip_geom: false
+      properties:
+        h3_index: text
+        h3_resolution: int2
+        population_mass: numeric
+        dot_count: int4
+        source_revision: text
+        dataset_revision: text
+    morphology-local-v1:
+      schema: stage4
+      table: morphology_local_h3_public
+      geometry_column: geom
+      id_column: h3_index
+      srid: 4326
+      geometry_type: POLYGON
+      minzoom: 7
+      maxzoom: 14
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 8
+      clip_geom: false
+      properties:
+        h3_index: text
+        h3_resolution: int2
+        building_count: int4
+        footprint_area_m2: numeric
+        ground_space_index: numeric
+        building_density_per_km2: numeric
+        height_known_count: int4
+        height_mean_m: numeric
+    roads-major-v1:
+      schema: stage4
+      table: osm_road_major_public
+      geometry_column: geom
+      srid: 4326
+      geometry_type: MULTILINESTRING
+      minzoom: 4
+      maxzoom: 7
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 8
+      clip_geom: true
+      properties:
+        id: text
+        name: text
+        service: text
+        tracktype: text
+        bridge: text
+        tunnel: text
+        oneway: text
+        source_feature_id: text
+        osm_id: int8
+        road_class: text
+        route_key: text
+        route_ref: text
+        primary_name: text
+        name_fr: text
+        name_ar: text
+        display_name: text
+        surface: text
+        access: text
+        is_bridge: bool
+        is_tunnel: bool
+        is_oneway: bool
+        oneway_direction: text
+        generalized_class: text
+        lanes: int2
+        maxspeed: text
+    roads-regional-v1:
+      schema: stage4
+      table: osm_road_regional_public
+      geometry_column: geom
+      srid: 4326
+      geometry_type: MULTILINESTRING
+      minzoom: 8
+      maxzoom: 12
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 8
+      clip_geom: true
+      properties:
+        id: text
+        osm_id: int8
+        name: text
+        service: text
+        tracktype: text
+        bridge: text
+        tunnel: text
+        oneway: text
+        source_feature_id: text
+        road_class: text
+        route_key: text
+        route_ref: text
+        primary_name: text
+        name_fr: text
+        name_ar: text
+        display_name: text
+        surface: text
+        access: text
+        is_bridge: bool
+        is_tunnel: bool
+        is_oneway: bool
+        oneway_direction: text
+        generalized_class: text
+        lanes: int2
+        maxspeed: text
+    roads-detail-v1:
+      schema: stage4
+      table: osm_road_detail_public
+      geometry_column: geom
+      srid: 4326
+      geometry_type: MULTILINESTRING
+      minzoom: 13
+      maxzoom: 22
+      bounds: [7.4, 30.1, 11.7, 37.6]
+      extent: 4096
+      buffer: 8
+      clip_geom: true
+      properties:
+        id: text
+        osm_id: int8
+        name: text
+        service: text
+        tracktype: text
+        bridge: text
+        tunnel: text
+        oneway: text
+        source_feature_id: text
+        road_class: text
+        route_key: text
+        route_ref: text
+        primary_name: text
+        name_fr: text
+        name_ar: text
+        display_name: text
+        surface: text
+        access: text
+        is_bridge: bool
+        is_tunnel: bool
+        is_oneway: bool
+        oneway_direction: text
+        generalized_class: text
+        lanes: int2
+        maxspeed: text
+
+  functions:
+    road_route_selection_v2:
+      schema: stage4
+      function: road_route_selection_v2
+      minzoom: 4
+      maxzoom: 22
+      bounds: [7.4, 30.1, 11.7, 37.6]

@@ -1,0 +1,45 @@
+[project]
+name = "smart-capex-api"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "asyncpg==0.31.0",
+  "fastapi==0.141.1",
+  "openpyxl==3.1.5",
+  "opentelemetry-api>=1.44.0",
+  "opentelemetry-exporter-otlp-proto-http>=1.44.0",
+  "opentelemetry-instrumentation-fastapi>=0.65b0",
+  "opentelemetry-instrumentation-logging>=0.65b0",
+  "opentelemetry-sdk>=1.44.0",
+  "pydantic-settings==2.15.0",
+  "python-calamine>=0.8.2",
+  "redis==8.1.0",
+  "uvicorn==0.52.1",
+]
+
+[dependency-groups]
+dev = [
+  "httpx==0.28.1",
+  "h3==4.2.2",
+  "numpy>=2.0.0",
+  "osmium==4.2.0",
+  "pyarrow>=21.0.0",
+  "pyproj>=3.7.0",
+  "pytest==9.1.1",
+  "pytest-asyncio==1.4.0",
+  "rasterio>=1.4.0",
+  "ruff==0.16.2",
+  "scipy==1.16.3",
+  "shapely>=2.0.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]

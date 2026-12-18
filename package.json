@@ -1,0 +1,13 @@
+{
+  "name": "smart-capex-visualization",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.17.0",
+  "scripts": {
+    "build": "pnpm --filter @smart-capex/web build",
+    "lint": "pnpm --filter @smart-capex/web lint",
+    "test": "pnpm --filter @smart-capex/web test",
+    "test:e2e": "pnpm --filter @smart-capex/web test:e2e",
+    "typecheck": "pnpm --filter @smart-capex/web typecheck"
+  }
+}
