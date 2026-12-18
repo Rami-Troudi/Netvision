@@ -201,6 +201,8 @@ services:
       VITE_MARTIN_URL: ${VITE_MARTIN_URL:-/tiles/vector}
       VITE_RASTER_URL: ${VITE_RASTER_URL:-/tiles/raster}
       VITE_SATELLITE_URL: ${VITE_SATELLITE_URL:-/tiles/satellite}
+      VITE_BASEMAP_STYLE_URL: ${VITE_BASEMAP_STYLE_URL:-https://tiles.openfreemap.org/styles/liberty}
+      BASEMAP_CSP_ORIGIN: ${BASEMAP_CSP_ORIGIN-https://tiles.openfreemap.org}
       VITE_DIAGNOSTIC_ENABLED: ${VITE_DIAGNOSTIC_ENABLED:-true}
       BUILD_SHA: ${BUILD_SHA:-development}
       ARCGIS_ACCESS_TOKEN: ${ARCGIS_ACCESS_TOKEN:-}

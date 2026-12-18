@@ -319,7 +319,7 @@ if (( DRY_RUN == 0 )); then
   done
   [[ "$state" == READY ]] || fail "timed out waiting for API materialization"
   curl -fsS http://127.0.0.1:8000/health/ready >/dev/null
-  curl -fsS http://127.0.0.1:8000/api/v1/stage7/metrics/catalog >/dev/null
+  curl -fsS http://127.0.0.1:8000/api/v1/evidence/territorial/metrics/catalog >/dev/null
   orange_flag=()
   strict_flag=()
   [[ -n "${SMART_CAPEX_ORANGE_DATA_DIR:-}" ]] && orange_flag=(--orange-provided)

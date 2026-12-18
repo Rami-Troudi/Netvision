@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
     raster_service_url: str = "http://raster:8001"
     martin_service_url: str = "http://martin:3000"
+    forecast_service_url: str = "http://forecast-api:4001"
     prepared_cache_dir: str = "/var/cache/smart-capex-prepared"
     api_cors_origins: Annotated[tuple[str, ...], NoDecode] = (
         "http://localhost:43173",

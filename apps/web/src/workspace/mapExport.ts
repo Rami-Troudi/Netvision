@@ -1,10 +1,27 @@
 import type { Map } from "maplibre-gl";
+import type { NetworkSiteFeature } from "../types/network";
 
 export interface MapExportMetadata {
   title: string;
   activeLayers: string[];
   filters: string[];
   provenance: string;
+  /** True when confidential Orange data is visible in the captured canvas. */
+  confidential?: boolean;
+}
+
+export const CONFIDENTIAL_EXPORT_LABEL = "ORANGE — CONFIDENTIEL · diffusion interne uniquement";
+
+/**
+ * Mirrors the inspector rule: a site is treated as Orange inventory unless it is
+ * explicitly flagged synthetic. Unknown provenance is handled as confidential.
+ */
+export function hasConfidentialOrangeSites(sites: readonly NetworkSiteFeature[] | undefined | null): boolean {
+  return (sites ?? []).some((site) => site.properties.source_type === "ORANGE_INVENTORY" || site.properties.is_synthetic !== true);
+}
+
+export function exportFilename(confidential: boolean): string {
+  return confidential ? "smart-capex-carte-CONFIDENTIEL-ORANGE.png" : "smart-capex-carte.png";
 }
 
 export async function captureMapPng(map: Map, metadata: MapExportMetadata): Promise<Blob> {
@@ -33,6 +50,33 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
   context.fillStyle = "#64748b";
   context.font = `${11 * scale}px system-ui, sans-serif`;
   context.fillText(`Smart CapEx Tunisie · ${new Date().toLocaleDateString("fr-TN")}`, 26 * scale, 60 * scale);
+  if (metadata.confidential) {
+    context.font = `700 ${12 * scale}px system-ui, sans-serif`;
+    const label = CONFIDENTIAL_EXPORT_LABEL;
+    const paddingX = 12 * scale;
+    const badgeWidth = context.measureText(label).width + paddingX * 2;
+    const badgeHeight = 28 * scale;
+    const badgeX = Math.max(26 * scale, output.width - badgeWidth - 18 * scale);
+    const badgeY = 18 * scale;
+    context.fillStyle = "#f16e00";
+    context.fillRect(badgeX, badgeY, badgeWidth, badgeHeight);
+    context.fillStyle = "#000000";
+    context.fillText(label, badgeX + paddingX, badgeY + 19 * scale);
+    // Repeat the mark over the map itself so a cropped image stays labelled.
+    context.save();
+    context.globalAlpha = 0.14;
+    context.fillStyle = "#0f172a";
+    context.font = `700 ${18 * scale}px system-ui, sans-serif`;
+    const step = 260 * scale;
+    context.translate(0, header);
+    context.rotate(-Math.PI / 8);
+    for (let y = -source.height; y < source.height * 2; y += step / 2) {
+      for (let x = -source.width; x < source.width * 2; x += step * 1.6) {
+        context.fillText("ORANGE — CONFIDENTIEL", x, y);
+      }
+    }
+    context.restore();
+  }
   const footerY = source.height + header;
   context.fillStyle = "#ffffff";
   context.fillRect(0, footerY, output.width, footer);
@@ -42,7 +86,11 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
   context.font = `${9 * scale}px system-ui, sans-serif`;
   context.fillStyle = "#64748b";
   context.fillText(`Filtres : ${metadata.filters.join(" · ") || "Aucun"}`, 18 * scale, footerY + 43 * scale);
-  context.fillText(metadata.provenance, 18 * scale, footerY + 62 * scale);
+  context.fillText(
+    metadata.confidential ? `${metadata.provenance} · ${CONFIDENTIAL_EXPORT_LABEL}` : metadata.provenance,
+    18 * scale,
+    footerY + 62 * scale,
+  );
   const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
   if (!blob || blob.size < 1000) throw new Error("Le rendu PNG produit est vide");
   return blob;

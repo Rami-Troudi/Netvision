@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { activeAdminLevelAtZoom, activeAdminLevelFromVisibility, buildAdminInspection, buildInsFillExpression, canonicalRoadName, extractTunisiaRings, filteredCategoricalColormapJson, insIndicatorZoom, isInsideTunisia, rasterSourceId, roadRouteKey, toTitilerColormapJson } from "./PlanMap";
+import { activeAdminLevelAtZoom, activeAdminLevelFromVisibility, buildAdminInspection } from "./map/adminLayers";
+import { buildInsFillExpression, insIndicatorZoom } from "./map/insStyle";
+import { canonicalRoadName, roadRouteKey } from "./map/roads";
+import { extractTunisiaRings, isInsideTunisia } from "./map/tunisiaGeometry";
+import { filteredCategoricalColormapJson, rasterSourceId, toTitilerColormapJson } from "./map/rasterLayers";
 import type { AdminDetail } from "./types/admin";
 import type { InsValuesData } from "./types/overlay";
 import { ADMIN_SELECTION_OVERLAYS, TERRITORIAL_CAMERA_POLICY, resolveActiveAdminSelectionLevel } from "./territorialSelection";

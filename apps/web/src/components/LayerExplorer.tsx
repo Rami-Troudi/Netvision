@@ -21,7 +21,7 @@ import type {
   RoadEvidenceMetadata,
   RenderingQualityProfile,
 } from "../types/overlay";
-import { OVERLAY_GROUPS, STAGE4_OVERLAYS, isZoomInRange } from "../overlay/registry";
+import { OVERLAY_GROUPS, STAGE4_OVERLAYS, isOverlayAvailable, isZoomInRange } from "../overlay/registry";
 import { adminLevelFr, insLabelFr, loadStateFr } from "../i18n";
 import {
   IconLayers,
@@ -46,6 +46,10 @@ interface LayerExplorerProps {
   radioContent?: ReactNode;
   onActiveTabChange?: (tab: ExplorerTab) => void;
   currentZoom: number;
+  forecastVisible?: boolean;
+  forecastCount?: number;
+  forecastStatus?: "loading" | "ok" | "unavailable";
+  onToggleForecast?: () => void;
   overlayStates: Record<string, OverlayState>;
   onToggleVisibility: (id: string) => void;
   onChangeOpacity: (id: string, opacity: number) => void;
@@ -148,6 +152,10 @@ function insInterpretationNote(indicatorId?: string): string {
 
 export function LayerExplorer({
   currentZoom,
+  forecastVisible = false,
+  forecastCount,
+  forecastStatus = "loading",
+  onToggleForecast,
   overlayStates,
   onToggleVisibility,
   onChangeOpacity,
@@ -531,7 +539,7 @@ export function LayerExplorer({
                   const overlays = STAGE4_OVERLAYS.filter(
                     (o) =>
                       o.group === group.id &&
-                      (diagnosticsEnabled || o.provenance.status !== "synthetic") &&
+                      isOverlayAvailable(o, diagnosticsEnabled) &&
                       (query.trim() === "" ||
                         o.name.toLowerCase().includes(query.toLowerCase()) ||
                         o.group.toLowerCase().includes(query.toLowerCase())),
@@ -772,13 +780,31 @@ export function LayerExplorer({
               </>
             )}
 
-            {activeTab === "radio" && radioContent}
+            {activeTab === "radio" && radioContent && (
+              <>
+                {radioContent}
+                <div className="network-control-box radio-forecast-toggle">
+                  <label className="network-control-row network-primary-row">
+                    <input type="checkbox" checked={forecastVisible} disabled={forecastStatus === "unavailable"} onChange={onToggleForecast ?? (() => undefined)} />
+                    <span className="network-control-label">Prévision 5G</span>
+                    <span className="network-count">{forecastStatus === "unavailable" ? "indisponible" : forecastCount === undefined ? "Chargement…" : `${forecastCount} sites`}</span>
+                  </label>
+                </div>
+              </>
+            )}
             {activeTab === "radio" && !radioContent && (
               <section className="radio-placeholder" data-testid="radio-placeholder" aria-labelledby="radio-placeholder-title">
                 <div className="radio-placeholder-icon" aria-hidden="true"><IconRadio size={24} /></div>
                 <h4 id="radio-placeholder-title">Analyse radio</h4>
                 <p>La fondation de données radio 4G/5G est disponible.</p>
                 <p className="radio-placeholder-muted">L’analyse avancée des données radio sera introduite dans un espace Radio dédié.</p>
+                <div className="network-control-box">
+                  <label className="network-control-row network-primary-row">
+                    <input type="checkbox" checked={forecastVisible} disabled={forecastStatus === "unavailable"} onChange={onToggleForecast ?? (() => undefined)} />
+                    <span className="network-control-label">Prévision 5G</span>
+                    <span className="network-count">{forecastStatus === "unavailable" ? "indisponible" : forecastCount === undefined ? "Chargement…" : `${forecastCount} sites`}</span>
+                  </label>
+                </div>
               </section>
             )}
 

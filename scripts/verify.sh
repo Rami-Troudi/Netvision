@@ -44,7 +44,7 @@ if git grep -i -E '\?token=' -- apps/web/vite.config.ts apps/web/src apps/web/pu
 fi
 
 # 6. Basic configuration consistency checks
-grep -Fq 'https://tiles.openfreemap.org/styles/liberty' apps/web/src/PlanMap.tsx
+grep -Fq 'https://tiles.openfreemap.org/styles/liberty' apps/web/src/config.ts
 grep -Fq 'ibasemaps-api.arcgis.com' apps/web/nginx.conf.template
 grep -Fq 'set $arcgis_access_token "${ARCGIS_ACCESS_TOKEN}";' apps/web/nginx.conf.template
 grep -Fq '?token=$arcgis_access_token break;' apps/web/nginx.conf.template

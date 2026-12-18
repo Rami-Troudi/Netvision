@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STAGE4_OVERLAYS, isZoomInRange, getZoomBandLabel } from "./registry";
+import { STAGE4_OVERLAYS, isOverlayAvailable, isZoomInRange, getZoomBandLabel } from "./registry";
 import { TECHNICAL_POINT_FIXTURE, TECHNICAL_VECTOR_FIXTURE } from "./fixtures";
 
 describe("Stage 4 Overlay Registry", () => {
@@ -173,5 +173,21 @@ describe("Stage 4 Overlay Registry", () => {
 
     const wc = STAGE4_OVERLAYS.find((o) => o.id === "esa-worldcover-2021")!;
     expect(wc.defaultVisible).toBe(false);
+  });
+});
+
+describe("isOverlayAvailable", () => {
+  it("hides synthetic validation fixtures outside diagnostics", () => {
+    const fixtures = STAGE4_OVERLAYS.filter((overlay) => overlay.provenance.status === "synthetic");
+    expect(fixtures.length).toBeGreaterThan(0);
+    for (const overlay of fixtures) {
+      expect(isOverlayAvailable(overlay, false)).toBe(false);
+      expect(isOverlayAvailable(overlay, true)).toBe(true);
+    }
+  });
+
+  it("keeps governed evidence available in the normal workspace", () => {
+    const evidence = STAGE4_OVERLAYS.filter((overlay) => overlay.provenance.status !== "synthetic");
+    expect(evidence.every((overlay) => isOverlayAvailable(overlay, false))).toBe(true);
   });
 });

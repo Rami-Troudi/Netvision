@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import type { InspectedFeature } from "../types/overlay";
 import type { AdminUnit } from "../types/admin";
 import {
@@ -10,29 +10,14 @@ import {
   IconChevronUp,
   IconChevronRight,
 } from "./icons";
+import { SiteCellsSection } from "./ForecastInspector";
+import { SiteField, SiteSection } from "./InspectorSections";
 
 interface InspectorProps {
   feature: InspectedFeature | null;
   onClose: () => void;
   onSelectAdminUnit?: (unit: AdminUnit | { code: string }) => void;
-}
-
-function SiteField({ label, value }: { label: string; value: unknown }) {
-  return (
-    <div className="telecom-metric-item">
-      <span className="telecom-metric-label">{label}</span>
-      <span className="telecom-metric-val">{value === undefined || value === null || value === "" ? "Inconnu" : String(value)}</span>
-    </div>
-  );
-}
-
-function SiteSection({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) {
-  return (
-    <details className="telecom-inspector-section site-inspector-details" open={open}>
-      <summary className="telecom-section-header">{title}</summary>
-      <div className="site-inspector-section-body">{children}</div>
-    </details>
-  );
+  apiUrl?: string;
 }
 
 function SiteInventorySections({ isOrange, properties }: { isOrange: boolean; properties: Record<string, unknown> }) {
@@ -290,7 +275,7 @@ function TerritorySections({
   );
 }
 
-export function Inspector({ feature, onClose, onSelectAdminUnit }: InspectorProps) {
+export function Inspector({ feature, onClose, onSelectAdminUnit, apiUrl }: InspectorProps) {
   const titleId = useId();
   const [childrenOpen, setChildrenOpen] = useState(false);
 
@@ -311,7 +296,8 @@ export function Inspector({ feature, onClose, onSelectAdminUnit }: InspectorProp
   const dwellingsTotal = props["Nombre total de logements"] ?? props["Logements"];
 
   const isPhysicalSite = feature.featureType === "Site Orange (Confidentiel)" || feature.featureType === "Site synthétique";
-  const isTerritory = !isPhysicalSite && (
+  const isForecastSite = feature.featureType === "Site prévisionnel 5G";
+  const isTerritory = !isPhysicalSite && !isForecastSite && (
     popTotal !== undefined
     || Boolean(households)
     || Boolean(dwellingsTotal)
@@ -379,8 +365,13 @@ export function Inspector({ feature, onClose, onSelectAdminUnit }: InspectorProp
           <TerritorySections feature={feature} properties={props} onSelectAdminUnit={onSelectAdminUnit} />
         )}
 
+        {/* Forecast 5G site view: drill-down into the site's cells */}
+        {isForecastSite && (
+          <SiteCellsSection siteId={feature.id} apiUrl={apiUrl} />
+        )}
+
         {/* Fallback for non-site, non-territorial features (e.g. buildings, roads) */}
-        {!isPhysicalSite && !isTerritory && (
+        {!isPhysicalSite && !isTerritory && !isForecastSite && (
           <>
             {feature.parentCode && onSelectAdminUnit && (
               <div className="inspector-parent-nav">

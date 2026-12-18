@@ -21,6 +21,14 @@ from .aggregation import aggregate_values, aggregation_contract, recompute_ratio
 from .booleans import parse_boolean
 from .config import get_settings
 from .errors import ServiceFailure
+from .forecast_proxy import (
+    FORECAST_COMPUTE_TIMEOUT_SECONDS,
+    ForecastUnavailable,
+    fetch_json,
+    validate_forecast_params,
+    validate_hours,
+    validate_kpi,
+)
 from .infrastructure import cache_aside_json, database_pool
 from .materialize import MaterializationCoordinator
 from .models import (
@@ -154,6 +162,21 @@ def network_sites_etag(
     cov = coverage_artifact_id or "default"
     digest = hashlib.sha256(f"orange-network-sites:{revision}:{cov}".encode()).hexdigest()[:24]
     return f'"network-sites-{digest}"'
+
+
+def etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Weak comparison per RFC 9110 §13.1.2 for If-None-Match.
+
+    Proxies that recompress responses may weaken validators (``W/"…"``), and a
+    client may send several validators separated by commas.
+    """
+    if not if_none_match:
+        return False
+    if if_none_match.strip() == "*":
+        return True
+    target = etag.removeprefix("W/")
+    candidates = (candidate.strip().removeprefix("W/") for candidate in if_none_match.split(","))
+    return target in candidates
 
 
 NETWORK_TECHNOLOGY_FIELDS = (
@@ -2668,7 +2691,7 @@ async def list_network_sites(
         resolved_month_key = resolved_month.isoformat() if resolved_month else "none"
         etag = network_sites_etag(dataset_revision, resolved_month_key)
         headers = {"ETag": etag, "Cache-Control": "private, no-store"}
-        if request.headers.get("if-none-match") == etag:
+        if etag_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers=headers)  # type: ignore[return-value]
         rows = await pool.fetch(
             """
@@ -2790,7 +2813,7 @@ async def list_network_sites(
     dataset_revision = publication["dataset_revision"]
     etag = network_sites_etag(dataset_revision, publication["coverage_artifact_id"])
     headers = {"ETag": etag, "Cache-Control": "private, no-store"}
-    if request.headers.get("if-none-match") == etag:
+    if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)  # type: ignore[return-value]
     rows = await pool.fetch(
         """SELECT site_id, site_name, ST_X(geom) AS lon, ST_Y(geom) AS lat,
@@ -3909,3 +3932,120 @@ async def list_network_commercial_sites(
         aggregation_method="source_site_value",
         feature_count=len(features),
     )
+
+
+# ─── Forecast lab proxy (5G RAN, served by forecast-api) ─────────────────────
+# Thin server-side pass-through: the browser never talks to forecast-api
+# directly. A backend without built artifacts surfaces as 503 with the reason;
+# numbers are never fabricated here.
+
+
+async def _forecast_fetch(
+    request: Request, path: str, params: dict[str, object], timeout_seconds: int = 10
+) -> dict[str, Any]:
+    base_url = request.app.state.settings.forecast_service_url
+    try:
+        payload = await asyncio.to_thread(fetch_json, base_url, path, params, timeout_seconds)
+    except ForecastUnavailable as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="forecast service returned invalid JSON")
+    return payload
+
+
+@app.get("/api/v1/forecast/sites")
+async def forecast_sites(request: Request) -> dict[str, Any]:
+    """Proxy forecast lab site inventory (positions, regimes, placeholders)."""
+    return await _forecast_fetch(request, "/api/sites", {})
+
+
+@app.get("/api/v1/forecast/history")
+async def forecast_history(
+    request: Request,
+    site: str = Query(default=""),
+    hours: int = Query(default=168),
+    kpi: str = Query(default="traffic"),
+    cell: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Proxy per-cell KPI history (hours 1..1488, kpi id, cell grain).
+
+    site = all cells of a parent site; cell = one cell id (either required).
+    """
+    try:
+        hours = validate_hours(hours)
+        kpi = validate_kpi(kpi)
+    except ForecastUnavailable as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    params: dict[str, object] = {"hours": hours, "kpi": kpi}
+    if site:
+        params["site"] = site
+    if cell:
+        params["cell"] = cell
+    if not site and not cell:
+        raise HTTPException(status_code=400, detail="query parameter 'site' or 'cell' is required")
+    return await _forecast_fetch(
+        request, "/api/history", params, FORECAST_COMPUTE_TIMEOUT_SECONDS
+    )
+
+
+@app.get("/api/v1/forecast/forecast")
+async def forecast_forecast(
+    request: Request,
+    site: str | None = Query(default=None),
+    steps: int = Query(default=5),
+    cap: str = Query(default="max"),
+    kpi: str = Query(default="traffic"),
+    cell: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Proxy rollout forecast (steps 1..5, cap max|p99|p95|p90, kpi id).
+
+    Cell grain: site = all cells of a parent site, cell = one cell id.
+    kpi=traffic keeps the LSTM + capacity proxy; other KPIs use their
+    BEH-LSTM heads with seasonal-naive fallback on old builds.
+    """
+    try:
+        steps, cap = validate_forecast_params(steps, cap)
+        kpi = validate_kpi(kpi)
+    except ForecastUnavailable as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    params: dict[str, object] = {"steps": steps, "cap": cap, "kpi": kpi}
+    if site:
+        params["site"] = site
+    if cell:
+        params["cell"] = cell
+    return await _forecast_fetch(
+        request, "/api/forecast", params, FORECAST_COMPUTE_TIMEOUT_SECONDS
+    )
+
+
+@app.get("/api/v1/forecast/severity")
+async def forecast_severity(
+    request: Request,
+    site: str | None = Query(default=None),
+    cell: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Proxy deterministic severity: per-cell tiers + site rollup.
+
+    No scope = full fleet (slow first call, cached). site = one parent
+    site's cells; cell = one cell.
+    """
+    params: dict[str, object] = {}
+    if site:
+        params["site"] = site
+    if cell:
+        params["cell"] = cell
+    return await _forecast_fetch(
+        request, "/api/severity", params, FORECAST_COMPUTE_TIMEOUT_SECONDS
+    )
+
+
+@app.get("/api/v1/forecast/kpis")
+async def forecast_kpis(request: Request) -> dict[str, Any]:
+    """Proxy KPI registry + per-KPI stats + active severity tiers."""
+    return await _forecast_fetch(request, "/api/kpis", {})
+
+
+@app.get("/api/v1/forecast/metrics")
+async def forecast_metrics(request: Request) -> dict[str, Any]:
+    """Proxy model health (MAE/WAPE/R² per horizon)."""
+    return await _forecast_fetch(request, "/api/metrics", {})

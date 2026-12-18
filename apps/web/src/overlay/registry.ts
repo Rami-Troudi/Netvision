@@ -53,6 +53,15 @@ export const OVERLAY_GROUPS: { id: OverlayGroup; title: string; description: str
   },
 ];
 
+/**
+ * Synthetic validation fixtures are development/diagnostic aids. Outside the
+ * diagnostics view they must be neither listed nor restorable from stored
+ * preferences or saved views, so they can never appear as evidence.
+ */
+export function isOverlayAvailable(overlay: Pick<OverlayDefinition, "provenance">, diagnosticsEnabled: boolean): boolean {
+  return diagnosticsEnabled || overlay.provenance.status !== "synthetic";
+}
+
 export const STAGE4_OVERLAYS: readonly OverlayDefinition[] = [
   {
     id: "overture-buildings",

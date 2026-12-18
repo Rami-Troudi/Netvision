@@ -35,6 +35,7 @@ interface Window {
     martinUrl?: string;
     rasterUrl?: string;
     satelliteUrl?: string;
+    basemapStyleUrl?: string;
     diagnosticEnabled?: boolean;
   };
 }

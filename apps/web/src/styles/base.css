@@ -1,0 +1,190 @@
+/* Orange Design System (web) palette.
+   Source: system.design.orange.com, Web > Guidelines > Colour, Typography,
+   Design tokens and Data Display, and the Boosted 5.3.8 CSS variables that
+   implement them (light and [data-bs-theme=dark]).
+   Rules applied: black, white and orange dominate; orange is the highlight
+   for selection and primary actions; functional colours only carry status;
+   functional greys for structure; no shadows, no rounded corners, 2px borders.
+   Legacy variable names are kept so existing components keep working. */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  /* Core colours */
+  --orange-brand: #ff7900;            /* brand orange: logo, black text on orange */
+  --orange-interactive: #f16e00;      /* accessible orange: orange on white */
+  --orange-hover: #000000;            /* Boosted hover inverts to black */
+  --orange-subtle: #eeeeee;           /* selection/hover: functional grey */
+  --orange-glow: rgba(241, 110, 0, 0.25); /* Boosted focus ring colour */
+  --content-on-brand: #000000;
+
+  /* Backgrounds: black or white, grey only for one panel */
+  --bg-app: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #ffffff;
+  --bg-surface-subtle: #fafafa;       /* Boosted tertiary bg */
+  --bg-surface-muted: #eeeeee;        /* Boosted secondary bg */
+  --bg-surface-dark: #000000;
+  --bg-header: #000000;               /* the global header is always black */
+  --bg-inverse: #000000;
+  --content-inverse: #ffffff;
+  --surface-rgb: 255 255 255;
+  --ink-rgb: 0 0 0;
+
+  /* Borders */
+  --border-width: 2px;
+  --border-subtle: #cccccc;           /* Boosted border-color-subtle */
+  --border-medium: #999999;
+  --border-strong: #000000;           /* Boosted border-color */
+  --border-active: #f16e00;
+
+  /* Text: black, white or orange */
+  --text-primary: #000000;
+  --text-secondary: #666666;          /* functional grey, AA on white */
+  --text-muted: #666666;
+  --text-disabled: #cccccc;
+  --text-inverse: #ffffff;
+
+  /* Functional colours (Boosted light) */
+  --success: #228722;  --success-bg: transparent;
+  --danger: #cd3c14;   --danger-bg: transparent;
+  --warning: #8f7200;  --warning-bg: transparent;   /* dataviz warning, readable on white */
+  --info: #4170d8;     --info-bg: transparent;
+  --functional-yellow: #ffcc00;
+  --accent-status: #f16e00;
+
+  /* Data display (ODS Data Display > Colour) */
+  --viz-highlight: #f16e00;
+  --viz-neutral: #666666;
+  --viz-gridlines: #cccccc;
+  --viz-good: #228722;
+  --viz-watch: #ffcc00;
+  --viz-high: #f16e00;
+  --viz-critical: #cd3c14;
+  --viz-info: #4170d8;
+  --state-congested: #cd3c14;
+  --state-high-load: #f16e00;
+  --state-watch: #ffcc00;
+  --state-healthy: #666666;
+  --state-no-data: #cccccc;
+
+  /* No elevation in Boosted: flat surfaces separated by borders */
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-glass: none;
+  --shadow-modal: none;
+
+  /* Focus: Boosted double outline (inner white, outer black) */
+  --focus-inner: #ffffff;
+  --focus-outer: #000000;
+
+  /* Typography: Helvetica Neue, 700 for UI and titles, 400 for body */
+  --font-sans: "Helvetica Neue", Helvetica, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+  --font-mono: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --orange-brand: #ff7900;
+  --orange-interactive: #ff7900;      /* brand orange on black: AAA */
+  --orange-hover: #ffffff;
+  --orange-subtle: #333333;
+  --orange-glow: rgba(255, 121, 0, 0.25);
+  --content-on-brand: #000000;
+
+  --bg-app: #141414;                  /* Boosted dark body bg */
+  --bg-surface: #141414;
+  --bg-surface-elevated: #141414;
+  --bg-surface-subtle: #000000;       /* Boosted dark tertiary bg */
+  --bg-surface-muted: #333333;        /* Boosted dark secondary bg */
+  --bg-surface-dark: #000000;
+  --bg-header: #000000;
+  --bg-inverse: #ffffff;
+  --content-inverse: #000000;
+  --surface-rgb: 20 20 20;
+  --ink-rgb: 255 255 255;
+
+  --border-subtle: #666666;
+  --border-medium: #999999;
+  --border-strong: #ffffff;
+  --border-active: #ff7900;
+
+  --text-primary: #ffffff;
+  --text-secondary: #999999;
+  --text-muted: #999999;
+  --text-disabled: #666666;
+  --text-inverse: #000000;
+
+  --success: #66cc66;  --success-bg: transparent;
+  --danger: #ff4d4d;   --danger-bg: transparent;
+  --warning: #ffcc00;  --warning-bg: transparent;
+  --info: #6699ff;     --info-bg: transparent;
+  --functional-yellow: #ffcc00;
+  --accent-status: #ff7900;
+
+  --viz-highlight: #ff7900;
+  --viz-neutral: #999999;
+  --viz-gridlines: #333333;
+  --viz-good: #66cc66;
+  --viz-watch: #ffcc00;
+  --viz-high: #ff7900;
+  --viz-critical: #ff4d4d;
+  --viz-info: #6699ff;
+  --state-congested: #ff4d4d;
+  --state-high-load: #ff7900;
+  --state-watch: #ffcc00;
+  --state-healthy: #999999;
+  --state-no-data: #595959;
+
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-glass: none;
+  --shadow-modal: none;
+
+  --focus-inner: #000000;
+  --focus-outer: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  background: var(--bg-app);
+  overflow: hidden;
+  height: 100vh;
+  width: 100vw;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--orange-interactive);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

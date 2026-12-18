@@ -5,6 +5,7 @@ import type { ReadinessStatus } from "../launch/readiness";
 import { markAndMeasureResponsiveness, markResponsiveness, responsivenessMark } from "../responsiveness";
 import { isCurrentNetworkContextResponse, isNetworkContextCacheFresh, NetworkContextCache } from "./networkContextCache";
 import { buildCategoricalColorExpression, buildObservedCapacityColorExpression } from "./networkThemes";
+import { fetchNetworkSites } from "./networkSitesRequest";
 
 export interface UseNetworkOverlayOptions {
   mapRef: React.RefObject<MapLibreMap | null>;
@@ -174,11 +175,7 @@ export function useNetworkOverlay({
     const fetchSites = async () => {
       const requestStartedAt = performance.now();
       try {
-        const monthQuery = snapshotMonth ? `&month=${encodeURIComponent(snapshotMonth)}` : "";
-        const res = await fetch(`${apiUrl}/v1/network/sites?_t=${Date.now()}${monthQuery}`, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const responseReceivedAt = performance.now();
-        const data = (await res.json()) as NetworkSiteCollection;
+        const { data, revalidated, responseReceivedAt } = await fetchNetworkSites(apiUrl, snapshotMonth);
         const parsedAt = performance.now();
         if (!cancelled) {
           setThemeSites(data.features);
@@ -188,6 +185,7 @@ export function useNetworkOverlay({
             networkParseDurationMs: Math.round(parsedAt - responseReceivedAt),
             networkFetchParseDurationMs: Math.round(parsedAt - requestStartedAt),
             networkDatasetRevision: data.dataset_revision ?? null,
+            networkSitesRevalidated: revalidated,
           });
           setReadiness((current) => ({
             ...current,

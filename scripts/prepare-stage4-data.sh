@@ -22,15 +22,21 @@ PROFILE="${requested_profile:-${STAGE7_PROFILE:-public}}"
 [[ -d "$BUNDLE_ROOT" ]] || { echo "prepare-stage4-data: STAGE7_BUNDLE_ROOT must be an existing directory" >&2; exit 2; }
 BUNDLE_ROOT="$(cd "$BUNDLE_ROOT" && pwd -P)"
 export STAGE7_PROFILE="$PROFILE" STAGE7_BUNDLE_ROOT="$BUNDLE_ROOT"
-if [[ "$PROFILE" == "public" ]]; then
-  export COMPOSE_PROJECT_NAME="smart-capex-stage7"
-else
-  export COMPOSE_PROJECT_NAME="smart-capex-stage7-$PROFILE"
+# A host stack that embeds this checkout (the unified Web AI compose) sets
+# SMART_CAPEX_HOST_COMPOSE=1 with its own COMPOSE_FILE/COMPOSE_PROJECT_NAME and
+# MAP_API_URL; otherwise this checkout's Stage 7 Compose project is used.
+if [[ "${SMART_CAPEX_HOST_COMPOSE:-0}" != "1" ]]; then
+  if [[ "$PROFILE" == "public" ]]; then
+    export COMPOSE_PROJECT_NAME="smart-capex-stage7"
+  else
+    export COMPOSE_PROJECT_NAME="smart-capex-stage7-$PROFILE"
+  fi
+  export COMPOSE_FILE="$ROOT_DIR/compose.yaml:$ROOT_DIR/compose.stage7.yaml"
 fi
-export COMPOSE_FILE="$ROOT_DIR/compose.yaml:$ROOT_DIR/compose.stage7.yaml"
 PHASE2_DIR="$BUNDLE_ROOT/data/stage4/phase2"
-API_URL="http://127.0.0.1:8000"
-WEB_URL="http://127.0.0.1:43173"
+API_URL="${MAP_API_URL:-http://127.0.0.1:8000}"
+RASTER_URL="${MAP_RASTER_URL:-http://127.0.0.1:8001}"
+WEB_URL="${MAP_WEB_URL:-http://127.0.0.1:43173}"
 
 declare -A EXPECTED_SHA=(
   [stage4-ghsl-pop-2025-v1]=3ff4174a3aae1d57fa2fb91f27cb4e4c58f3b0bc4851b9544768145a7748a2b3
@@ -61,7 +67,7 @@ wait_http() {
 log "starting the existing Compose services"
 docker compose up -d
 wait_http "$API_URL/health/ready"
-wait_http "http://127.0.0.1:8001/health/ready"
+wait_http "$RASTER_URL/health/ready"
 
 log "importing $ins_count committed INS RGPH 2024 indicators into PostGIS"
 docker compose exec -T api uv run --no-sync python smart_capex_api/import_ins.py --dir /stage4-data/parsed
