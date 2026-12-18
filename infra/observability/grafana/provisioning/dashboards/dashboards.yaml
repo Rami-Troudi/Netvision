@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Smart CapEx
+    folder: Smart CapEx
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

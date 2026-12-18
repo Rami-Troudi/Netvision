@@ -1,0 +1,56 @@
+name: smart-capex-stage7
+
+services:
+  admin-init:
+    environment:
+      STAGE7_DATA_REQUIRED: "1"
+
+  api:
+    environment:
+      STAGE7_DATA_DIR: /stage7-data
+    volumes:
+      - ${STAGE7_BUNDLE_ROOT:-.}/external/phase7:/stage7-data:ro
+
+  raster:
+    environment:
+      STAGE7_DATA_DIR: /stage7-data
+    volumes:
+      - ${STAGE7_BUNDLE_ROOT:-.}/external/phase7:/stage7-data:ro
+
+  stage7-runner:
+    profiles: [stage7]
+    build:
+      context: ./apps/api
+      target: test
+    working_dir: /workspace
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-smart_capex}:${POSTGRES_PASSWORD:-stage1_local_only}@postgres:5432/${POSTGRES_DB:-smart_capex}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-stage1_local_access}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-stage1_local_secret}
+      S3_BUCKET: ${S3_BUCKET:-smart-capex-stage1}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-stage1_local_access}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-stage1_local_secret}
+      AWS_S3_ENDPOINT: minio:9000
+      AWS_HTTPS: "NO"
+      AWS_VIRTUAL_HOSTING: "FALSE"
+    command: ["sleep", "infinity"]
+    volumes:
+      - ./scripts:/workspace/scripts:ro
+      - ./apps/api/smart_capex_api:/workspace/smart_capex_api:ro
+      - ./config:/workspace/config:ro
+      - ./analysis:/workspace/analysis:ro
+      - ${STAGE7_BUNDLE_ROOT:-.}/data:/workspace/data:rw
+      - ./data/stage4/phase2/scripts:/workspace/data/stage4/phase2/scripts:ro
+      - ${STAGE7_BUNDLE_ROOT:-.}/external/phase3:/workspace/external/phase3:rw
+      - ${STAGE7_BUNDLE_ROOT:-.}/external/phase7:/workspace/external/phase7:rw
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    networks: [data, edge]
