@@ -281,3 +281,27 @@
 .radio-forecast-toggle {
   margin: 0 15px 15px;
 }
+
+/* NetVision V3 engine: recommendations card and cell panel */
+.v3-card { display: grid; gap: 12px; }
+.v3-card h4 { margin-bottom: 0; }
+.v3-filters { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.v3-actions dt { display: inline-flex; align-items: center; gap: 6px; }
+.v3-list { max-height: 360px; overflow-y: auto; }
+.v3-cell-panel h5 { margin: 12px 0 6px; font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.v3-strip {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+  height: 64px;
+  min-height: 64px;
+  padding: 0 0 2px;
+  border-bottom: 2px solid var(--border-subtle);
+}
+.v3-strip span { flex: 1; min-width: 3px; background: var(--state-healthy); }
+.v3-strip span.congested { background: var(--state-congested); }
+.v3-strip-threshold { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--text-secondary); pointer-events: none; }
+.radio-cell-panel.v3-cell-panel .radio-alerts li button { grid-template-columns: 1fr; }
+.v3-cell-panel > * { flex: none; }

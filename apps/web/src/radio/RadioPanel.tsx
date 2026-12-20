@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import {
   CELL_STATE_CSS,
@@ -21,6 +21,8 @@ interface RadioPanelProps {
   selectedCellId: string | null;
   onSelectCell: (cellId: string) => void;
   onOpenAnalytics: () => void;
+  /** NetVision V3 engine card, shown first and independent of the KPI publication. */
+  v3Card?: ReactNode;
 }
 
 const FILTERABLE: CellState[] = ["congested", "high_load", "watch", "healthy", "no_data"];
@@ -49,6 +51,7 @@ export function RadioPanel({
   selectedCellId,
   onSelectCell,
   onOpenAnalytics,
+  v3Card,
 }: RadioPanelProps) {
   const { summary, cells, periods, period, setPeriod } = workspace;
   const alerts = useMemo(() => alertCells(cells, 40), [cells]);
@@ -73,14 +76,22 @@ export function RadioPanel({
   };
 
   if (workspace.metadataState === "loading" || workspace.metadataState === "idle") {
-    return <p className="radio-empty" data-testid="radio-loading">Chargement des indicateurs radio…</p>;
+    return (
+      <div className="radio-panel">
+        {v3Card}
+        <p className="radio-empty" data-testid="radio-loading">Chargement des indicateurs radio…</p>
+      </div>
+    );
   }
   if (workspace.metadataState !== "ready") {
     return (
-      <section className="radio-empty" data-testid="radio-unavailable">
-        <h4>Analyse radio indisponible</h4>
-        <p>{workspace.error ?? "Aucune publication radio locale."}</p>
-      </section>
+      <div className="radio-panel">
+        {v3Card}
+        <section className="radio-empty" data-testid="radio-unavailable">
+          <h4>Analyse radio indisponible</h4>
+          <p>{workspace.error ?? "Aucune publication radio locale."}</p>
+        </section>
+      </div>
     );
   }
 
@@ -90,6 +101,7 @@ export function RadioPanel({
 
   return (
     <div className="radio-panel" data-testid="radio-workspace">
+      {v3Card}
       {workspace.isSynthetic && (
         <p className="radio-synthetic-badge" role="note">Données radio synthétiques · non opérateur</p>
       )}

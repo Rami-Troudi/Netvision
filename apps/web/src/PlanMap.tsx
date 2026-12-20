@@ -99,6 +99,10 @@ import { RadioPanel } from "./radio/RadioPanel";
 import { RadioCellPanel } from "./radio/RadioCellPanel";
 import { RadioAnalyticsModal } from "./radio/RadioAnalyticsModal";
 import { useRadioWorkspace } from "./radio/useRadioWorkspace";
+import { useV3Recommendations } from "./radio/useV3Recommendations";
+import { useV3MapLayers } from "./radio/useV3MapLayers";
+import { V3RecommendationsCard } from "./radio/V3RecommendationsCard";
+import { V3CellPanel } from "./radio/V3CellPanel";
 import { useRadioMapLayers, type RadioMapMode } from "./radio/useRadioMapLayers";
 import type { CellState } from "./radio/radioModel";
 import { ThemeToggle } from "./components/ThemeToggle";
@@ -286,6 +290,8 @@ export function PlanMap() {
   );
   const [radioSelectedCellId, setRadioSelectedCellId] = useState<string | null>(null);
   const [radioAnalyticsOpen, setRadioAnalyticsOpen] = useState(false);
+  const [v3SelectedKey, setV3SelectedKey] = useState<string | null>(null);
+  const v3 = useV3Recommendations(config.apiUrl, radioActive, v3SelectedKey);
   const radioVisibleCells = useMemo(
     () => radio.cells.filter((cell) => radioStateFilter.has(cell.state)),
     [radio.cells, radioStateFilter],
@@ -1665,8 +1671,28 @@ export function PlanMap() {
     appTheme,
   );
 
+  const v3Items = v3.items;
+  const focusV3Cell = useCallback((cellKey: string) => {
+    setV3SelectedKey(cellKey);
+    setRadioSelectedCellId(null);
+    const item = v3Items.find((candidate) => candidate.cell_key === cellKey);
+    const map = mapRef.current;
+    if (item && map) map.flyTo({ center: [item.longitude, item.latitude], zoom: Math.max(map.getZoom(), 13), duration: 900 });
+  }, [v3Items]);
+
+  useV3MapLayers(
+    mapState === "ready" ? mapInstance : null,
+    radioActive && v3.state === "ready",
+    v3Items,
+    v3.detail,
+    focusV3Cell,
+    mapMode,
+    appTheme,
+  );
+
   const focusRadioCell = useCallback((cellId: string) => {
     setRadioSelectedCellId(cellId);
+    setV3SelectedKey(null);
     const cell = radio.cells.find((candidate) => candidate.id === cellId);
     const map = mapRef.current;
     if (cell && map) map.flyTo({ center: cell.coordinates, zoom: Math.max(map.getZoom(), 13.5), duration: 900 });
@@ -1786,6 +1812,7 @@ export function PlanMap() {
             selectedCellId={radioSelectedCellId}
             onSelectCell={focusRadioCell}
             onOpenAnalytics={() => setRadioAnalyticsOpen(true)}
+            v3Card={<V3RecommendationsCard v3={v3} selectedKey={v3SelectedKey} onSelect={focusV3Cell} />}
           />
         )}
         currentZoom={currentZoom}
@@ -1967,6 +1994,16 @@ export function PlanMap() {
           onClearFocus={clearTerritorialFocus}
           onSelectAdminUnit={selectAdminUnit}
           onShowMetric={handleShowTerritorialMetric}
+        />
+      )}
+      {radioActive && v3SelectedKey && !radioSelectedCell && (
+        <V3CellPanel
+          key={v3SelectedKey}
+          cellKey={v3SelectedKey}
+          detail={v3.detail}
+          loading={v3.detailState === "loading"}
+          onClose={() => setV3SelectedKey(null)}
+          onSelect={focusV3Cell}
         />
       )}
       {radioActive && radioSelectedCell && (
