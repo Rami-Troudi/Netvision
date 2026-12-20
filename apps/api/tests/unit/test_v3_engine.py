@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+from smart_capex_api.v3_engine import (
+    CellConfig,
+    CellDay,
+    classify_cell,
+    excess_share,
+    is_congested,
+    recommend,
+)
+
+DAYS = [f"2026-12-{d:02d}" for d in range(1, 29)]
+
+
+def cfg(
+    key: str,
+    site: str,
+    sector: int,
+    band: str = "L1800",
+    *,
+    az: float = 0.0,
+    tilt: float = 4.0,
+    power: float = 46.0,
+    lon: float = 10.6,
+    lat: float = 35.8,
+    tech: str = "4G",
+    bw: float = 20.0,
+) -> CellConfig:
+    return CellConfig(key, site, sector, tech, band, az, tilt, 30.0, power, 46.0, bw, lon, lat)
+
+
+def series(
+    key: str,
+    prb: float,
+    *,
+    congested_days: int = 0,
+    cqi: float = 10.0,
+    ta: float = 300.0,
+    s1: float = 99.5,
+) -> list[CellDay]:
+    out = []
+    for i, day in enumerate(DAYS):
+        hot = i < congested_days
+        out.append(
+            CellDay(
+                key,
+                day,
+                92.0 if hot else prb,
+                1_500.0 if hot else 8_000.0,
+                6.0 if hot else 2.0,
+                30.0,
+                cqi,
+                ta,
+                s1,
+                99.5,
+            )
+        )
+    return out
+
+
+def test_congestion_rule_uses_all_three_thresholds() -> None:
+    day = CellDay("c", DAYS[0], 85.0, 2_000.0, 3.0, 10.0)
+    assert is_congested("4G", day)
+    assert not is_congested("4G", CellDay("c", DAYS[0], 85.0, 3_500.0, 3.0, 10.0))
+    assert not is_congested("4G", CellDay("c", DAYS[0], 85.0, 2_000.0, 2.0, 10.0))
+    assert not is_congested("4G", CellDay("c", DAYS[0], 80.0, 2_000.0, 3.0, 10.0))
+    # 5G throughput threshold is 10 Mbps.
+    assert is_congested("5G", CellDay("c", DAYS[0], 85.0, 8_000.0, 3.0, 10.0))
+    assert not is_congested("4G", CellDay("c", DAYS[0], 85.0, 8_000.0, 3.0, 10.0))
+
+
+def test_chronic_and_priority() -> None:
+    four = classify_cell("4G", series("a", 40.0, congested_days=4))
+    assert not four.chronic and four.priority is None
+    five = classify_cell("4G", series("a", 40.0, congested_days=5))
+    assert five.chronic and five.priority == "P1"
+    p0 = classify_cell("4G", series("a", 40.0, congested_days=25))
+    assert p0.priority == "P0"
+    expected_users = 25 * 6.0 * excess_share(92.0) * 30 / 28
+    assert abs(p0.lost_users_month - expected_users) < 1e-6
+
+
+def test_exclusions() -> None:
+    assert (
+        classify_cell("4G", series("a", 40, congested_days=10, cqi=5.5)).exclusion
+        == "coverage_limited"
+    )
+    assert (
+        classify_cell("4G", series("a", 40, congested_days=10, s1=90.0)).exclusion == "core_limited"
+    )
+
+
+def _site(
+    site: str, lon: float, lat: float, bands=("L800", "L1800"), az0: float = 0.0, tilt: float = 4.0
+) -> list[CellConfig]:
+    cells = []
+    for s in range(3):
+        for b in bands:
+            cells.append(
+                cfg(
+                    f"{site}-{s + 1}-{b}",
+                    site,
+                    s + 1,
+                    b,
+                    az=(az0 + 120 * s) % 360,
+                    tilt=tilt,
+                    lon=lon,
+                    lat=lat,
+                    bw=10.0 if b == "L800" else 20.0,
+                )
+            )
+    return cells
+
+
+def _days(cells, hot: str, loads: dict[str, float], default: float = 74.0) -> list[CellDay]:
+    out = []
+    for c in cells:
+        if c.cell_key == hot:
+            out += series(c.cell_key, 70.0, congested_days=12)
+        else:
+            out += series(c.cell_key, loads.get(c.cell_key, default))
+    return out
+
+
+def test_interband_balancing_when_sister_band_is_free() -> None:
+    cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.02, az0=180.0)
+    days = _days(cells, "A-1-L1800", {"A-1-L800": 30.0})
+    _, recs = recommend(cells, days)
+    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
+    assert rec.action.action_id == "interband_balancing"
+    assert rec.action.helpers == ("A-1-L800",)
+
+
+def test_neighbour_offload_and_facing_uptilt() -> None:
+    # A sector 1 points north (0 deg) at site B, whose sector 1 points south (180 deg).
+    cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.01, az0=180.0)
+    days = _days(cells, "A-1-L1800", {"B-1-L1800": 30.0})
+    _, recs = recommend(cells, days)
+    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
+    assert rec.action.action_id == "neighbour_offload"
+
+    tilted = [
+        c
+        if c.site_id != "B"
+        else cfg(
+            c.cell_key,
+            c.site_id,
+            c.sector,
+            c.band,
+            az=c.azimuth_deg,
+            tilt=8.0,
+            lon=c.longitude,
+            lat=c.latitude,
+            bw=c.bandwidth_mhz,
+        )
+        for c in cells
+    ]
+    _, recs = recommend(tilted, days)
+    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
+    assert rec.action.action_id == "uptilt_facing"
+    assert rec.action.helpers == ("B-1-L1800",)
+
+
+def test_capex_ladder_band_then_sector_then_new_site() -> None:
+    cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.03, az0=60.0)
+    _, recs = recommend(cells, _days(cells, "A-1-L1800", {}))
+    assert next(r for r in recs if r.cell_key == "A-1-L1800").action.action_id == "add_band"
+
+    full = ("L800", "L1800", "L2100", "L2600")
+    cells = _site("A", 10.0, 36.0, full) + _site("B", 10.0, 36.03, full, az0=60.0)
+    _, recs = recommend(cells, _days(cells, "A-1-L1800", {}))
+    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
+    assert rec.action.action_id == "add_sector"
+    assert rec.action.recovered_users_month and rec.action.recovered_users_month > 0
+
+
+def test_ranking_is_by_users_recovered() -> None:
+    cells = _site("A", 10.0, 36.0) + _site("B", 11.0, 36.0)
+    days = []
+    for c in cells:
+        if c.cell_key in ("A-1-L1800", "B-1-L1800"):
+            n = 20 if c.site_id == "A" else 6
+            days += series(c.cell_key, 74.0, congested_days=n)
+        else:
+            days += series(c.cell_key, 74.0)
+    _, recs = recommend(cells, days)
+    ranked = [r.cell_key for r in recs if r.rank]
+    assert ranked.index("A-1-L1800") < ranked.index("B-1-L1800")
