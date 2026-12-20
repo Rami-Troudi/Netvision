@@ -378,7 +378,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Smart CapEx geospatial API", version="0.2.0", lifespan=lifespan)
-app.include_router(v3_router)
+# Registered route by route so app.routes keeps plain APIRoute entries.
+app.router.routes.extend(v3_router.routes)
 configure_observability(app, "smart-capex-api")
 settings = get_settings()
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
