@@ -450,13 +450,17 @@
 
 /* Phones and narrow windows: map on top, the column below. */
 @media (max-width: 760px) {
+  /* The whole page scrolls on a phone, not a small panel under a fixed map. */
+  body:has(.nv-app) { overflow: auto; }
   .nv-app {
+    position: static;
+    min-height: 100dvh;
     grid-template-columns: 1fr;
-    grid-template-rows: auto 38vh 1fr;
+    grid-template-rows: auto 42vh auto;
     grid-template-areas: "brand" "map" "side";
   }
-  .nv-brand { padding: 10px 16px; border-right: 0; }
-  .nv-side { border-right: 0; border-top: var(--border-width) solid var(--border-strong); }
+  .nv-brand { position: sticky; top: 0; z-index: 5; padding: 10px 16px; border-right: 0; }
+  .nv-side { overflow: visible; border-right: 0; border-top: var(--border-width) solid var(--border-strong); }
   .nv-list, .nv-cell { padding: 14px 16px 24px; }
   .nv-summary dd, .nv-figures dd { font-size: 1.125rem; }
   .nv-map-legend { display: none; }
