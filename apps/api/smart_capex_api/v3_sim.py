@@ -679,7 +679,7 @@ SIM_ACTIONS = (
     "add_sector",
     "new_site",
 )
-COMPARE_RUNS = 8
+COMPARE_RUNS = 16  # same as the detailed simulation, so both show the same chance
 ADVISE_MIN_P_SOLVED = 0.5
 
 

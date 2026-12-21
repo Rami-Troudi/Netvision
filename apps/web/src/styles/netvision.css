@@ -191,14 +191,14 @@
 .nv-choice button:first-child,
 .nv-basemap button:first-child { margin-left: 0; }
 .nv-choice button[aria-pressed="true"],
-.nv-basemap button[aria-checked="true"] {
+.nv-basemap button[aria-pressed="true"] {
   background: var(--orange-interactive);
   border-color: var(--orange-interactive);
   color: #000000;
   position: relative;
 }
 .nv-choice button:hover:not([aria-pressed="true"]),
-.nv-basemap button:hover:not([aria-checked="true"]) { background: var(--bg-surface-muted); }
+.nv-basemap button:hover:not([aria-pressed="true"]) { background: var(--bg-surface-muted); }
 
 /* Worklist */
 .nv-rows { list-style: none; margin: 0; padding: 0; border-top: var(--border-width) solid var(--border-subtle); }
@@ -323,7 +323,7 @@
   cursor: pointer;
 }
 .nv-actions button:hover { border-color: var(--border-strong); }
-.nv-actions button[aria-checked="true"] { border-color: var(--orange-interactive); box-shadow: inset 4px 0 0 var(--orange-interactive); }
+.nv-actions button[aria-pressed="true"] { border-color: var(--orange-interactive); box-shadow: inset 4px 0 0 var(--orange-interactive); }
 .nv-action-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .nv-action-name { font-weight: 700; }
 .nv-action-outcome { color: var(--text-secondary); font-size: 0.875rem; }

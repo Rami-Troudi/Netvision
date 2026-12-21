@@ -33,19 +33,29 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
   const [actions, setActions] = useState<NvAction[] | null>(null);
   const [actionsError, setActionsError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(true);
   const [manual, setManual] = useState<number | null>(null);
   const [draft, setDraft] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<{ key: string; result: V3SimResult | null; error: string | null } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchCellActions(apiUrl, cellKey, controller.signal)
+    // Fast list first (the chosen action starts simulating at once), then the
+    // side-by-side outcomes, which take a few seconds to compute.
+    fetchCellActions(apiUrl, cellKey, controller.signal, false)
       .then((list) => {
-        setActions(list);
+        setActions((current) => current ?? list);
         setChosen((list.find((a) => a.recommended && a.applicable) ?? list.find((a) => a.applicable))?.action_id ?? null);
+        return fetchCellActions(apiUrl, cellKey, controller.signal, true);
+      })
+      .then((full) => {
+        setActions(full);
+        setComparing(false);
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) setActionsError(err instanceof Error ? err.message : String(err));
+        if (controller.signal.aborted) return;
+        setComparing(false);
+        setActionsError(err instanceof Error ? err.message : String(err));
       });
     return () => controller.abort();
   }, [apiUrl, cellKey]);
@@ -98,14 +108,14 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
   return (
     <section className="nv-section" aria-labelledby="nv-actions-title">
       <h3 id="nv-actions-title">Que faire ?</h3>
-      {actionsError && <p className="nv-error" role="alert">Actions indisponibles ({actionsError}).</p>}
+      {actionsError && !actions && <p className="nv-error" role="alert">Actions indisponibles ({actionsError}).</p>}
       {!actions && !actionsError && <p className="nv-muted">Recherche des actions possibles…</p>}
       {actions && usable.length === 0 && <p className="nv-muted">Aucune action ne s’applique à cette cellule.</p>}
-      {usable.length > 0 && <p className="nv-muted">Chaque action est simulée sur les {usable[0].outcome?.days_before ?? "—"} jours saturés. Choisissez-en une pour le détail.</p>}
+      {usable[0]?.outcome && <p className="nv-muted">Chaque action est simulée sur les {usable[0].outcome.days_before} jours saturés. Choisissez-en une pour le détail.</p>}
 
-      <div className="nv-actions" role="radiogroup" aria-label="Action à évaluer">
+      <div className="nv-actions" role="group" aria-label="Action à évaluer">
         {usable.map((a) => (
-          <button key={a.action_id} type="button" role="radio" aria-checked={chosen === a.action_id} onClick={() => pick(a.action_id)}>
+          <button key={a.action_id} type="button" aria-pressed={chosen === a.action_id} onClick={() => pick(a.action_id)}>
             <span className="nv-action-top">
               <span className="nv-action-name">{a.label}</span>
               <span className="nv-action-tags">
@@ -114,9 +124,10 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
                 <span>{a.family === "OPEX" ? "Réglage" : "Investissement"}</span>
               </span>
             </span>
+            {!a.outcome && comparing && <span className="nv-action-outcome">Comparaison en cours…</span>}
             {a.outcome && (
               <span className="nv-action-outcome">
-                {a.outcome.days_before} → {a.outcome.days_after} jours saturés · {signed(a.outcome.net_users_month)} utilisateurs · confiance {confidenceText(a.outcome.p_solved)}
+                {a.outcome.days_before} → {a.outcome.days_after} jours saturés · {signed(a.outcome.net_users_month)} utilisateurs · chance de résoudre {confidenceText(a.outcome.p_solved)}
                 {a.outcome.newly_congested.length > 0 && <strong> · sature une voisine</strong>}
               </span>
             )}
@@ -149,7 +160,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
                 <div><dt>Jours congestionnés</dt><dd>{result.target_congested_before} → {result.target_congested_after}</dd></div>
                 <div><dt>Utilisateurs récupérés / mois</dt><dd>{signed(result.net_users_recovered_month)}</dd></div>
                 <div>
-                  <dt>Confiance</dt>
+                  <dt>Chance de résoudre</dt>
                   <dd>{confidenceText(result.ensemble?.p_solved)}</dd>
                 </div>
               </dl>
@@ -197,7 +208,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
                 </p>
                 {result.ensemble && (
                   <p>
-                    La confiance vient de {result.ensemble.runs} reprises avec des hypothèses différentes : l’action résout la congestion dans {Math.round(result.ensemble.p_solved * 100)} % des cas
+                    La chance de résoudre vient de {result.ensemble.runs} reprises avec des hypothèses différentes : l’action résout la congestion dans {Math.round(result.ensemble.p_solved * 100)} % des cas
                     (utilisateurs récupérés entre {fmt(result.ensemble.net_users_p10)} et {fmt(result.ensemble.net_users_p90)}).
                   </p>
                 )}

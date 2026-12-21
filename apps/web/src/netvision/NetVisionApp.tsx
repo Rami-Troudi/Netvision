@@ -136,9 +136,9 @@ export function NetVisionApp() {
 
       <main className="nv-map-area" aria-label="Carte">
         <div ref={mapRef} className="nv-map" />
-        <div className="nv-basemap" role="radiogroup" aria-label="Fond de carte">
+        <div className="nv-basemap" role="group" aria-label="Fond de carte">
           {BASEMAPS.map(([mode, label]) => (
-            <button key={mode} type="button" role="radio" aria-checked={basemap === mode} onClick={() => chooseBasemap(mode)}>{label}</button>
+            <button key={mode} type="button" aria-pressed={basemap === mode} onClick={() => chooseBasemap(mode)}>{label}</button>
           ))}
         </div>
         <p className="nv-map-legend" aria-hidden="true">

@@ -50,7 +50,11 @@ export function useNetVisionMap(
     instance.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(container.current);
-    instance.once("load", () => setMap(instance));
+    instance.once("load", () => {
+      // Keep the sources behind the (i) button so they never cover the controls.
+      container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+      setMap(instance);
+    });
     return () => {
       observer.disconnect();
       instance.remove();
