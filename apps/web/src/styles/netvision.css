@@ -398,7 +398,7 @@
 
 /* Map */
 .nv-map-area { grid-area: map; position: relative; min-width: 0; min-height: 0; }
-.nv-map { position: absolute; inset: 0; }
+.nv-app .nv-map { position: absolute; inset: 0; } /* beats maplibre’s .maplibregl-map { position: relative } */
 .nv-basemap {
   position: absolute;
   left: 12px;
@@ -423,6 +423,17 @@
 .nv-map-legend b { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
 .nv-map-legend .p0 { background: var(--state-congested); }
 .nv-map-legend .p1 { background: var(--state-high-load); }
+
+.nv-popup .maplibregl-popup-content {
+  padding: 6px 10px;
+  border-radius: 0;
+  border: var(--border-width) solid #000000;
+  background: #ffffff;
+  color: #000000;
+  font: 700 0.875rem var(--font-sans);
+  box-shadow: none;
+}
+.nv-popup .maplibregl-popup-tip { display: none; }
 
 .nv-app .maplibregl-ctrl-group { border-radius: 0; box-shadow: none; border: var(--border-width) solid #000000; }
 .nv-app .maplibregl-ctrl-group button { width: 40px; height: 40px; }

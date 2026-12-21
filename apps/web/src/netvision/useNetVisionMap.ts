@@ -53,6 +53,7 @@ export function useNetVisionMap(
     instance.once("load", () => {
       // Keep the sources behind the (i) button so they never cover the controls.
       container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+      window.__NETVISION_MAP__ = instance;
       setMap(instance);
     });
     return () => {
@@ -73,4 +74,32 @@ export function useNetVisionMap(
   }, [map, mode, theme, planStyleUrl, satelliteUrl]);
 
   return map;
+}
+
+/** Small label next to the pointer over a cell dot: name and recommended action. */
+export function useHoverLabel(map: Map | null, layerId: string, describe: (id: string) => string | null) {
+  const describeRef = useRef(describe);
+  useEffect(() => {
+    describeRef.current = describe;
+  }, [describe]);
+  useEffect(() => {
+    if (!map) return;
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: "nv-popup" });
+    const move = (e: maplibregl.MapLayerMouseEvent) => {
+      const id = e.features?.[0]?.properties?.id;
+      const text = typeof id === "string" ? describeRef.current(id) : null;
+      if (!text) return;
+      popup.setLngLat(e.lngLat).setText(text).addTo(map);
+    };
+    const leave = () => popup.remove();
+    map.on("mousemove", layerId, move);
+    map.on("mouseleave", layerId, leave);
+    map.on("click", layerId, leave);
+    return () => {
+      map.off("click", layerId, leave);
+      map.off("mousemove", layerId, move);
+      map.off("mouseleave", layerId, leave);
+      popup.remove();
+    };
+  }, [map, layerId]);
 }

@@ -53,12 +53,12 @@ function useLoad<T>(url: string | null): { state: LoadState; data: T | null; err
  * the ranked recommendation list for the current filters and, when a cell is
  * selected, its detail (configuration, 28-day series, helpers, alternatives).
  */
-export function useV3Recommendations(apiUrl: string, active: boolean, selectedKey: string | null) {
+export function useV3Recommendations(apiUrl: string, active: boolean, selectedKey: string | null, limit = 300) {
   const [filters, setFilters] = useState<V3Filters>(V3_DEFAULT_FILTERS);
   const summary = useLoad<V3Summary>(active ? `${apiUrl}/v1/v3/summary` : null);
   const ready = summary.state === "ready";
   const list = useLoad<V3RecommendationPage>(
-    active && ready ? `${apiUrl}/v1/v3/recommendations?${recommendationsQuery(filters, 300)}` : null,
+    active && ready ? `${apiUrl}/v1/v3/recommendations?${recommendationsQuery(filters, limit)}` : null,
   );
   const detail = useLoad<V3CellDetail>(
     active && ready && selectedKey ? `${apiUrl}/v1/v3/cells/${encodeURIComponent(selectedKey)}` : null,

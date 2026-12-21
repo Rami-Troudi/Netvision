@@ -10,6 +10,7 @@ interface Window {
   __SMART_CAPEX_BUILD__?: string;
   __SMART_CAPEX_DIAGNOSTIC_MAP__?: import("maplibre-gl").Map;
   __SMART_CAPEX_PLAN_MAP__?: import("maplibre-gl").Map;
+  __NETVISION_MAP__?: import("maplibre-gl").Map;
   __SMART_CAPEX_DECK_OVERLAY__?: import("@deck.gl/mapbox").MapboxOverlay;
   __SMART_CAPEX_DECK_DIAGNOSTICS__?: import("./types/overlay").DeckDiagnosticsState;
   __SMART_CAPEX_NETWORK_DIAGNOSTICS__?: Record<string, unknown> & {

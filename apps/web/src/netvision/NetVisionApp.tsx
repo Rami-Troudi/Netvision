@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getRuntimeConfig } from "../config";
-import { useV3MapLayers } from "../radio/useV3MapLayers";
+import { useV3MapLayers, V3_LAYERS } from "../radio/useV3MapLayers";
+import { cellShortLabel } from "../radio/v3Model";
 import { useV3Recommendations } from "../radio/useV3Recommendations";
 import { applyTheme } from "../theme";
 import { useAppTheme } from "../useAppTheme";
 import "../styles/netvision.css";
 import { CellList } from "./CellList";
 import { CellView } from "./CellView";
-import type { NvBasemap } from "./netvisionModel";
-import { useNetVisionMap } from "./useNetVisionMap";
+import { siteTitle, type NvBasemap } from "./netvisionModel";
+import { useHoverLabel, useNetVisionMap } from "./useNetVisionMap";
 
 const BASEMAPS: Array<[NvBasemap, string]> = [["plan", "Plan"], ["satellite", "Satellite"], ["neutral", "Neutre"]];
 const BASEMAP_KEY = "netvision:basemap";
@@ -39,7 +40,8 @@ export function NetVisionApp() {
   const [selected, setSelected] = useState<string | null>(cellFromHash);
   const mapRef = useRef<HTMLDivElement>(null);
   const map = useNetVisionMap(mapRef, basemap, theme, config.basemapStyleUrl, config.satelliteUrl);
-  const v3 = useV3Recommendations(config.apiUrl, true, selected);
+  // Every listed cell goes on the map; the list itself shows 40 at a time.
+  const v3 = useV3Recommendations(config.apiUrl, true, selected, 2000);
 
   useEffect(() => {
     document.title = "NetVision";
@@ -104,6 +106,14 @@ export function NetVisionApp() {
   }, [selected]);
 
   useV3MapLayers(map, true, v3.items, detail, select, basemap === "neutral" ? "territory" : basemap, theme);
+
+  const byKey = useMemo(() => new Map(v3.items.map((i) => [i.cell_key, i])), [v3.items]);
+  const describe = useCallback((id: string) => {
+    const it = byKey.get(id);
+    if (!it) return null;
+    return `${it.priority === "P0" ? "Urgente · " : ""}${siteTitle(it)} · ${cellShortLabel(it.cell_key)}${it.label ? ` — ${it.label}` : ""}`;
+  }, [byKey]);
+  useHoverLabel(map, V3_LAYERS.points, describe);
 
   const item = v3.items.find((i) => i.cell_key === selected) ?? null;
 
