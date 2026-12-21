@@ -143,3 +143,24 @@ body * { text-transform: none !important; }
     right: 0;
   }
 }
+
+/* ==========================================================================
+   Tablet and phone: this file is loaded last, so the desktop positions above
+   would otherwise put the open layer panel on top of the search bar.
+   The panel is a bottom sheet here (see stabilization.css).
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .layer-explorer-dock { top: auto; }
+  .layer-explorer-dock:not(.collapsed) { width: auto; }
+  .spatial-tool-container,
+  .layer-explorer-dock.collapsed ~ .spatial-tool-container { left: 12px; }
+  .plan-shell:has(.layer-explorer-dock:not(.collapsed)) .view-mode-switch { bottom: calc(min(48vh, 480px) + 54px); }
+}
+
+@media (max-width: 640px) {
+  .app-floating-header.app-control-cluster { top: 8px; left: 8px; right: 8px; display: flex; justify-content: flex-end; }
+  .app-control-cluster .search-widget { flex: 1 0 100%; }
+  .spatial-tool-container,
+  .layer-explorer-dock.collapsed ~ .spatial-tool-container { top: 8px; left: 8px; right: auto; }
+  .plan-shell:has(.layer-explorer-dock:not(.collapsed)) .view-mode-switch { bottom: calc(min(52vh, 430px) + 50px); }
+}
