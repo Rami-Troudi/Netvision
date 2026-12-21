@@ -81,6 +81,18 @@ def test_interband_offload_relieves_target_and_loads_sister() -> None:
     assert res.net_users_recovered_month > 0
 
 
+def test_simulator_only_keeps_the_last_target_in_memory() -> None:
+    cells, days = _network()
+    sim = Simulator(cells, days)
+    first = sim.default_spec("A-S1-L1800", "interband_balancing", ["A-S1-L800"])
+    other = sim.default_spec("B-S1-L1800", "interband_balancing", ["B-S1-L800"])
+    before = sim.simulate("A-S1-L1800", first)
+    sim.simulate("B-S1-L1800", other)
+    assert {key[0] for key in sim._layout_cache} == {"B-S1-L1800"}
+    assert {key[0][0] for key in sim._day_cache} == {"B-S1-L1800"}
+    assert sim.simulate("A-S1-L1800", first) == before
+
+
 def test_users_that_do_not_move_reduce_the_gain() -> None:
     cells, days = _network()
     sim = Simulator(cells, days)

@@ -265,6 +265,7 @@ class Simulator:
         self._rel_cache: dict[tuple[str, str], float] = {}
         self._layout_cache: dict[tuple, dict[str, dict[str, float]]] = {}
         self._day_cache: dict[tuple, tuple] = {}
+        self._cached_target: str | None = None
 
     def _calibrate(self, layout_key: tuple, day: str, nodes: Mapping[str, _Node], rel) -> tuple:
         """Observed loads, coupling, noise and SINR of one day, before any action.
@@ -440,6 +441,12 @@ class Simulator:
         # Relative geometry between co-channel cells. It depends only on the
         # cells involved, so it is kept for the next run of the same action.
         layout_key = (target, spec.action_id, tuple(helpers))
+        if target != self._cached_target:
+            # Both caches are only reused for the same target. Keeping every
+            # target of a national run in memory takes several GB.
+            self._layout_cache.clear()
+            self._day_cache.clear()
+            self._cached_target = target
         rel = self._layout_cache.get(layout_key)
         if rel is None:
             rel = defaultdict(dict)
