@@ -1,0 +1,280 @@
+ins_code,governorate_ins_code,name_fr,name_ar,population_2014,population_2024,map_code,map_match
+1151,11,Carthage,قرطاج,24216,22203,TN1151,exact_code
+1152,11,Medina,المدينة,21400,17376,TN1152,exact_code
+1153,11,Bab El Bhar,باب البحر,36210,30322,TN1153,exact_code
+1154,11,Bab Souika,باب سويقة,29185,25142,TN1154,exact_code
+1155,11,El Omrane,العمران,42208,37678,TN1155,exact_code
+1156,11,El Omrane Supérieur,العمران الاعلى,55513,57993,TN1156,exact_code
+1157,11,Ettahrir,التحرير,21709,19679,TN1157,exact_code
+1158,11,El Menzah,المنزه,41830,40738,TN1158,exact_code
+1159,11,Cité El Khadra,حي الخضراء,35173,30345,TN1159,exact_code
+1160,11,Le Bardo,باردو,71961,68799,TN1160,exact_code
+1161,11,Séjoumi,السيجومي,33870,28387,TN1161,exact_code
+1162,11,Ezzouhour,الزهور,40728,35484,TN1162,exact_code
+1163,11,El Hraïria,الحرائرية,110184,118229,TN1163,exact_code
+1164,11,Sidi Hassine,سيدي حسين,109672,129888,TN1164,exact_code
+1165,11,El Ouardia,الوردية,32147,30143,TN1165,exact_code
+1166,11,El Kabaria,الكبارية,86024,83856,TN1166,exact_code
+1167,11,Sidi El Béchir,سيدي البشير,27749,25044,TN1167,exact_code
+1168,11,Djebel Jelloud,جبل الجلود,23638,24183,TN1168,exact_code
+1169,11,La Goulette,حلق الوادي,45711,48382,TN1169,exact_code
+1170,11,Le Kram,الكرم,74132,88302,TN1170,exact_code
+1171,11,La Marsa,المرسى,92987,113133,TN1171,exact_code
+1251,12,Ariana Ville,اريانةالمدينة,114486,109693,TN1251,exact_code
+1252,12,La Soukra,سكرة,129693,159862,TN1252,exact_code
+1253,12,Raoued,روّاد,106414,141471,TN1253,exact_code
+1254,12,Kalâat El Andalous,قلعة الأندلس,26796,32520,TN1254,exact_code
+1255,12,Sidi Thabet,سيدي ثابت,24503,29546,TN1255,exact_code
+1256,12,Cité Ettadhamen,حي التضامن,84312,79133,TN1256,exact_code
+1257,12,Mnihla,المنيهلة,89884,116327,TN1257,exact_code
+1351,13,Ben Arous,بن عروس,31128,29170,TN1351,exact_code
+1352,13,Medina Jedida,المدينة الجديدة,57194,60401,TN1352,exact_code
+1353,13,El Mourouj,المروج,104538,121712,TN1353,exact_code
+1354,13,Hammam Lif,حمام الأنف,42518,41738,TN1354,exact_code
+1355,13,Hammam Chott,حمام الشط,31858,34341,TN1355,exact_code
+1356,13,Bou Mhel El Bassatine,بومهل البساتين,40101,50817,TN1356,exact_code
+1357,13,Ezzahra,الزهراء,34962,35241,TN1357,exact_code
+1358,13,Radès,رادس,59998,63042,TN1358,exact_code
+1359,13,Mégrine,مقرين,26720,25863,TN1359,exact_code
+1360,13,Mohamedia,المحمدية,66439,84465,TN1360,exact_code
+1361,13,Fouchana,فوشانة,74868,100868,TN1361,exact_code
+1362,13,Mornag,مرناق,61518,75170,TN1362,exact_code
+1451,14,Manouba,منوبة,58792,62945,TN1451,exact_code
+1452,14,Douar Hicher,دوار هيشر,84090,88335,TN1452,exact_code
+1453,14,Oued Ellil,وادي الليل,69317,81040,TN1453,exact_code
+1454,14,Mornaguia,المرناقية,42687,44764,TN1454,exact_code
+1455,14,Borj El Amri,برج العامري,17408,21465,TN1455,exact_code
+1456,14,Djedeida,الجديدة,44748,52713,TN1456,exact_code
+1457,14,Tebourba,طبربة,43499,46074,TN1457,exact_code
+1458,14,El Batan,البطان,18977,21018,TN1458,exact_code
+1551,15,Nabeul,نابل,73128,72776,TN1551,exact_code
+1552,15,Dar Châabane El Fehri,دار شعبان الفهري,46781,51174,TN1552,exact_code
+1553,15,Béni Khiar,بني خيار,43132,47521,TN1553,exact_code
+1554,15,Korba,قربة,68966,74063,TN1554,exact_code
+1555,15,Menzel Temime,منزل تميم,65645,72104,TN1555,exact_code
+1556,15,El Mida,الميدة,26995,29179,TN1556,exact_code
+1557,15,Kélibia,قليببية,58491,66919,TN1557,exact_code
+1558,15,Hammam Ghezèze,حمام الأغزاز,15727,17278,TN1558,exact_code
+1559,15,El Haouaria,الهوارية,41317,46080,TN1559,exact_code
+1560,15,Takelsa,تاكلسة,22151,24805,TN1560,exact_code
+1561,15,Soliman,سليمان,53491,72220,TN1561,exact_code
+1562,15,Menzel Bouzelfa,منزل بوزلفة,37860,39839,TN1562,exact_code
+1563,15,Béni Khalled,بني خلاد,37964,41935,TN1563,exact_code
+1564,15,Grombalia,قرمبالية,67475,75855,TN1564,exact_code
+1565,15,Bou Argoub,بوعرقوب,30942,35243,TN1565,exact_code
+1566,15,Hammamet,الحمامات,97855,96181,TN1566,exact_code
+1651,16,Zaghouan,زغوان,38445,43813,TN1651,exact_code
+1652,16,Zriba,الزريبة,24617,27849,TN1652,exact_code
+1653,16,Bir Mcherga,بئر مشارقة,24387,27283,TN1653,exact_code
+1654,16,El Fahs,الفحص,46449,51214,TN1654,exact_code
+1655,16,Nadhour,الناظور,30366,37130,TN1655,exact_code
+1656,16,Saouaf,صواف,12681,13776,TN1656,exact_code
+1751,17,Bizerte Nord,بنزرت الشمالية,87307,85205,TN1751,exact_code
+1752,17,Zarzouna,جرزونة,24793,25159,TN1752,exact_code
+1753,17,Bizerte Sud,بنزرت الجنوبية,55659,75669,TN1753,exact_code
+1754,17,Sejnane,سجنان,40166,41119,TN1754,exact_code
+1755,17,Joumine,جومين,29029,27896,TN1755,exact_code
+1756,17,Mateur,ماطر,46975,49316,TN1756,exact_code
+1757,17,Ghezala,غزالة,26977,25366,TN1757,exact_code
+1758,17,Menzel Bourguiba,منزل بورقيبة,61919,60356,TN1758,exact_code
+1759,17,Tinja,تينجة,23455,21995,TN1759,exact_code
+1760,17,Utique,أوتيك,19922,22777,TN1760,exact_code
+1761,17,Ghar El Melh,غار الملح,19477,22267,TN1761,exact_code
+1762,17,Menzel Jemil,منزل جميل,47224,57010,TN1762,exact_code
+1763,17,El Alia,العالية,27075,29322,TN1763,exact_code
+1764,17,Ras Jebel,راس الجبل,58241,63931,TN1764,exact_code
+2151,21,Béja Nord,باجة الشمالية,71198,74642,TN2151,exact_code
+2152,21,Béja Sud,باجة الجنوبية,38101,38700,TN2152,exact_code
+2153,21,Amdoun,عمدون,21187,21403,TN2153,exact_code
+2154,21,Nefza,نفزة,48101,47573,TN2154,exact_code
+2155,21,Téboursouk,تبرسق,22115,21414,TN2155,exact_code
+2156,21,Thibar,تيبار,11206,10538,TN2156,exact_code
+2157,21,Testour,تستور,33613,35501,TN2157,exact_code
+2158,21,Goubellat,قبلاط,15762,16767,TN2158,exact_code
+2159,21,Medjez El Bab,مجاز الباب,41749,44879,TN2159,exact_code
+2251,22,Jendouba,جندوبة,72337,77342,TN2251,exact_code
+2252,22,Jendouba Nord,جندوبة الشمالية,40779,44687,TN2252,exact_code
+2253,22,Bou Salem,بوسالم,35501,37100,TN2253,exact_code
+2254,22,Tabarka,طبرقة,48993,48888,TN2254,exact_code
+2255,22,Aïn Draham,عين دراهم,35400,32306,TN2255,exact_code
+2256,22,Fernana,فرنانة,47690,47917,TN2256,exact_code
+2257,22,Ghardimaou,غار الدماء,64170,62313,TN2257,exact_code
+2258,22,Oued Meliz,وادي مليز,17843,17334,TN2258,exact_code
+2259,22,Balta - Bou Aouane,بلطة بوعوان,38764,36465,TN2259,exact_code
+2351,23,Kef Ouest,الكاف الغربية,33418,37538,TN2351,exact_code
+2352,23,Kef Est,الكاف الشرقية,40288,41561,TN2352,exact_code
+2353,23,Nebeur,نبر,19713,18651,TN2353,exact_code
+2354,23,Sakiet Sidi Youssef,ساقية سيدي يوسف,17500,16173,TN2354,exact_code
+2355,23,Tajerouine,تاجروين,27592,27112,TN2355,exact_code
+2356,23,Kalaat Senan,قلعة سنان,15621,13517,TN2356,exact_code
+2357,23,Kalâat Khasba,القلعة الخصباء,6652,5663,TN2357,exact_code
+2358,23,Jérissa,الجريصة,9807,8613,TN2358,exact_code
+2359,23,El Ksour,القصور,15215,14686,TN2359,exact_code
+2360,23,Dahmani,الدهماني,27907,25285,TN2360,exact_code
+2361,23,Sers,السرس,23259,23024,TN2361,exact_code
+2362,23,Touiref,الطويرف,6184,5863,TN2353,post_2014_split
+2451,24,Siliana Nord,سليانة الشمالية,28907,28801,TN2451,exact_code
+2452,24,Siliana Sud,سليانة الجنوبية,30233,29953,TN2452,exact_code
+2453,24,Bou Arada,بوعرادة,20444,19373,TN2453,exact_code
+2454,24,Gaâfour,قعفور,16934,15801,TN2454,exact_code
+2455,24,El Krib,الكريب,20155,20000,TN2455,exact_code
+2456,24,Sidi Bou Rouis,بورويس,12618,11555,TN2456,exact_code
+2457,24,Makthar,مكثر,29052,28321,TN2457,exact_code
+2458,24,Rouhia,الروحية,25951,27063,TN2458,exact_code
+2459,24,Kesra,كسرى,16404,15031,TN2459,exact_code
+2460,24,Bargou,برقو,12482,11505,TN2460,exact_code
+2461,24,El Aroussa,العروسة,9907,8839,TN2461,exact_code
+3151,31,Sousse Médina,سوسة المدينة,35288,32220,TN3151,exact_code
+3152,31,Sousse Riadh,سوسة الرياض,64532,71464,TN3152,exact_code
+3153,31,Sousse Jawhara,سوسة جوهرة,86517,97535,TN3153,exact_code
+3154,31,Sousse Sidi Abdelhamid,سوسة سيدي عبد الحميد,52787,57691,TN3154,exact_code
+3155,31,Hammam Sousse,حمام سوسة,42691,48899,TN3155,exact_code
+3156,31,Akouda,اكودة,34494,39174,TN3156,exact_code
+3157,31,Kalâa Kebira,القلعة الكبرى,59132,67108,TN3157,exact_code
+3158,31,Sidi Bou Ali,سيدي بوعلي,19693,20647,TN3158,exact_code
+3159,31,Hergla,هرقلة,9343,10652,TN3159,exact_code
+3160,31,Enfida,النفيضة,49335,58613,TN3160,exact_code
+3161,31,Bouficha,بوفيشة,26763,36094,TN3161,exact_code
+3162,31,Kondar,كندار,13565,15491,TN3162,exact_code
+3163,31,Sidi El Hani,سيدي الهاني,13505,14508,TN3163,exact_code
+3164,31,M'saken,مساكن,97225,97312,TN3164,exact_code
+3165,31,Kalâa Seghira,القلعة الصغرى,37797,45743,TN3165,exact_code
+3166,31,Zaouiet - Ksibet Thrayet,الزاوية - القصيبة - الثريات,32304,49130,TN3166,exact_code
+3251,32,Monastir,المنستير,104535,110084,TN3251,exact_code
+3252,32,Ouerdanine,الوردانين,21814,22690,TN3252,exact_code
+3253,32,Sahline,الساحلين,27449,32485,TN3253,exact_code
+3254,32,Zéramdine,زرمدين,29733,30732,TN3254,exact_code
+3255,32,Beni Hassen,بني حسان,13869,15230,TN3255,exact_code
+3256,32,Jemmal,جمال,65420,71158,TN3256,exact_code
+3257,32,Bembla,بنبلة,32555,36076,TN3257,exact_code
+3258,32,Moknine,المكنين,89277,97655,TN3258,exact_code
+3259,32,Bekalta,البقالطة,17850,19091,TN3259,exact_code
+3260,32,Téboulba,طبلبة,37485,41049,TN3260,exact_code
+3261,32,Ksar Hellal,قصر هلال,49376,55505,TN3261,exact_code
+3262,32,Ksibet El Médiouni,قصيبة المديوني,34576,41075,TN3262,exact_code
+3263,32,Sayada - Lamta - Bouhjar,صيادة - لمطة - بوحجر,24889,26939,TN3263,exact_code
+3351,33,Mahdia,المهدية,69234,74504,TN3351,exact_code
+3352,33,Bou Merdes,بومرداس,33890,37089,TN3352,exact_code
+3353,33,Ouled Chamekh,أولاد شامخ,23020,23893,TN3353,exact_code
+3354,33,Chorbane,شربان,25935,29059,TN3354,exact_code
+3355,33,Hebira,هبيرة,10654,11617,TN3355,exact_code
+3356,33,Essouassi,السواسي,50424,58683,TN3356,exact_code
+3357,33,El Jem,الجم,48611,55976,TN3357,exact_code
+3358,33,Chebba,الشابة,29282,31137,TN3358,exact_code
+3359,33,Melloulèche,ملولش,22085,23890,TN3359,exact_code
+3360,33,Sidi Alouane,سيدي علوان,37767,40308,TN3360,exact_code
+3361,33,Ksour Essef,قصولر الساف,33960,38567,TN3361,exact_code
+3362,33,Rejiche,رجيش,10311,11603,TN3351,post_2014_split
+3363,33,El Bradâa,البرادعة,15639,13659,TN3361,post_2014_split
+3451,34,Sfax Ville,صفاقس المدينة,101176,97712,TN3451,exact_code
+3452,34,Sfax Ouest,صفاقس الغريبة,110125,105238,TN3452,exact_code
+3453,34,Sakiet Ezzit,ساقية الزيت,87512,96648,TN3453,exact_code
+3454,34,Sakiet Eddaïer,ساقية الدائر,113776,123457,TN3454,exact_code
+3455,34,Sfax Sud,صفاقس الجنوبية,119139,142716,TN3455,exact_code
+3456,34,Thyna,طينة,62997,79761,TN3456,exact_code
+3457,34,Agareb,عقارب,40943,46652,TN3457,exact_code
+3458,34,Jebiniana,جبنيانة,49678,58364,TN3458,exact_code
+3459,34,El Amra,العامرة,30599,35808,TN3459,exact_code
+3460,34,El Hencha,الحنشة,49223,55434,TN3460,exact_code
+3461,34,Menzel Chaker,منزل شاكر,37368,42546,TN3461,exact_code
+3462,34,Graïba,الغريبة,15776,16678,TN3462,exact_code
+3463,34,Bir Ali Ben Khalifa,بئر علي بن خليفة,52678,55339,TN3463,exact_code
+3464,34,Skhira,الصخيرة,34673,40035,TN3464,exact_code
+3465,34,Mahrès,المحرس,34257,35698,TN3465,exact_code
+3466,34,Kerkennah,قرقنة,15501,15382,TN3466,exact_code
+4151,41,Kairouan Nord,القيروان الشمالية,96904,103461,TN4151,exact_code
+4152,41,Kairouan Sud,القيروان الجنوبية,93101,95068,TN4152,exact_code
+4153,41,Chebika,الشبيكة,35308,37193,TN4153,exact_code
+4154,41,Sbikha,السبيخة,71922,77650,TN4154,exact_code
+4155,41,Oueslatia,الوسلاتية,27672,26454,TN4155,exact_code
+4156,41,Haffouz,حفوز,40066,44492,TN4156,exact_code
+4157,41,El Alâa,العلاء,28991,28897,TN4157,exact_code
+4158,41,Hajeb el Ayoun,حاجب العيون,36137,40655,TN4158,exact_code
+4159,41,Nasrallah,نصر اللّه,21129,20310,TN4159,exact_code
+4160,41,Echrarda,الشراردة,27518,28868,TN4160,exact_code
+4161,41,Bou Hajla,بوحجلة,72371,78634,TN4161,exact_code
+4162,41,Aïn Djeloula,عين جلولة,6780,6441,TN4155,post_2014_split
+4163,41,Menzel Mehiri,منزل مهيري,12660,12680,TN4159,post_2014_split
+4251,42,Kasserine Nord,القصرين الشمالية,65322,74925,TN4251,exact_code
+4252,42,Kasserine Sud,القصرين الجنوبية,21653,27048,TN4252,exact_code
+4253,42,Ezzouhour,الزهور,21819,24484,TN4253,exact_code
+4254,42,Hassi El Ferid,حاسي الفريد,19400,22886,TN4254,exact_code
+4255,42,Sbeïtla,سبيطلة,75245,84495,TN4255,exact_code
+4256,42,Sbiba,سبيبة,41189,48620,TN4256,exact_code
+4257,42,Jedelienne,جدليان,12297,12066,TN4257,exact_code
+4258,42,El Ayoun,العيون,19211,20115,TN4258,exact_code
+4259,42,Thala,تالة,37128,31680,TN4259,exact_code
+4260,42,Haïdra,حيدرة,9762,8160,TN4260,exact_code
+4261,42,Foussana,فوسانة,41447,50663,TN4261,exact_code
+4262,42,Fériana,فريانة,51455,59584,TN4262,exact_code
+4263,42,Majel Bel Abbès,ماجل بالعباس,23315,28015,TN4263,exact_code
+4351,43,Sidi Bouzid Ouest,سيدي بوزيد الغربية,63582,72511,TN4351,exact_code
+4352,43,Sidi Bouzid Est,سيدي بوزيد الشرقية,45701,57961,TN4352,exact_code
+4353,43,Jilma,جلمة,40239,45519,TN4353,exact_code
+4354,43,Cebbala Ouled Asker,سبالة أولاد عسكر,20382,21833,TN4354,exact_code
+4355,43,Bir El Hafey,بئر الحفي,38288,45208,TN4355,exact_code
+4356,43,Sidi Ali Ben Aoun,سيدي علي بن عون,28214,31424,TN4356,exact_code
+4357,43,Menzel Bouzaiane,منزل بوزيان,25321,31048,TN4357,exact_code
+4358,43,Meknassy,المكناسي,23789,21659,TN4358,exact_code
+4359,43,Souk Jedid,سوق الجديد,21660,22974,TN4359,exact_code
+4360,43,Mezzouna,المزونة,24766,27748,TN4360,exact_code
+4361,43,Regueb,الرقاب,41823,48925,TN4361,exact_code
+4362,43,Ouled Haffouz,أولاد حفوز,19579,20127,TN4362,exact_code
+4363,43,Essaïda,السعيدة,23175,27940,TN4361,post_2014_split
+4364,43,El Hichria,الهيشرية,13393,15114,,ambiguous
+5151,51,Gabès Médina,قابس المدينة,46731,46380,TN5151,exact_code
+5152,51,Gabès Ouest,قابس الغربية,31768,37420,TN5152,exact_code
+5153,51,Gabès Sud,قابس الجنوبية,74422,83013,TN5153,exact_code
+5154,51,Ghannouch,غنوش,28051,35329,TN5154,exact_code
+5155,51,Métouia,المطوية,12507,13613,TN5155,exact_code
+5156,51,Menzel El Habib,منزل الحبيب,10148,10200,TN5156,exact_code
+5157,51,El Hamma,الحامة,54192,57856,TN5157,exact_code
+5158,51,Matmata,مطماطة,4444,3926,TN5158,exact_code
+5159,51,Nouvelle Matmata,مطماطة الجديدة,14224,16779,TN5159,exact_code
+5160,51,Mareth,مارث,52845,57358,TN5160,exact_code
+5161,51,Dkhilet Toujane,دخيلة توجان,10277,9690,TN5160,post_2014_split
+5162,51,Oudhref,وذرف,15371,17931,TN5155,post_2014_split
+5163,51,Habib Thameur Bouatouch,الحبيب ثامر بوعطوش,19320,21352,TN5157,post_2014_split
+5251,52,Médenine Nord,مدنين الشمالية,54769,64010,TN5251,exact_code
+5252,52,Médenine Sud,مدنين الجنوبية,54640,63911,TN5252,exact_code
+5253,52,Beni Khedache,بني خداش,25885,26847,TN5253,exact_code
+5254,52,Ben Gardane,بنقردان,79912,90504,TN5254,exact_code
+5255,52,Zarzis,جرجيس,75382,75708,TN5255,exact_code
+5256,52,Djerba Houmt Souk,جربة حومة السوق,75904,89228,TN5256,exact_code
+5257,52,Djerba Midoun,جربة ميدون,63528,74437,TN5257,exact_code
+5258,52,Djerba Ajim,جربة أجيم,24294,24166,TN5258,exact_code
+5259,52,Sidi Makhlouf,سيدي مخلوف,25206,28444,TN5259,exact_code
+5351,53,Tataouine Nord,تطاوين الشمالية,61431,66986,TN5351,exact_code
+5352,53,Tataouine Sud,تطاوين الجنوبية,34344,36391,TN5352,exact_code
+5353,53,Smâr,الصمار,7000,8080,TN5353,exact_code
+5354,53,Bir Lahmar,بئر الأحمر,8460,10772,TN5354,exact_code
+5355,53,Ghomrassen,غمراسن,15957,16351,TN5355,exact_code
+5356,53,Dehiba,ذهيبة,4295,5920,TN5356,exact_code
+5357,53,Remada,رمادة,10173,9964,TN5357,exact_code
+5358,53,Beni Mehira,بني مهيرة,7793,8190,TN5353,post_2014_split
+6151,61,Gafsa Nord,قفصة الشمالية,10022,11657,TN6151,exact_code
+6152,61,Sidi Aïch,سيدي عيش,10084,12029,TN6152,exact_code
+6153,61,El Ksar,القصر,36482,39931,TN6153,exact_code
+6154,61,Gafsa Sud,قفصة الجنوبية,101148,118274,TN6154,exact_code
+6155,61,Moularès,أم العرائس,22798,31767,TN6155,exact_code
+6156,61,Redeyef,الرديف,26976,31421,TN6156,exact_code
+6157,61,Métlaoui,المتلوي,38634,44547,TN6157,exact_code
+6158,61,Mdhila,المضيلة,15306,16883,TN6158,exact_code
+6159,61,El Guettar,القطار,20137,20784,TN6159,exact_code
+6160,61,Belkhir,بلخير,14784,15923,TN6160,exact_code
+6161,61,Sened,السند,21487,23633,TN6161,exact_code
+6162,61,Sidi Boubaker,سيدي بوبكر,4214,5402,TN6155,post_2014_split
+6163,61,Zannouch,زانوش,15259,16525,TN6161,post_2014_split
+6251,62,Tozeur,توزر,46422,50362,TN6251,exact_code
+6252,62,Degache,دقاش,21590,24426,TN6252,exact_code
+6253,62,Tamerza,تمغزة,6516,6904,TN6253,exact_code
+6254,62,Nefta,نفطة,21731,24263,TN6254,exact_code
+6255,62,Hazoua,حزوة,4700,6186,TN6255,exact_code
+6256,62,El Hamma du Jérid,حامة الجريد,6953,7895,TN6252,post_2014_split
+6351,63,Kébili Sud,قبلي الجنوبية,30447,35847,TN6351,exact_code
+6352,63,Kébili Nord,قبلي الشمالية,31854,36132,TN6352,exact_code
+6353,63,Souk Lahad,سوق الأحد,27865,31468,TN6353,exact_code
+6354,63,Douz Nord,دوز الشمالية,28617,33951,TN6354,exact_code
+6355,63,Douz Sud,دوز الجنوبية,18565,21279,TN6355,exact_code
+6356,63,Faouar,فوار,15376,19875,TN6356,exact_code
+6357,63,Rjim Maatoug,رجيم معتوق,4237,4649,TN6356,post_2014_split
