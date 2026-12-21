@@ -344,7 +344,8 @@
   font-weight: 700;
 }
 
-.nv-result { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 2rem; }
+.nv-result { margin-top: 14px; padding-top: 14px; border-top: var(--border-width) solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px; min-height: 2rem; }
+.nv-result-title { margin: 0; font-size: 0.875rem; font-weight: 700; color: var(--text-secondary); }
 .nv-verdict { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .nv-verdict.solved { color: var(--success); }
 .nv-verdict.improved { color: var(--text-primary); }

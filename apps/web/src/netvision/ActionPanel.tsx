@@ -104,7 +104,8 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
   const verdict = result ? simVerdict(result) : null;
   const check = chosen ? validation?.actions[chosen] : undefined;
   const sliderValue = draft ?? manual ?? (result && param ? result.params[param.key] ?? param.fallback : param?.fallback ?? 0);
-  const shownValue = param?.unit === "%" ? `${Math.round(sliderValue * 100)} %` : `${param?.key === "power_delta_db" && sliderValue > 0 ? "+" : ""}${sliderValue} ${param?.unit ?? ""}`;
+  const shownValue = param?.unit === "%" ? `${Math.round(sliderValue * 100)}\u00a0%` : `${param?.key === "power_delta_db" && sliderValue > 0 ? "+" : ""}${sliderValue}\u00a0${param?.unit ?? ""}`;
+  const chosenLabel = actions?.find((a) => a.action_id === chosen)?.label;
 
   return (
     <section className="nv-section" aria-labelledby="nv-actions-title">
@@ -152,6 +153,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
 
       {chosen && (
         <div className="nv-result" aria-live="polite" aria-busy={running} data-testid="nv-result">
+          {chosenLabel && <h3 className="nv-result-title">Si l’on fait : {chosenLabel}</h3>}
           {running && <p className="nv-muted">Simulation en cours…</p>}
           {error && !running && (
             <p className="nv-error" role="alert">
