@@ -345,6 +345,8 @@
 }
 
 .nv-result { margin-top: 14px; padding-top: 14px; border-top: var(--border-width) solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px; min-height: 2rem; }
+.nv-result-body { display: flex; flex-direction: column; gap: 10px; }
+.nv-stale { opacity: 0.55; transition: opacity 0.2s; }
 .nv-result-title { margin: 0; font-size: 0.875rem; font-weight: 700; color: var(--text-secondary); }
 .nv-verdict { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .nv-verdict.solved { color: var(--success); }

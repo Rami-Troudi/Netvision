@@ -34,24 +34,21 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
   const [actionsError, setActionsError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [comparing, setComparing] = useState(true);
+  const [firstShown, setFirstShown] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [manual, setManual] = useState<number | null>(null);
   const [draft, setDraft] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<{ key: string; result: V3SimResult | null; error: string | null } | null>(null);
 
+  // Fast list first: the chosen action starts simulating at once.
   useEffect(() => {
     const controller = new AbortController();
-    // Fast list first (the chosen action starts simulating at once), then the
-    // side-by-side outcomes, which take a few seconds to compute.
     fetchCellActions(apiUrl, cellKey, controller.signal, false)
       .then((list) => {
         setActions((current) => current ?? list);
-        setChosen((list.find((a) => a.recommended && a.applicable) ?? list.find((a) => a.applicable))?.action_id ?? null);
-        return fetchCellActions(apiUrl, cellKey, controller.signal, true);
-      })
-      .then((full) => {
-        setActions(full);
-        setComparing(false);
+        const first = (list.find((a) => a.recommended && a.applicable) ?? list.find((a) => a.applicable))?.action_id ?? null;
+        setChosen(first);
+        if (!first) setFirstShown(true);
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -60,6 +57,22 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
       });
     return () => controller.abort();
   }, [apiUrl, cellKey]);
+
+  // Side-by-side outcomes take a few seconds: ask for them only once the first
+  // result is on screen, so the two computations do not slow each other down.
+  useEffect(() => {
+    if (!firstShown) return;
+    const controller = new AbortController();
+    fetchCellActions(apiUrl, cellKey, controller.signal, true)
+      .then((full) => {
+        setActions(full);
+        setComparing(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setComparing(false);
+      });
+    return () => controller.abort();
+  }, [apiUrl, cellKey, firstShown]);
 
   const param = chosen ? V3_SIM_PARAMS[chosen] ?? null : null;
 
@@ -74,12 +87,18 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         setOutcome({ key, result: null, error: err instanceof Error ? err.message : String(err) });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setFirstShown(true);
       });
     return () => controller.abort();
   }, [apiUrl, cellKey, chosen, manual, param, attempt]);
 
   const running = chosen !== null && outcome?.key !== `${chosen}|${manual}|${attempt}`;
-  const result = running ? null : outcome?.result ?? null;
+  // While a new setting is simulated, the previous result of the same action
+  // stays on screen (dimmed), so the slider keeps its place and focus.
+  const sameAction = outcome?.key.startsWith(`${chosen}|`) ?? false;
+  const result = running ? (sameAction ? outcome?.result ?? null : null) : outcome?.result ?? null;
   const error = running ? null : outcome?.error ?? null;
 
   // Simulate once the slider rests, not on every step of a drag.
@@ -161,8 +180,8 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
               <button type="button" className="nv-link" onClick={() => setAttempt(attempt + 1)}>Réessayer</button>
             </p>
           )}
-          {result && target && !running && (
-            <>
+          {result && target && (
+            <div className={`nv-result-body${running ? " nv-stale" : ""}`}>
               <p className={`nv-verdict ${verdict}`}>{verdict ? VERDICT_TEXT[verdict] : ""}</p>
               <dl className="nv-figures">
                 <div><dt>Jours saturés</dt><dd>{result.target_congested_before} → {result.target_congested_after}</dd></div>
@@ -228,7 +247,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
                 )}
                 {result.is_synthetic && <p>Données synthétiques.</p>}
               </details>
-            </>
+            </div>
           )}
         </div>
       )}
