@@ -161,6 +161,11 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
           {[ruleChoice, advised].some((a) => LESS_RELIABLE.has(a.action_id)) && " À confirmer : le modèle est moins fiable pour les réglages de tilt et l’équilibrage entre bandes."}
         </p>
       )}
+      {!comparing && !advised && usable.some((a) => a.outcome) && (
+        <p className="nv-muted">
+          Aucune action ne règle la saturation de façon sûre : chacune échoue souvent ou sature une voisine. Comparez les chiffres avant de choisir.
+        </p>
+      )}
       {blocked.length > 0 && (
         <details className="nv-details">
           <summary>Non applicables ici ({blocked.length})</summary>

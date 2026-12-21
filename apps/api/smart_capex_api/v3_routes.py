@@ -36,6 +36,7 @@ from .v3_sim import (
     ActionOutcome,
     Simulator,
     action_blocker,
+    advise_qualifies,
     advised_action,
     compare_action,
     run_ensemble,
@@ -463,6 +464,10 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
             }
         )
     winner = advised_action(outcomes)
+    # Only flag a winner that solves the cell cleanly; when every action falls
+    # short or saturates a neighbour, no action is put forward.
+    if winner is not None and not advise_qualifies(outcomes[winner]):
+        winner = None
     for item in out:
         item["best_simulated"] = item["action_id"] == winner
     return out

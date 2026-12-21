@@ -70,7 +70,7 @@ export function CellView({ apiUrl, cellKey, item, detail, loading, missing, vali
           <section className="nv-section" aria-labelledby="nv-problem-title">
             <h3 id="nv-problem-title">Le problème</h3>
             <p className="nv-lead">
-              {cong.priority === "P0" && <span className="nv-urgent">Urgente</span>}
+              {cong.priority === "P0" && <><span className="nv-urgent">Urgente</span>{" "}</>}
               Saturée <strong>{cong.days_congested} {cong.days_congested > 1 ? "jours" : "jour"} sur {cong.days_observed}</strong> à l’heure chargée.
             </p>
             <DayBars series={detail.series} />

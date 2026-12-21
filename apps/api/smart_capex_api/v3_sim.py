@@ -779,7 +779,7 @@ def action_blocker(
     if action_id == "tilt_power" and cell.max_power_dbm - cell.power_dbm < 0.5:
         return "Déjà à la puissance maximale."
     if action_id in HELPER_ACTIONS and not helpers:
-        return "Aucune cellule d'appui disponible."
+        return "Aucune cellule d’appui disponible."
     return None
 
 
@@ -815,6 +815,11 @@ def compare_action(
     )
 
 
+def advise_qualifies(outcome: ActionOutcome) -> bool:
+    """Solves the cell in at least half the runs without saturating another cell."""
+    return not outcome.newly_congested and outcome.p_solved >= ADVISE_MIN_P_SOLVED
+
+
 def advised_action(outcomes: Mapping[str, ActionOutcome]) -> str | None:
     """The action to advise after simulation.
 
@@ -827,11 +832,7 @@ def advised_action(outcomes: Mapping[str, ActionOutcome]) -> str | None:
 
     if not outcomes:
         return None
-    good = [
-        a
-        for a, o in outcomes.items()
-        if not o.newly_congested and o.p_solved >= ADVISE_MIN_P_SOLVED
-    ]
+    good = [a for a, o in outcomes.items() if advise_qualifies(o)]
     opex = [a for a in good if ACTION_PRIORS[a][0] == "OPEX"]
     if opex:
         return max(opex, key=lambda a: (outcomes[a].p_solved, outcomes[a].net_users_month))

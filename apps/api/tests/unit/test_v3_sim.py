@@ -148,7 +148,11 @@ def test_compare_simulates_applicable_actions_and_flags_one_best() -> None:
     applicable = [a for a in actions if a["applicable"]]
     assert all(a["outcome"] is not None for a in applicable)
     assert all(a["outcome"] is None for a in actions if not a["applicable"])
-    assert sum(a["best_simulated"] for a in actions) == 1
+    assert sum(a["best_simulated"] for a in actions) <= 1
+    for a in actions:
+        if a["best_simulated"]:  # only a clean winner is put forward
+            assert not a["outcome"]["newly_congested"]
+            assert a["outcome"]["p_solved"] >= 0.5
     assert sum(a["recommended"] for a in actions) == 1
 
     from smart_capex_api.v3_sim import ActionOutcome
