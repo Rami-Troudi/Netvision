@@ -123,7 +123,15 @@ export function NetVisionApp() {
         {v3.summary?.is_synthetic && <p className="nv-banner">Réseau synthétique de démonstration, pas de données Orange.</p>}
 
         {v3.state === "unavailable" || v3.state === "failed" ? (
-          <p className="nv-error" role="alert">{v3.error ?? "Données indisponibles."}</p>
+          <section className="nv-list" role="alert">
+            <h2>{v3.state === "unavailable" ? "Aucune donnée à afficher" : "Service momentanément indisponible"}</h2>
+            <p>
+              {v3.state === "unavailable"
+                ? v3.error ?? "Aucun jeu de données n’est chargé."
+                : `Le serveur NetVision ne répond pas (${v3.error ?? "erreur"}). Réessayez dans un instant.`}
+            </p>
+            <button type="button" className="nv-more" onClick={() => window.location.reload()}>Réessayer</button>
+          </section>
         ) : selected ? (
           <CellView apiUrl={config.apiUrl} cellKey={selected} item={item} detail={detail}
             loading={v3.detailState === "loading"}

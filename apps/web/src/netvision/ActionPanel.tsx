@@ -34,6 +34,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
   const [actionsError, setActionsError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [comparing, setComparing] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [manual, setManual] = useState<number | null>(null);
   const [draft, setDraft] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<{ key: string; result: V3SimResult | null; error: string | null } | null>(null);
@@ -65,7 +66,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
   useEffect(() => {
     if (!chosen) return;
     const controller = new AbortController();
-    const key = `${chosen}|${manual}`;
+    const key = `${chosen}|${manual}|${attempt}`;
     const body: Parameters<typeof runV3Simulation>[2] = { action_id: chosen, ensemble: 16 };
     if (param && manual !== null) body[param.key] = manual;
     runV3Simulation(apiUrl, cellKey, body, controller.signal)
@@ -75,9 +76,9 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
         setOutcome({ key, result: null, error: err instanceof Error ? err.message : String(err) });
       });
     return () => controller.abort();
-  }, [apiUrl, cellKey, chosen, manual, param]);
+  }, [apiUrl, cellKey, chosen, manual, param, attempt]);
 
-  const running = chosen !== null && outcome?.key !== `${chosen}|${manual}`;
+  const running = chosen !== null && outcome?.key !== `${chosen}|${manual}|${attempt}`;
   const result = running ? null : outcome?.result ?? null;
   const error = running ? null : outcome?.error ?? null;
 
@@ -152,7 +153,12 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
       {chosen && (
         <div className="nv-result" aria-live="polite" aria-busy={running} data-testid="nv-result">
           {running && <p className="nv-muted">Simulation en cours…</p>}
-          {error && !running && <p className="nv-error" role="alert">{error}</p>}
+          {error && !running && (
+            <p className="nv-error" role="alert">
+              Simulation impossible ({error}).{" "}
+              <button type="button" className="nv-link" onClick={() => setAttempt(attempt + 1)}>Réessayer</button>
+            </p>
+          )}
           {result && target && !running && (
             <>
               <p className={`nv-verdict ${verdict}`}>{verdict ? VERDICT_TEXT[verdict] : ""}</p>

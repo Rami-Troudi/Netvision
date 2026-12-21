@@ -120,7 +120,7 @@
 .nv-muted { color: var(--text-secondary); }
 .nv-empty,
 .nv-count { margin: 0; color: var(--text-secondary); font-size: 0.875rem; }
-.nv-error { margin: 16px 20px; color: var(--danger); font-weight: 700; }
+.nv-error { margin: 8px 0; color: var(--danger); font-weight: 700; }
 .nv-warn {
   margin: 8px 0 0;
   padding: 8px 10px;
