@@ -178,6 +178,7 @@ async def v3_recommendations(
     governorate: str | None = Query(default=None),
     q: str | None = Query(default=None, max_length=80),
     include_excluded: bool = Query(default=False),
+    excluded_only: bool = Query(default=False),
     limit: int = Query(default=200, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
@@ -214,7 +215,9 @@ async def v3_recommendations(
             )
             + ")"
         )
-    if not include_excluded:
+    if excluded_only:
+        where.append("r.exclusion IS NOT NULL")
+    elif not include_excluded:
         where.append("r.exclusion IS NULL")
     sql_where = " AND ".join(where)
     base = f"""

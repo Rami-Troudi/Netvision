@@ -123,10 +123,16 @@ export function useV3MapLayers(
           id: V3_LAYERS.points,
           type: "circle",
           source: SOURCE_POINTS,
-          layout: { "circle-sort-key": ["get", "users"] },
+          // Urgent cells are drawn larger and on top, so they stand out from normal ones.
+          layout: { "circle-sort-key": ["+", ["get", "users"], ["match", ["get", "priority"], "P0", 1e6, 0]] },
           paint: {
             "circle-color": ["match", ["get", "priority"], "P0", colors.congested, colors.high_load],
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3, 10, 5, 14, 7],
+            "circle-radius": [
+              "interpolate", ["linear"], ["zoom"],
+              5, ["match", ["get", "priority"], "P0", 4.5, 3],
+              10, ["match", ["get", "priority"], "P0", 7, 5],
+              14, ["match", ["get", "priority"], "P0", 9, 7],
+            ],
             "circle-stroke-color": outline,
             "circle-stroke-width": 1,
           },

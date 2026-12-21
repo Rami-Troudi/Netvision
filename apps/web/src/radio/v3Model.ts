@@ -192,6 +192,8 @@ export interface V3Filters {
   family: "all" | V3Family;
   /** Free text: site, delegation or governorate. */
   q?: string;
+  /** Only the chronic cells where capacity would not help (coverage or core). */
+  excludedOnly?: boolean;
 }
 
 export const V3_DEFAULT_FILTERS: V3Filters = { technology: "all", priority: "all", family: "all", q: "" };
@@ -207,6 +209,7 @@ export function recommendationsQuery(filters: V3Filters, limit = 100): string {
   if (filters.priority !== "all") params.set("priority", filters.priority);
   if (filters.family !== "all") params.set("family", filters.family);
   if (filters.q?.trim()) params.set("q", filters.q.trim());
+  if (filters.excludedOnly) params.set("excluded_only", "true");
   return params.toString();
 }
 

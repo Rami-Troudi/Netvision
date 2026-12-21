@@ -7,7 +7,13 @@ import { fmt, placeLine, signed, siteTitle } from "./netvisionModel";
 const PAGE = 40;
 
 /** The recommended action with its simulated users, and a warning when it falls short. */
+const CAUSE: Record<string, string> = {
+  coverage_limited: "Cause : couverture (qualité radio faible)",
+  core_limited: "Cause : cœur de réseau (S1)",
+};
+
 function ActionLine({ item }: { item: V3Recommendation }) {
+  if (item.exclusion) return <span className="nv-row-action">{CAUSE[item.exclusion] ?? "Hors capacité"}</span>;
   const users = item.sim_net_users_month ?? item.recovered_users_month;
   const warning = item.sim_newly_congested?.length ? "sature une voisine" : (item.sim_target_days_after ?? 0) >= 5 ? "ne résout qu’en partie" : null;
   return (
@@ -60,6 +66,9 @@ export function CellList({ v3, onSelect }: Props) {
     return () => window.clearTimeout(timer);
   }, [query, filters, setFilters]);
 
+  const excludedTotal = summary ? Object.values(summary.excluded).reduce((a, b) => a + b, 0) : 0;
+  const excludedOnly = Boolean(filters.excludedOnly);
+
   const update = (patch: Partial<V3Filters>) => {
     setFilters({ ...filters, ...patch });
     setShown(PAGE);
@@ -75,7 +84,7 @@ export function CellList({ v3, onSelect }: Props) {
         </dl>
       )}
 
-      <h2 id="nv-list-title" tabIndex={-1}>Cellules à traiter</h2>
+      <h2 id="nv-list-title" tabIndex={-1}>{excludedOnly ? "Saturées sans solution de capacité" : "Cellules à traiter"}</h2>
       <label className="nv-search">
         <span>Rechercher un site ou une ville</span>
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ex. Ariana, 000139" />
@@ -88,8 +97,15 @@ export function CellList({ v3, onSelect }: Props) {
       </div>
 
       <p className="nv-count" aria-live="polite">
-        {listState === "loading" ? "Chargement…" : `${fmt(Math.min(shown, items.length), 0)} sur ${fmt(total, 0)} cellules, les plus utiles d’abord`}
+        {listState === "loading" ? "Chargement…" : excludedOnly
+          ? `${fmt(total, 0)} cellules saturées où ajouter de la capacité n’aiderait pas : la cause est ailleurs.`
+          : `${fmt(Math.min(shown, items.length), 0)} sur ${fmt(total, 0)} cellules, les plus utiles d’abord`}
       </p>
+      {excludedTotal > 0 && (
+        <button type="button" className="nv-link" onClick={() => update({ excludedOnly: !excludedOnly })}>
+          {excludedOnly ? "← Revenir aux cellules à traiter" : `Voir aussi ${fmt(excludedTotal, 0)} cellules saturées pour une autre cause`}
+        </button>
+      )}
 
       {listState !== "loading" && items.length === 0 && <p className="nv-empty">Aucune cellule ne correspond.</p>}
 

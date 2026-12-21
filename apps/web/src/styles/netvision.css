@@ -427,7 +427,8 @@
   font-weight: 700;
 }
 .nv-map-legend b { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
-.nv-map-legend .p0 { background: var(--state-congested); }
+.nv-map-legend .p0 { background: var(--state-congested); width: 15px; height: 15px; vertical-align: -2px; }
+.nv-map-legend .p1 { width: 10px; height: 10px; }
 .nv-map-legend .p1 { background: var(--state-high-load); }
 
 .nv-popup .maplibregl-popup-content {
