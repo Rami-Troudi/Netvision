@@ -113,7 +113,7 @@ export function CellList({ v3, onSelect }: Props) {
         {items.slice(0, shown).map((item) => (
           <li key={item.cell_key}>
             <button type="button" onClick={() => onSelect(item.cell_key)}>
-              <strong>{item.priority === "P0" && <span className="nv-urgent">Urgente</span>}{siteTitle(item)} · {cellShortLabel(item.cell_key)}</strong>
+              <strong>{item.priority === "P0" && <><span className="nv-urgent">Urgente</span>{" "}</>}{siteTitle(item)} · {cellShortLabel(item.cell_key)}</strong>
               {placeLine(item) && <span className="nv-row-place">{placeLine(item)}</span>}
               <ActionLine item={item} />
             </button>

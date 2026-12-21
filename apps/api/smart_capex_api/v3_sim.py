@@ -34,6 +34,8 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from .v3_engine import (
     BANDS_4G,
     CellConfig,
@@ -189,23 +191,39 @@ def solve_loads(
     start: Mapping[str, float] | None = None,
     slope: float = SE_SLOPE,
 ) -> tuple[dict[str, float], int, float, bool]:
-    """Fixed-point load coupling. coupling[dst][src] = I_src->dst (absolute)."""
-    rho = {k: (start or {}).get(k, 0.5) for k in demand}
+    """Fixed-point load coupling. coupling[dst][src] = I_src->dst (absolute).
+
+    Same iteration as the scalar form, written with arrays: each step computes
+    every cell's interference from the previous loads (Jacobi update).
+    """
+    keys = list(demand)
+    index = {k: i for i, k in enumerate(keys)}
+    n = len(keys)
+    mat = np.zeros((n, n))
+    for k, row in coupling.items():
+        i = index.get(k)
+        if i is None:
+            continue
+        for j, v in row.items():
+            jj = index.get(j)
+            if jj is not None:
+                mat[i, jj] = v
+    t = np.array([demand[k] for k in keys], dtype=float)
+    cap = np.array([bw[k] for k in keys], dtype=float)
+    sig = np.array([signal[k] for k in keys], dtype=float)
+    nse = np.array([noise[k] for k in keys], dtype=float)
+    first = start or {}
+    rho = np.array([first.get(k, 0.5) for k in keys], dtype=float)
     residual = float("inf")
     for it in range(1, MAX_ITER + 1):
-        residual = 0.0
-        nxt: dict[str, float] = {}
-        for k, t in demand.items():
-            interf = sum(rho[j] * v for j, v in coupling.get(k, {}).items() if j in rho)
-            sinr = signal[k] / max(noise[k] + interf, 1e-12)
-            se = max(spectral_efficiency(sinr, slope), 1e-3)
-            value = min(1.0, max(RHO_MIN, t / (bw[k] * se)))
-            nxt[k] = value
-            residual = max(residual, abs(value - rho[k]))
+        sinr = sig / np.maximum(nse + mat @ rho, 1e-12)
+        se = np.maximum(np.minimum(SE_MAX, slope * np.log2(1.0 + np.maximum(sinr, 0.0))), 1e-3)
+        nxt = np.minimum(1.0, np.maximum(RHO_MIN, t / (cap * se)))
+        residual = float(np.max(np.abs(nxt - rho))) if n else 0.0
         rho = nxt
         if residual < TOL:
-            return rho, it, residual, True
-    return rho, MAX_ITER, residual, False
+            return dict(zip(keys, rho.tolist(), strict=True)), it, residual, True
+    return dict(zip(keys, rho.tolist(), strict=True)), MAX_ITER, residual, False
 
 
 def _sinr(k: str, rho: Mapping[str, float], signal, noise, coupling) -> float:
@@ -228,6 +246,52 @@ class Simulator:
             if d.cell_key in self.configs:
                 self.days_by_cell[d.cell_key][d.day] = d
         self.sites = sites or SiteIndex.build(configs)
+        # Geometry does not depend on the action settings or the ensemble
+        # coefficients, so pair terms are computed once per simulator.
+        self._rel_cache: dict[tuple[str, str], float] = {}
+        self._layout_cache: dict[tuple, dict[str, dict[str, float]]] = {}
+        self._day_cache: dict[tuple, tuple] = {}
+
+    def _calibrate(self, layout_key: tuple, day: str, nodes: Mapping[str, _Node], rel) -> tuple:
+        """Observed loads, coupling, noise and SINR of one day, before any action.
+
+        None of it depends on the action settings or the ensemble coefficients,
+        so it is computed once per cell set and day.
+        """
+        key = (layout_key, day)
+        hit = self._day_cache.get(key)
+        if hit is not None:
+            return hit
+        target = layout_key[0]
+        obs: dict[str, CellDay | None] = {}
+        rho0: dict[str, float] = {}
+        for k, n in nodes.items():
+            row = None if n.virtual else self.days_by_cell.get(k, {}).get(day)
+            obs[k] = row
+            if row is not None and row.prb is not None:
+                rho0[k] = max(RHO_MIN, min(0.995, row.prb / 100.0))
+        known = [v for v in rho0.values()]
+        fill = sum(known) / len(known) if known else 0.3
+        for k, n in nodes.items():
+            rho0.setdefault(k, 0.0 if n.virtual else fill)
+
+        # Calibrate coupling and noise on the observed hour (unit signal).
+        coupling_base: dict[str, dict[str, float]] = {}
+        noise: dict[str, float] = {}
+        for k in nodes:
+            cqi_row = obs[k] or obs.get(target)
+            sinr_obs = sinr_from_cqi(cqi_row.cqi if cqi_row else None)
+            total = 1.0 / sinr_obs  # N + sum rho*I at observation
+            raw = rel.get(k, {})
+            interf = sum(rho0[j] * v for j, v in raw.items())
+            cap = (1.0 - MIN_NOISE_SHARE) * total
+            scale = cap / interf if interf > cap else 1.0
+            coupling_base[k] = {j: v * scale for j, v in raw.items()}
+            noise[k] = max(total - interf * scale, MIN_NOISE_SHARE * total)
+        unit = {k: 1.0 for k in nodes}
+        sinr0 = {k: _sinr(k, rho0, unit, noise, coupling_base) for k in nodes}
+        hit = self._day_cache[key] = (obs, rho0, coupling_base, noise, sinr0)
+        return hit
 
     # -- cluster -----------------------------------------------------------
 
@@ -353,15 +417,24 @@ class Simulator:
             )
             nodes[virtual_key] = v
 
-        # Relative geometry between co-channel cells.
-        rel: dict[str, dict[str, float]] = defaultdict(dict)
-        for dst in nodes.values():
-            for src in nodes.values():
-                if src.key == dst.key or src.band != dst.band:
-                    continue
-                if src.lon == dst.lon and src.lat == dst.lat and src.azimuth == dst.azimuth:
-                    continue
-                rel[dst.key][src.key] = _relative_interference(src, dst)
+        # Relative geometry between co-channel cells. It depends only on the
+        # cells involved, so it is kept for the next run of the same action.
+        layout_key = (target, spec.action_id, tuple(helpers))
+        rel = self._layout_cache.get(layout_key)
+        if rel is None:
+            rel = defaultdict(dict)
+            for dst in nodes.values():
+                for src in nodes.values():
+                    if src.key == dst.key or src.band != dst.band:
+                        continue
+                    if src.lon == dst.lon and src.lat == dst.lat and src.azimuth == dst.azimuth:
+                        continue
+                    pair = (src.key, dst.key)
+                    value = self._rel_cache.get(pair)
+                    if value is None:
+                        value = self._rel_cache[pair] = _relative_interference(src, dst)
+                    rel[dst.key][src.key] = value
+            self._layout_cache[layout_key] = rel
 
         # Power and tilt changes.
         tilt = spec.tilt_delta_deg or 0.0
@@ -388,38 +461,10 @@ class Simulator:
         share_used: list[float] = []
 
         for day in series_days:
-            obs: dict[str, CellDay | None] = {}
-            rho0: dict[str, float] = {}
-            for k, n in nodes.items():
-                row = None if n.virtual else self.days_by_cell.get(k, {}).get(day)
-                obs[k] = row
-                if row is not None and row.prb is not None:
-                    rho0[k] = max(RHO_MIN, min(0.995, row.prb / 100.0))
-            known = [v for v in rho0.values()]
-            fill = sum(known) / len(known) if known else 0.3
-            for k, n in nodes.items():
-                rho0.setdefault(k, 0.0 if n.virtual else fill)
-
-            # Calibrate signal, coupling and noise on the observed hour.
+            obs, rho0, coupling_base, noise, sinr0 = self._calibrate(layout_key, day, nodes, rel)
             signal = {k: n.power_lin * n.signal_scale for k, n in nodes.items()}
-            base_signal = {k: 1.0 for k in nodes}
-            coupling_base: dict[str, dict[str, float]] = {}
-            noise: dict[str, float] = {}
-            for k in nodes:
-                cqi_row = obs[k] or obs.get(target)
-                sinr_obs = sinr_from_cqi(cqi_row.cqi if cqi_row else None)
-                total = base_signal[k] / sinr_obs  # N + sum rho*I at observation
-                raw = {j: v for j, v in rel.get(k, {}).items()}
-                interf = sum(rho0[j] * v for j, v in raw.items())
-                cap = (1.0 - MIN_NOISE_SHARE) * total
-                scale = cap / interf if interf > cap else 1.0
-                coupling_base[k] = {j: v * scale for j, v in raw.items()}
-                noise[k] = max(total - interf * scale, MIN_NOISE_SHARE * total)
             bw = {k: n.bw for k, n in nodes.items()}
-            demand0 = {}
-            for k in nodes:
-                se0 = _se(_sinr(k, rho0, base_signal, noise, coupling_base))
-                demand0[k] = rho0[k] * bw[k] * se0
+            demand0 = {k: rho0[k] * bw[k] * _se(sinr0[k]) for k in nodes}
             coupling = {
                 dst: {
                     src: v * nodes[src].power_lin * nodes[src].interference_scale
@@ -438,10 +483,7 @@ class Simulator:
             moved_to: dict[str, float] = {}
             if spec.action_id in ("interband_balancing", "neighbour_offload") and helpers:
                 headroom = {
-                    h: max(0.0, HELPER_CEILING - rho0[h])
-                    * bw[h]
-                    * _se(_sinr(h, rho0, base_signal, noise, coupling_base))
-                    for h in helpers
+                    h: max(0.0, HELPER_CEILING - rho0[h]) * bw[h] * _se(sinr0[h]) for h in helpers
                 }
                 room = sum(headroom.values())
                 if spec.share is not None:
@@ -495,7 +537,7 @@ class Simulator:
                 a = rho1[k] * 100.0
                 before[k].append(b)
                 after[k].append(a)
-                se_b = _se(_sinr(k, rho0, base_signal, noise, coupling_base))
+                se_b = _se(sinr0[k])
                 se_a = _se(_sinr(k, rho1, signal, noise, coupling))
                 if row is not None and row.throughput_kbps is not None and row.users:
                     users_a = row.users * (demand[k] / demand0[k] if demand0[k] > 0 else 1.0)
