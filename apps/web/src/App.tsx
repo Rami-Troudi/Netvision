@@ -5,7 +5,7 @@ import { getRuntimeConfig } from "./config";
 // Each app is its own chunk: NetVision does not download the Smart CapEx map and back.
 const PlanMap = lazy(() => import("./PlanMap").then((m) => ({ default: m.PlanMap })));
 const DiagnosticMap = lazy(() => import("./DiagnosticMap").then((m) => ({ default: m.DiagnosticMap })));
-const NetVisionApp = lazy(() => import("./netvision/NetVisionApp").then((m) => ({ default: m.NetVisionApp })));
+const NocConsole = lazy(() => import("./noc/NocConsole").then((m) => ({ default: m.NocConsole })));
 
 export function App() {
   const diagnosticRequested = new URLSearchParams(window.location.search).get("stage1-diagnostic") === "1";
@@ -16,7 +16,7 @@ export function App() {
   }
   const path = window.location.pathname.replace(/\/+$/, "");
   if (path.endsWith("/netvision") || new URLSearchParams(window.location.search).get("app") === "netvision") {
-    return <Suspense fallback={null}><NetVisionApp /></Suspense>;
+    return <Suspense fallback={null}><NocConsole /></Suspense>;
   }
   return <Suspense fallback={null}><PlanMap /></Suspense>;
 }

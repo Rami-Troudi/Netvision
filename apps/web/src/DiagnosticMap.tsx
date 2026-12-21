@@ -4,6 +4,7 @@ import type { ErrorEvent, Map, MapSourceDataEvent } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
 
 import "maplibre-gl/dist/maplibre-gl.css";
+import "./styles.css";
 
 import { getRuntimeConfig } from "./config";
 

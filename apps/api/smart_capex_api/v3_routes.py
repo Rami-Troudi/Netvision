@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import json
 from dataclasses import asdict
 from typing import Any
@@ -165,6 +166,86 @@ async def v3_summary(request: Request, response: Response) -> dict[str, Any]:
         "excluded": {r["exclusion"]: r["cells"] for r in excluded},
         "rules": _rules(),
         "engine": _json(ds["engine_summary"]),
+    }
+
+
+@router.get("/console/cells")
+async def v3_console_cells(request: Request, response: Response) -> dict[str, Any]:
+    """Every cell as columns, in ``cell_key`` order (the order of the day endpoint)."""
+    pool = await _pool(request)
+    ds = await _active(pool)
+    rows = await pool.fetch(
+        """
+        SELECT g.cell_key, g.site_id, g.sector, g.technology, g.band, g.azimuth_deg,
+               ST_X(g.geom) AS longitude, ST_Y(g.geom) AS latitude,
+               c.days_congested, c.days_observed, c.lost_users_month, c.lost_gb_month
+        FROM netvision_v3.cell_config g
+        LEFT JOIN netvision_v3.cell_congestion c USING (dataset_revision, cell_key)
+        WHERE g.dataset_revision = $1 ORDER BY g.cell_key
+        """,
+        ds["dataset_revision"],
+    )
+    sites = await pool.fetch(
+        "SELECT site_id, site_name, delegation_name, governorate_name "
+        "FROM netvision_v3.site WHERE dataset_revision = $1",
+        ds["dataset_revision"],
+    )
+    _no_store(response)
+    columns = list(rows[0].keys()) if rows else []
+    return {
+        "dataset_revision": ds["dataset_revision"],
+        "is_synthetic": ds["is_synthetic"],
+        "cells": {name: [r[name] for r in rows] for name in columns},
+        "sites": {r["site_id"]: [r[1], r[2], r[3]] for r in sites},
+    }
+
+
+@router.get("/console/days")
+async def v3_console_days(request: Request, response: Response) -> dict[str, Any]:
+    """Network totals per observed day, for the console timeline."""
+    pool = await _pool(request)
+    ds = await _active(pool)
+    rows = await pool.fetch(
+        """
+        SELECT day, count(prb) AS cells_observed,
+               count(*) FILTER (WHERE congested) AS congested,
+               avg(prb) AS avg_load, avg(throughput_kbps) AS avg_throughput, avg(cqi) AS avg_cqi
+        FROM netvision_v3.cell_day_kpi WHERE dataset_revision = $1 GROUP BY day ORDER BY day
+        """,
+        ds["dataset_revision"],
+    )
+    _no_store(response)
+    return {
+        "dataset_revision": ds["dataset_revision"],
+        "days": [{**dict(r), "day": r["day"].isoformat()} for r in rows],
+    }
+
+
+@router.get("/console/days/{day}")
+async def v3_console_day(request: Request, response: Response, day: dt.date) -> dict[str, Any]:
+    """One day of busy-hour KPIs as columns aligned with ``/console/cells``."""
+    pool = await _pool(request)
+    ds = await _active(pool)
+    names = ("prb", "throughput_kbps", "users", "traffic_gb", "cqi", "ta_p90_m", "congested")
+    aggregates = ", ".join(f"array_agg(k.{n} ORDER BY g.cell_key) AS {n}" for n in names)
+    row = await pool.fetchrow(
+        f"""
+        SELECT count(k.cell_key) AS observed, {aggregates}
+        FROM netvision_v3.cell_config g
+        LEFT JOIN netvision_v3.cell_day_kpi k
+          ON k.dataset_revision = g.dataset_revision AND k.cell_key = g.cell_key AND k.day = $2
+        WHERE g.dataset_revision = $1
+        """,
+        ds["dataset_revision"],
+        day,
+    )
+    if not row["observed"]:
+        raise HTTPException(status_code=404, detail="Aucune mesure pour ce jour.")
+    _no_store(response)
+    return {
+        "dataset_revision": ds["dataset_revision"],
+        "day": day.isoformat(),
+        **{n: row[n] for n in names},
     }
 
 

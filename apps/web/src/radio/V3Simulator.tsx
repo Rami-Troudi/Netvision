@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { fetchCellActions } from "../netvision/netvisionModel";
+import { fetchCellActions } from "./v3Actions";
 
 import { formatNumber } from "./radioModel";
 import {

@@ -2,6 +2,8 @@
 
 NetVision is a GIS and radio network console for Tunisia. It combines a territorial map (Plan, Satellite and plain "Territoire" basemaps) with a Radio tab that shows cell load, congestion states, a heatmap, cell details and analytics. The interface follows the Orange Design System web rules (Boosted 5.3.8).
 
+The NetVision console is at `/netvision`: the original "NOC Live Operations Console" layout in a light Orange design, with daily playback, recommendations, an action simulator, site planning, filters, analytics, exports and CSV import. It reads the V3 engine through `/api/v1/v3` and its code is in `apps/web/src/noc/`. The territorial map stays at `/`.
+
 This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
 
 ## Stack

@@ -1,9 +1,8 @@
 /*
  * Smart CapEx web styles. Partials are imported in cascade order: later files
  * intentionally override earlier ones (stabilisation and remediation layers),
- * so keep this order when adding rules.
+ * so keep this order when adding rules. main.tsx loads base.css for every page.
  */
-@import "./styles/base.css";
 @import "./styles/shell.css";
 @import "./styles/header.css";
 @import "./styles/basemap-switch.css";

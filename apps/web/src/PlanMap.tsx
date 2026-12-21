@@ -3,6 +3,7 @@ import * as maplibregl from "maplibre-gl";
 import type { Map, MapMouseEvent } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
 import "maplibre-gl/dist/maplibre-gl.css";
+import "./styles.css";
 
 import { getRuntimeConfig, isSelfHostedBasemap } from "./config";
 import { isOverlayUnavailable } from "./overlay/availability";

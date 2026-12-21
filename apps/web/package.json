@@ -19,6 +19,7 @@
     "@deck.gl/layers": "9.3.7",
     "@deck.gl/mapbox": "9.3.7",
     "@loaders.gl/mvt": "4.3.4",
+    "chart.js": "4.5.1",
     "maplibre-gl": "5.7.3",
     "react": "19.2.8",
     "react-dom": "19.2.8"

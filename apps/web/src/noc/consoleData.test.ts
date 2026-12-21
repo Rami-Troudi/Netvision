@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+
+import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
+import { ACTIONS, consoleSimResult, gradeCell, recommendationCards, timelineLabel, type Rules } from "./consoleData";
+import { applyCsvMapping, buildSiteHierarchy, classifyRow, parseTimestamp } from "./dataWorker";
+import { consoleMarkup } from "./markup";
+
+const rules: Rules = { prb_congested: 80, users_high: 2.5, throughput_low_kbps: { "4G": 3000, "5G": 10000 } };
+
+describe("gradeCell", () => {
+  const busy = { load: 90, throughput: 5000, users: 4, cqi: 9, congested: true };
+
+  it("uses the throughput limit of the technology", () => {
+    expect(gradeCell("5G", busy, rules).root_cause).toContain("throughput below 10 Mbps");
+    expect(gradeCell("4G", busy, rules).root_cause).not.toContain("throughput");
+  });
+
+  it("keeps a cell that is not congested below 50", () => {
+    const grade = gradeCell("4G", { load: 95, throughput: 1000, users: 9, cqi: 5, congested: false }, rules);
+    expect(grade.severity).toBe(49);
+    expect(grade.issue_type).toBe("Weak Radio Quality");
+  });
+});
+
+describe("recommendationCards", () => {
+  const congestion = { days_congested: 20, days_observed: 28 } as V3CellDetail["congestion"];
+  const rec = { action_id: "downtilt", family: "OPEX", reason: "r", recovery_rate: 0.3, feasibility: 0.8, recovered_users_month: 5, recovered_gb_month: 9, exclusion: null, sim_target_days_before: 20, sim_target_days_after: 2, sim_newly_congested: ["x"], alternatives: [{ action_id: "add_band", family: "CAPEX", reason: null, recovery_rate: 0.6, feasibility: 1, recovered_users_month: 8, recovered_gb_month: 12 }] } as unknown as V3CellDetail["recommendation"];
+
+  it("lists the recommendation first, then the alternatives", () => {
+    const { cards } = recommendationCards({ congestion, recommendation: rec });
+    expect(cards.map((c) => c.title)).toEqual(["Tilt Adjustment", "Carrier Extension"]);
+    expect(cards[0]).toMatchObject({ recoveryPct: 30, daysBefore: 20, daysAfter: 2, spills: 1 });
+  });
+
+  it("explains why a cell has no action", () => {
+    const excluded = { ...rec, action_id: null, exclusion: "coverage_limited" } as V3CellDetail["recommendation"];
+    expect(recommendationCards({ congestion, recommendation: excluded }).message).toContain("radio quality");
+    expect(recommendationCards({ congestion, recommendation: null }).message).toContain("20 of 28 days");
+  });
+});
+
+it("reads the simulation on the day shown", () => {
+  const cell = (key: string, role: string, before: number[], after: number[]) => ({ cell_key: key, role, prb_before: before, prb_after: after, throughput_before: [1, 2], throughput_after: [3, 4], lost_users_before: 7, lost_users_after: 0 });
+  const res = { action_id: "downtilt", days: ["2026-12-01", "2026-12-02"], cells: [cell("A", "target", [90, 95], [70, 75]), cell("B", "neighbour", [40, 50], [41, 58]), cell("C", "neighbour", [40, 50], [40, 50])], target_congested_before: 2, target_congested_after: 0, net_users_recovered_month: 7, helpers_newly_congested: [], ensemble: { p_solved: 0.44 } } as unknown as V3SimResult;
+  const shown = consoleSimResult(res, "2026-12-02");
+  expect(shown.before.load).toBe(95);
+  expect(shown.after.load).toBe(75);
+  expect(shown.affected).toEqual([{ name: "B", delta: 8 }]);
+  expect(shown.chancePct).toBe(44);
+});
+
+describe("data worker", () => {
+  it("reads the timeline's day-first dates", () => {
+    expect(timelineLabel("2026-12-07")).toBe("07-12-2026");
+    expect(parseTimestamp("07-12-2026").getMonth()).toBe(11);
+    expect(parseTimestamp("2026-12-07T10:00:00+01:00").toISOString()).toBe("2026-12-07T09:00:00.000Z");
+  });
+
+  it("groups cells by the inventory's site and sector", () => {
+    const cell = { site_id: "TN-1", sector: "S1", enodeb_name: "One", place: "Tunis", longitude: 10, latitude: 36 };
+    const sites = buildSiteHierarchy({ a: { ...cell, frequency_band: "L800", cell_fdd_tdd_indication: "4G" }, b: { ...cell, frequency_band: "N3500", cell_fdd_tdd_indication: "5G" } });
+    expect(Object.keys(sites)).toEqual(["TN-1"]);
+    expect(sites["TN-1"].antennas.S1).toMatchObject({ band: "L800, N3500", type: "4G + 5G" });
+  });
+
+  it("calls an imported row congested only when load, throughput and users all cross their limits", () => {
+    const row = { load: 90, throughput: 2000, active_users: 3, cqi: 9, traffic: 90 };
+    expect(classifyRow(row)).toMatchObject({ congestion: true, trafficLossGb: 10 });
+    expect(classifyRow({ ...row, throughput: 4000 }).congestion).toBe(false);
+    expect(classifyRow({ ...row, active_users: 2 }).congestion).toBe(false);
+  });
+
+  it("attaches imported KPIs to the imported cells, one slice per timestamp", () => {
+    const rows = ["10:00", "11:00"].map((h) => ({ cell: "T_1_a1", ts: `01-12-2026 ${h}`, load: "92", thr: "1500", users: "6" }));
+    const out = applyCsvMapping({ rows, importType: "kpi", mapping: { cell_name: "cell", timestamp: "ts", load: "load", throughput: "thr", active_users: "users" }, existingBaseline: { T_1_a1: { localcell_id: "1" } } });
+    expect(out.slices).toHaveLength(2);
+    expect(out.observations.T_1_a1.congested).toBe(true);
+  });
+});
+
+it("offers every engine action in the simulator list", () => {
+  for (const id of Object.keys(ACTIONS)) expect(consoleMarkup).toContain(`<option value="${id}">`);
+});

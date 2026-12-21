@@ -1,0 +1,353 @@
+// Data for the NOC console: turns the V3 API (/api/v1/v3/*) into the
+// structures the console was written for (baseline, daily observations,
+// recommendation cards, before/after simulation results).
+
+import { runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3Recommendation, type V3SimResult, type V3Summary } from "../radio/v3Model";
+import { fetchCellActions, type NvAction } from "../radio/v3Actions";
+
+export interface BaselineCell {
+  longitude: number;
+  latitude: number;
+  azimuth: number;
+  frequency_band: string;
+  enodeb_name: string;
+  site_id: string;
+  sector: string;
+  place: string;
+  localcell_id: string;
+  cell_fdd_tdd_indication: string;
+  technology: string;
+  days_congested: number | null;
+  days_observed: number | null;
+  lost_users_month: number;
+  lost_gb_month: number;
+}
+
+export interface Observation {
+  load: number | null;
+  throughput: number | null;
+  traffic: number | null;
+  active_users: number | null;
+  cqi: number | null;
+  ta: number | null;
+  congested: boolean;
+  severity: number;
+  issue_type: string;
+  root_cause: string;
+  health_score: number;
+  traffic_loss_ue: number;
+  traffic_loss_gb: number;
+}
+
+export interface DayStats {
+  cells_observed: number;
+  congested: number;
+  congestion_rate: number;
+  avg_load: number;
+  avg_throughput: number;
+  avg_cqi: number;
+}
+
+export interface TimelineEntry {
+  timestamp: string;
+  filename: string;
+  stats: DayStats;
+}
+
+export type Rules = Pick<V3Summary["rules"], "prb_congested" | "users_high" | "throughput_low_kbps">;
+
+interface CellColumns {
+  cell_key: string[];
+  site_id: string[];
+  sector: number[];
+  technology: string[];
+  band: string[];
+  azimuth_deg: number[];
+  longitude: number[];
+  latitude: number[];
+  days_congested: Array<number | null>;
+  days_observed: Array<number | null>;
+  lost_users_month: Array<number | null>;
+  lost_gb_month: Array<number | null>;
+}
+
+interface DayColumns {
+  prb: Array<number | null>;
+  throughput_kbps: Array<number | null>;
+  users: Array<number | null>;
+  traffic_gb: Array<number | null>;
+  cqi: Array<number | null>;
+  ta_p90_m: Array<number | null>;
+  congested: Array<boolean | null>;
+}
+
+/** Below this CQI the engine calls a cell coverage limited. */
+export const CQI_WEAK = 7;
+/** One LTE timing-advance step, in metres. */
+export const TA_STEP_M = 78;
+
+/** "07-12-2026" from "2026-12-07": the console's timeline format. */
+export function timelineLabel(day: string): string {
+  return day.split("-").reverse().join("-");
+}
+
+/**
+ * Severity on 100: load above the threshold weighs most, then low throughput,
+ * many users and weak radio. A cell that is not congested stays below 50.
+ */
+export function gradeCell(
+  technology: string,
+  kpi: { load: number | null; throughput: number | null; users: number | null; cqi: number | null; congested: boolean },
+  rules: Rules,
+): Pick<Observation, "severity" | "issue_type" | "root_cause" | "health_score"> {
+  const low = rules.throughput_low_kbps[technology] ?? rules.throughput_low_kbps["4G"];
+  const saturated = kpi.load !== null && kpi.load > rules.prb_congested;
+  const slow = kpi.throughput !== null && kpi.throughput < low;
+  const crowded = kpi.users !== null && kpi.users > rules.users_high;
+  const weak = kpi.cqi !== null && kpi.cqi < CQI_WEAK;
+  const causes: string[] = [];
+  if (saturated) causes.push(`PRB load above ${rules.prb_congested}%`);
+  if (slow) causes.push(`throughput below ${low / 1000} Mbps`);
+  if (crowded) causes.push(`more than ${rules.users_high} active users`);
+  if (weak) causes.push(`CQI below ${CQI_WEAK}`);
+  let severity = (saturated ? 45 : 0) + (slow ? 20 : 0) + (crowded ? 20 : 0) + (weak ? 15 : 0);
+  if (!kpi.congested) severity = Math.min(severity, 49);
+  const issue = kpi.congested ? "Congestion Confirmed" : weak ? "Weak Radio Quality" : saturated ? "Load Warning" : "Normal";
+  return { severity, issue_type: issue, root_cause: causes.join("; ") || "Normal", health_score: 100 - severity };
+}
+
+async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) {
+    const detail = ((await res.json().catch(() => null)) as { detail?: unknown } | null)?.detail;
+    throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export interface ActionInfo {
+  name: string;
+  timeline: "court_terme" | "moyen_terme" | "long_terme";
+  effect: string;
+}
+
+/** The console's action names for the engine's actions. */
+export const ACTIONS: Record<string, ActionInfo> = {
+  downtilt: { name: "Tilt Adjustment", timeline: "court_terme", effect: "Tilt the antenna down to shrink its footprint and reduce interference" },
+  tilt_power: { name: "Tilt and Power Adjustment", timeline: "court_terme", effect: "Change the transmit power within the cell's configured maximum" },
+  uptilt_facing: { name: "Uptilt Facing Site", timeline: "court_terme", effect: "Raise the facing cell so it takes over edge users" },
+  interband_balancing: { name: "Load Rebalancing", timeline: "court_terme", effect: "Move load to the other bands of the same sector" },
+  neighbour_offload: { name: "Neighbor Offload", timeline: "court_terme", effect: "Move load to less loaded neighbor cells" },
+  add_band: { name: "Carrier Extension", timeline: "moyen_terme", effect: "Add a band that the sector does not have yet" },
+  add_sector: { name: "Add Sector", timeline: "long_terme", effect: "Split the traffic with an extra sector on the site" },
+  new_site: { name: "Add Capacitary Site", timeline: "long_terme", effect: "Build a new site to take part of the traffic" },
+};
+
+export interface RecommendationCard {
+  actionId: string;
+  title: string;
+  timeline: ActionInfo["timeline"];
+  family: string;
+  reason: string;
+  recoveryPct: number | null;
+  gainUe: number | null;
+  gainGb: number | null;
+  feasibilityPct: number | null;
+  daysBefore: number | null;
+  daysAfter: number | null;
+  spills: number;
+}
+
+const EXCLUSIONS: Record<string, string> = {
+  coverage_limited: "Adding capacity would not help: radio quality is weak. Check coverage, obstacles and interference first.",
+  core_limited: "Adding capacity would not help: connections to the core network fail (S1). Check the transmission link first.",
+};
+
+const pct = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100));
+
+/** Recommendation first, then the engine's alternatives. */
+export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "recommendation">): { cards: RecommendationCard[]; message: string } {
+  const { congestion, recommendation: rec } = detail;
+  if (rec?.exclusion) return { cards: [], message: EXCLUSIONS[rec.exclusion] ?? "No capacity action applies to this cell." };
+  if (!rec?.action_id) {
+    const days = congestion?.days_congested ?? 0;
+    return { cards: [], message: days > 0 ? `No action needed: congested on only ${days} of ${congestion?.days_observed} days.` : "No action needed: this cell is not congested." };
+  }
+  const card = (a: Pick<V3Alternative, "action_id" | "recovery_rate" | "feasibility" | "recovered_users_month" | "recovered_gb_month"> & { family: string | null; reason: string | null }): RecommendationCard => ({
+    actionId: a.action_id,
+    title: ACTIONS[a.action_id]?.name ?? a.action_id,
+    timeline: ACTIONS[a.action_id]?.timeline ?? "court_terme",
+    family: a.family ?? "",
+    reason: a.reason ?? "",
+    recoveryPct: pct(a.recovery_rate),
+    gainUe: a.recovered_users_month,
+    gainGb: a.recovered_gb_month,
+    feasibilityPct: pct(a.feasibility),
+    daysBefore: null,
+    daysAfter: null,
+    spills: 0,
+  });
+  const first = card({ ...rec, action_id: rec.action_id, feasibility: rec.feasibility ?? 0 });
+  first.daysBefore = rec.sim_target_days_before ?? null;
+  first.daysAfter = rec.sim_target_days_after ?? null;
+  first.spills = rec.sim_newly_congested?.length ?? 0;
+  return { cards: [first, ...(rec.alternatives ?? []).map(card)], message: "" };
+}
+
+export interface ConsoleSimResult {
+  action: string;
+  before: { load: number | null; throughput: number | null; days: number; lostUsers: number };
+  after: { load: number | null; throughput: number | null; days: number; lostUsers: number };
+  /** Share of simulator runs, with varied assumptions, that solve the congestion. */
+  chancePct: number | null;
+  netUsers: number;
+  affected: Array<{ name: string; delta: number }>;
+  newlyCongested: string[];
+  verdict: string;
+}
+
+/** The target before and after the action on the timeline's day, and its neighbors. */
+export function consoleSimResult(res: V3SimResult, day: string): ConsoleSimResult {
+  const at = Math.max(0, res.days.indexOf(day));
+  const target = res.cells.find((c) => c.role === "target");
+  if (!target) throw new Error("The simulation returned no result for this cell");
+  const affected = res.cells
+    .filter((c) => c.role !== "target" && c.prb_before[at] != null && c.prb_after[at] != null)
+    .map((c) => ({ name: c.cell_key, delta: (c.prb_after[at] as number) - (c.prb_before[at] as number) }))
+    .filter((c) => Math.abs(c.delta) >= 0.05)
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  const before = res.target_congested_before;
+  const after = res.target_congested_after;
+  let verdict = "No notable effect on congestion.";
+  if (after === 0 && before > 0) verdict = "Congestion solved on every day observed.";
+  else if (after < before) verdict = `Congestion reduced from ${before} to ${after} days.`;
+  else if (after > before) verdict = "This action makes the congestion worse.";
+  return {
+    action: res.action_id,
+    before: { load: target.prb_before[at], throughput: target.throughput_before[at], days: before, lostUsers: target.lost_users_before },
+    after: { load: target.prb_after[at], throughput: target.throughput_after[at], days: after, lostUsers: target.lost_users_after },
+    chancePct: res.ensemble ? Math.round(res.ensemble.p_solved * 100) : null,
+    netUsers: res.net_users_recovered_month,
+    affected,
+    newlyCongested: res.helpers_newly_congested,
+    verdict,
+  };
+}
+
+const csvCell = (v: unknown) => {
+  const text = v == null ? "" : String(v);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+export class ConsoleData {
+  private readonly base: string;
+  private keys: string[] = [];
+  private baseline: Record<string, BaselineCell> = {};
+  private rules: Rules | null = null;
+  private readonly days = new Map<string, Record<string, Observation>>();
+  synthetic = false;
+  recommendations = new Map<string, V3Recommendation>();
+
+  constructor(private readonly apiUrl: string) {
+    this.base = `${apiUrl}/v1/v3`;
+  }
+
+  async loadNetwork() {
+    const [net, timeline, summary, recs] = await Promise.all([
+      getJson<{ is_synthetic: boolean; cells: CellColumns; sites: Record<string, Array<string | null>> }>(`${this.base}/console/cells`),
+      getJson<{ days: Array<Omit<DayStats, "congestion_rate"> & { day: string }> }>(`${this.base}/console/days`),
+      getJson<V3Summary>(`${this.base}/summary`),
+      getJson<{ items: V3Recommendation[] }>(`${this.base}/recommendations?include_excluded=true&limit=5000`),
+    ]);
+    const c = net.cells;
+    this.keys = c.cell_key ?? [];
+    this.synthetic = net.is_synthetic;
+    this.rules = summary.rules;
+    this.recommendations = new Map(recs.items.map((r) => [r.cell_key, r]));
+    this.baseline = {};
+    this.keys.forEach((key, i) => {
+      const [name, delegation, governorate] = net.sites[c.site_id[i]] ?? [];
+      this.baseline[key] = {
+        longitude: c.longitude[i],
+        latitude: c.latitude[i],
+        azimuth: c.azimuth_deg[i],
+        frequency_band: c.band[i],
+        enodeb_name: name ?? c.site_id[i] ?? siteOfCell(key),
+        site_id: c.site_id[i],
+        sector: `S${c.sector[i]}`,
+        place: [delegation, governorate].filter(Boolean).join(", "),
+        localcell_id: key,
+        cell_fdd_tdd_indication: c.technology[i],
+        technology: c.technology[i],
+        days_congested: c.days_congested[i],
+        days_observed: c.days_observed[i],
+        lost_users_month: c.lost_users_month[i] ?? 0,
+        lost_gb_month: c.lost_gb_month[i] ?? 0,
+      };
+    });
+    const timeIndex: TimelineEntry[] = timeline.days.map(({ day, ...stats }) => ({
+      timestamp: timelineLabel(day),
+      filename: day,
+      stats: { ...stats, congestion_rate: stats.cells_observed ? (100 * stats.congested) / stats.cells_observed : 0 },
+    }));
+    return { baseline: this.baseline, timeIndex, bands: [...new Set(c.band)].sort() };
+  }
+
+  async loadDay(day: string, signal?: AbortSignal): Promise<Record<string, Observation>> {
+    const known = this.days.get(day);
+    if (known) return known;
+    const rules = this.rules;
+    if (!rules) throw new Error("The network is not loaded yet");
+    const d = await getJson<DayColumns>(`${this.base}/console/days/${day}`, signal);
+    const out: Record<string, Observation> = {};
+    this.keys.forEach((key, i) => {
+      if (d.prb[i] == null) return;
+      const cell = this.baseline[key];
+      const kpi = { load: d.prb[i], throughput: d.throughput_kbps[i], users: d.users[i], cqi: d.cqi[i], congested: Boolean(d.congested[i]) };
+      const ta = d.ta_p90_m[i];
+      out[key] = {
+        load: kpi.load,
+        throughput: kpi.throughput,
+        traffic: d.traffic_gb[i],
+        active_users: kpi.users,
+        cqi: kpi.cqi,
+        ta: ta == null ? null : ta / TA_STEP_M,
+        congested: kpi.congested,
+        ...gradeCell(cell.technology, kpi, rules),
+        traffic_loss_ue: cell.lost_users_month,
+        traffic_loss_gb: cell.lost_gb_month,
+      };
+    });
+    // A month of days fits in memory; replays then need no request.
+    if (this.days.size >= 31) this.days.delete(this.days.keys().next().value as string);
+    this.days.set(day, out);
+    return out;
+  }
+
+  async recommend(cellKey: string) {
+    const detail = await getJson<V3CellDetail>(`${this.base}/cells/${encodeURIComponent(cellKey)}`);
+    return { ...recommendationCards(detail), lossUe: detail.congestion?.lost_users_month ?? 0, lossGb: detail.congestion?.lost_gb_month ?? 0 };
+  }
+
+  actions(cellKey: string): Promise<NvAction[]> {
+    return fetchCellActions(this.apiUrl, cellKey, undefined, false);
+  }
+
+  async simulate(cellKey: string, actionId: string, params: Record<string, number>, day: string): Promise<ConsoleSimResult> {
+    return consoleSimResult(await runV3Simulation(this.apiUrl, cellKey, { action_id: actionId, ensemble: 16, ...params }), day);
+  }
+
+  /** One row per cell: its KPIs on the day shown and the engine's recommendation. */
+  exportCsv(cellKeys: string[], day: string): string {
+    const obs = this.days.get(day) ?? {};
+    const header = ["day", "cell_name", "site", "place", "technology", "band", "prb_load_pct", "throughput_kbps", "active_users", "cqi", "congested", "days_congested", "days_observed", "lost_users_month", "lost_gb_month", "recommended_action", "family", "recovered_users_month", "recovered_gb_month", "simulated_days_after", "reason"];
+    const rows = cellKeys.map((key) => {
+      const b = this.baseline[key];
+      const o = obs[key];
+      const r = this.recommendations.get(key);
+      const action = r?.action_id ? ACTIONS[r.action_id]?.name ?? r.action_id : r?.exclusion;
+      return [day, key, b?.enodeb_name, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.sim_target_days_after, r?.reason].map(csvCell).join(",");
+    });
+    return [header.join(","), ...rows].join("\n");
+  }
+}
