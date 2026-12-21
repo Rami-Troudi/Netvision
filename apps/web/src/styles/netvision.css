@@ -149,6 +149,12 @@
   font-size: 0.8125rem;
   line-height: 1.25;
 }
+.nv-figures dd small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
 .nv-summary dd,
 .nv-figures dd {
   margin: 4px 0 0;

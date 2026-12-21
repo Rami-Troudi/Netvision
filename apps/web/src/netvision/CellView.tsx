@@ -30,7 +30,7 @@ function DayBars({ series }: { series: V3CellDetail["series"] }) {
       <div className="nv-bars nv-bars-large" role="img"
         aria-label={`Charge à l’heure chargée sur ${series.length} jours, ${series.filter((d) => d.congested).length} jours congestionnés`}>
         {series.map((d) => (
-          <span key={d.day} className={d.congested ? "hot" : ""} title={`${shortDay(d.day)} : ${fmt(d.prb, 0)} %${d.congested ? ", congestionnée" : ""}`}
+          <span key={d.day} className={d.congested ? "hot" : ""} title={`${shortDay(d.day)} : ${fmt(d.prb, 0)} %${d.congested ? ", saturée" : ""}`}
             style={{ height: `${Math.max(4, Math.min(100, d.prb ?? 0))}%` }} />
         ))}
         <i style={{ bottom: "80%" }} />
@@ -70,14 +70,14 @@ export function CellView({ apiUrl, cellKey, item, detail, loading, missing, vali
           <section className="nv-section" aria-labelledby="nv-problem-title">
             <h3 id="nv-problem-title">Le problème</h3>
             <p className="nv-lead">
-              {cong.priority && <span className={`nv-prio ${cong.priority === "P0" ? "p0" : "p1"}`}>{cong.priority === "P0" ? "Urgente" : "Normale"}</span>}
+              {cong.priority === "P0" && <span className="nv-urgent">Urgente</span>}
               Saturée <strong>{cong.days_congested} {cong.days_congested > 1 ? "jours" : "jour"} sur {cong.days_observed}</strong> à l’heure chargée.
             </p>
             <DayBars series={detail.series} />
             <dl className="nv-figures">
               <div><dt>Utilisateurs gênés / mois</dt><dd>{fmt(cong.lost_users_month)}</dd></div>
               <div><dt>Charge les jours saturés</dt><dd>{fmt(cong.mean_prb_congested, 0)} %</dd></div>
-              <div><dt>Qualité radio (CQI)</dt><dd>{fmt(cong.median_cqi)}</dd></div>
+              <div><dt>Qualité radio (CQI)</dt><dd>{fmt(cong.median_cqi)}<small>{cong.median_cqi == null ? "" : cong.median_cqi < 7 ? "faible" : cong.median_cqi < 10 ? "correcte" : "bonne"}</small></dd></div>
             </dl>
             {rec?.exclusion && (
               <p className="nv-warn">

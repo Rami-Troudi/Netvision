@@ -117,8 +117,8 @@ export function simVerdict(result: Pick<V3SimResult, "target_congested_before" |
 }
 
 export const VERDICT_TEXT: Record<Verdict, string> = {
-  solved: "Congestion résolue",
-  improved: "Congestion réduite",
+  solved: "Saturation réglée",
+  improved: "Saturation réduite",
   shifted: "Soulage la cellule mais en sature une autre",
   unchanged: "Pas d’effet notable",
   worse: "Dégrade le réseau",

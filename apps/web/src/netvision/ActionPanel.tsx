@@ -163,16 +163,16 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
             <>
               <p className={`nv-verdict ${verdict}`}>{verdict ? VERDICT_TEXT[verdict] : ""}</p>
               <dl className="nv-figures">
-                <div><dt>Jours congestionnés</dt><dd>{result.target_congested_before} → {result.target_congested_after}</dd></div>
+                <div><dt>Jours saturés</dt><dd>{result.target_congested_before} → {result.target_congested_after}</dd></div>
                 <div><dt>Utilisateurs récupérés / mois</dt><dd>{signed(result.net_users_recovered_month)}</dd></div>
                 <div>
                   <dt>Chance de résoudre</dt>
-                  <dd>{confidenceText(result.ensemble?.p_solved)}</dd>
+                  <dd>{result.ensemble ? `${Math.round(result.ensemble.p_solved * 100)} %` : "—"}<small>{confidenceText(result.ensemble?.p_solved)}</small></dd>
                 </div>
               </dl>
               {result.helpers_newly_congested.length > 0 && (
                 <p className="nv-warn" role="alert">
-                  Attention : {result.helpers_newly_congested.length === 1 ? "la cellule" : "les cellules"} {result.helpers_newly_congested.map(simCellLabel).join(", ")} deviendrai{result.helpers_newly_congested.length === 1 ? "t" : "ent"} congestionnée{result.helpers_newly_congested.length === 1 ? "" : "s"}.
+                  Attention : {result.helpers_newly_congested.length === 1 ? "la cellule" : "les cellules"} {result.helpers_newly_congested.map(simCellLabel).join(", ")} deviendrai{result.helpers_newly_congested.length === 1 ? "t" : "ent"} saturée{result.helpers_newly_congested.length === 1 ? "" : "s"} à son tour.
                 </p>
               )}
               <div className="nv-compare">
@@ -192,7 +192,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
               <details className="nv-details">
                 <summary>Effet sur les cellules voisines</summary>
                 <table className="nv-table">
-                  <thead><tr><th>Cellule</th><th>Charge moyenne</th><th>Jours congestionnés</th></tr></thead>
+                  <thead><tr><th>Cellule</th><th>Charge moyenne</th><th>Jours saturés</th></tr></thead>
                   <tbody>
                     {result.cells.slice(0, 8).map((c) => (
                       <tr key={c.cell_key}>
@@ -214,13 +214,13 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
                 </p>
                 {result.ensemble && (
                   <p>
-                    La chance de résoudre vient de {result.ensemble.runs} reprises avec des hypothèses différentes : l’action résout la congestion dans {Math.round(result.ensemble.p_solved * 100)} % des cas
+                    La chance de résoudre vient de {result.ensemble.runs} reprises avec des hypothèses différentes : l’action règle la saturation (moins de 5 jours saturés) dans {Math.round(result.ensemble.p_solved * 100)} % des cas
                     (utilisateurs récupérés entre {fmt(result.ensemble.net_users_p10)} et {fmt(result.ensemble.net_users_p90)}).
                   </p>
                 )}
                 {check && (
                   <p>
-                    Test sur un réseau de contrôle : pour cette action, le modèle prédit correctement si la congestion disparaît dans {Math.round(check.solved_agreement * 100)} % des {check.cases} cas.
+                    Test sur un réseau de contrôle : pour cette action, le modèle prédit correctement si la saturation disparaît dans {Math.round(check.solved_agreement * 100)} % des {check.cases} cas.
                     Ce n’est pas une mesure terrain.
                   </p>
                 )}
