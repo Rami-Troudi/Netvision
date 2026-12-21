@@ -778,6 +778,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
+    { name = "numpy" },
     { name = "openpyxl" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
@@ -794,7 +795,6 @@ dependencies = [
 dev = [
     { name = "h3" },
     { name = "httpx" },
-    { name = "numpy" },
     { name = "osmium" },
     { name = "pyarrow" },
     { name = "pyproj" },
@@ -810,6 +810,7 @@ dev = [
 requires-dist = [
     { name = "asyncpg", specifier = "==0.31.0" },
     { name = "fastapi", specifier = "==0.141.1" },
+    { name = "numpy", specifier = ">=2.0.0" },
     { name = "openpyxl", specifier = "==3.1.5" },
     { name = "opentelemetry-api", specifier = ">=1.44.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.44.0" },
@@ -826,7 +827,6 @@ requires-dist = [
 dev = [
     { name = "h3", specifier = "==4.2.2" },
     { name = "httpx", specifier = "==0.28.1" },
-    { name = "numpy", specifier = ">=2.0.0" },
     { name = "osmium", specifier = "==4.2.0" },
     { name = "pyarrow", specifier = ">=21.0.0" },
     { name = "pyproj", specifier = ">=3.7.0" },
