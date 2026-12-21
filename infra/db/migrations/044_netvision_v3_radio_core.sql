@@ -112,6 +112,15 @@ CREATE TABLE IF NOT EXISTS netvision_v3.recommendation (
     reason text,
     alternatives jsonb NOT NULL DEFAULT '[]'::jsonb,
     exclusion text,
+    -- Load-coupling simulation of the recommended action (default parameters).
+    sim_params jsonb,
+    sim_target_days_before integer,
+    sim_target_days_after integer,
+    sim_net_users_month double precision,
+    sim_net_gb_month double precision,
+    sim_newly_congested text[] NOT NULL DEFAULT '{}',
+    sim_converged boolean,
+    sim_iterations integer,
     PRIMARY KEY (dataset_revision, cell_key),
     FOREIGN KEY (dataset_revision, cell_key)
         REFERENCES netvision_v3.cell_config(dataset_revision, cell_key) ON DELETE CASCADE

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from dataclasses import asdict
 from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 
 from .errors import ServiceFailure
 from .infrastructure import database_pool
@@ -19,7 +22,13 @@ from .v3_engine import (
     PRB_HELPER_MAX,
     THROUGHPUT_LOW_KBPS,
     USERS_HIGH,
+    CellConfig,
+    CellDay,
+    SiteIndex,
+    candidate_actions,
+    classify_cell,
 )
+from .v3_sim import COEFFICIENT_RANGES, Simulator, run_ensemble
 
 router = APIRouter(prefix="/api/v1/v3", tags=["netvision-v3"])
 
@@ -46,6 +55,10 @@ async def _active(pool: asyncpg.Pool) -> asyncpg.Record:
     if row is None:
         raise HTTPException(status_code=503, detail=UNAVAILABLE)
     return row
+
+
+def _json(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, str) else value
 
 
 def _no_store(response: Response) -> None:
@@ -126,6 +139,7 @@ async def v3_summary(request: Request, response: Response) -> dict[str, Any]:
         "actions": [{**dict(r), "users": float(r["users"]), "gb": float(r["gb"])} for r in actions],
         "excluded": {r["exclusion"]: r["cells"] for r in excluded},
         "rules": _rules(),
+        "engine": _json(ds["engine_summary"]),
     }
 
 
@@ -182,7 +196,9 @@ async def v3_recommendations(
                c.priority, c.days_congested, c.days_observed, c.mean_prb_congested,
                c.lost_users_month, c.lost_gb_month, r.rank, r.action_id, r.family, r.label,
                r.recovery_rate, r.feasibility, r.recovered_users_month, r.recovered_gb_month,
-               r.helper_cells, r.reason, r.exclusion
+               r.helper_cells, r.reason, r.exclusion, r.sim_target_days_before,
+               r.sim_target_days_after, r.sim_net_users_month, r.sim_net_gb_month,
+               r.sim_newly_congested
         {base}
         ORDER BY r.rank NULLS LAST, c.lost_users_month DESC
         LIMIT {int(limit)} OFFSET {int(offset)}
@@ -265,6 +281,7 @@ async def v3_cell(request: Request, response: Response, cell_key: str) -> dict[s
         recommendation.pop("dataset_revision", None)
         alts = recommendation.get("alternatives")
         recommendation["alternatives"] = json.loads(alts) if isinstance(alts, str) else alts
+        recommendation["sim_params"] = _json(recommendation.get("sim_params"))
     congestion = None
     if cong is not None:
         congestion = dict(cong)
@@ -279,4 +296,142 @@ async def v3_cell(request: Request, response: Response, cell_key: str) -> dict[s
         "helpers": helpers,
         "site_cells": [dict(r) for r in site_cells],
         "series": [{**dict(r), "day": r["day"].isoformat()} for r in series],
+    }
+
+
+SIM_RADIUS_M = 9_000.0
+
+
+class SimulationRequest(BaseModel):
+    action_id: str
+    tilt_delta_deg: float | None = Field(default=None, ge=-10, le=10)
+    power_delta_db: float | None = Field(default=None, ge=-6, le=6)
+    share: float | None = Field(default=None, ge=0, le=0.9)
+    ensemble: int = Field(default=16, ge=0, le=64)
+
+
+async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
+    rows = await pool.fetch(
+        """
+        WITH t AS (SELECT geom FROM netvision_v3.cell_config
+                   WHERE dataset_revision = $1 AND cell_key = $2)
+        SELECT g.cell_key, g.site_id, g.sector, g.technology, g.band, g.azimuth_deg,
+               g.tilt_deg, g.height_m, g.power_dbm, g.max_power_dbm, g.bandwidth_mhz,
+               ST_X(g.geom) AS lon, ST_Y(g.geom) AS lat
+        FROM netvision_v3.cell_config g, t
+        WHERE g.dataset_revision = $1
+          AND ST_DWithin(g.geom::geography, t.geom::geography, $3)
+        """,
+        rev,
+        cell_key,
+        SIM_RADIUS_M,
+    )
+    configs = [
+        CellConfig(
+            r["cell_key"],
+            r["site_id"],
+            r["sector"],
+            r["technology"],
+            r["band"],
+            r["azimuth_deg"],
+            r["tilt_deg"],
+            r["height_m"] or 30.0,
+            r["power_dbm"] or 46.0,
+            r["max_power_dbm"] or 46.0,
+            r["bandwidth_mhz"],
+            r["lon"],
+            r["lat"],
+        )
+        for r in rows
+    ]
+    keys = [c.cell_key for c in configs]
+    day_rows = await pool.fetch(
+        "SELECT cell_key, day, prb, throughput_kbps, users, traffic_gb, cqi, ta_p90_m, "
+        "s1_success, rrc_success FROM netvision_v3.cell_day_kpi "
+        "WHERE dataset_revision = $1 AND cell_key = ANY($2::text[])",
+        rev,
+        keys,
+    )
+    days = [
+        CellDay(
+            r["cell_key"],
+            r["day"].isoformat(),
+            r["prb"],
+            r["throughput_kbps"],
+            r["users"],
+            r["traffic_gb"],
+            r["cqi"],
+            r["ta_p90_m"],
+            r["s1_success"],
+            r["rrc_success"],
+        )
+        for r in day_rows
+    ]
+    return configs, days
+
+
+def _run_simulation(configs, days, cell_key: str, body: SimulationRequest) -> dict[str, Any]:
+    by_key = {c.cell_key: c for c in configs}
+    cfg = by_key[cell_key]
+    sites = SiteIndex.build(configs)
+    sim = Simulator(configs, days, sites)
+    series = sorted((d for d in days if d.cell_key == cell_key), key=lambda d: d.day)
+    cong = classify_cell(cfg.technology, series)
+    by_site: dict[str, list[str]] = {}
+    for c in configs:
+        by_site.setdefault(c.site_id, []).append(c.cell_key)
+    days_by_cell: dict[str, dict[str, CellDay]] = {}
+    for d in days:
+        days_by_cell.setdefault(d.cell_key, {})[d.day] = d
+    if not cong.congested_days:
+        cong.congested_days = tuple(d.day for d in series)
+        cong.mean_prb_congested = max((d.prb or 0 for d in series), default=0)
+    candidates = {
+        c.action_id: c for c in candidate_actions(cfg, cong, by_key, by_site, days_by_cell, sites)
+    }
+    needs_helpers = body.action_id in ("interband_balancing", "neighbour_offload", "uptilt_facing")
+    helpers: tuple[str, ...] = ()
+    if needs_helpers:
+        cand = candidates.get(body.action_id)
+        if cand is None or not cand.helpers:
+            raise HTTPException(
+                status_code=422,
+                detail="Action non applicable : aucune cellule d'appui disponible.",
+            )
+        helpers = cand.helpers
+    if body.action_id == "add_band" and cfg.technology != "4G":
+        raise HTTPException(status_code=422, detail="Ajout de bande : 4G uniquement.")
+    spec = sim.default_spec(cell_key, body.action_id, helpers)
+    if body.tilt_delta_deg is not None:
+        spec.tilt_delta_deg = body.tilt_delta_deg
+    if body.power_delta_db is not None:
+        spec.power_delta_db = body.power_delta_db
+    if body.share is not None:
+        spec.share = body.share
+    result = sim.simulate(cell_key, spec)
+    ensemble = run_ensemble(sim, cell_key, spec, runs=body.ensemble) if body.ensemble else None
+    payload = asdict(result)
+    payload["ensemble"] = asdict(ensemble) if ensemble else None
+    payload["coefficient_ranges"] = COEFFICIENT_RANGES
+    payload["cluster_cells"] = len(configs)
+    return payload
+
+
+@router.post("/cells/{cell_key}/simulate")
+async def v3_simulate(
+    request: Request, response: Response, cell_key: str, body: SimulationRequest
+) -> dict[str, Any]:
+    if body.action_id not in ACTION_PRIORS:
+        raise HTTPException(status_code=422, detail="Action inconnue.")
+    pool = await _pool(request)
+    ds = await _active(pool)
+    configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
+    if not any(c.cell_key == cell_key for c in configs):
+        raise HTTPException(status_code=404, detail="Cellule inconnue.")
+    payload = await asyncio.to_thread(_run_simulation, configs, days, cell_key, body)
+    _no_store(response)
+    return {
+        "dataset_revision": ds["dataset_revision"],
+        "is_synthetic": ds["is_synthetic"],
+        **payload,
     }

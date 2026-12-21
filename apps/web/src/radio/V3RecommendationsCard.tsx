@@ -1,5 +1,5 @@
 import { compactNumber, formatNumber } from "./radioModel";
-import { cellShortLabel, V3_EXCLUSION_LABELS, type V3Filters } from "./v3Model";
+import { cellShortLabel, V3_ACTION_LABELS, V3_EXCLUSION_LABELS, type V3Filters, type V3Summary } from "./v3Model";
 import type { V3Workspace } from "./useV3Recommendations";
 
 interface Props {
@@ -23,6 +23,47 @@ function Segmented<T extends string>({ label, value, options, onChange }: {
         </button>
       ))}
     </div>
+  );
+}
+
+function SimulatorQuality({ engine }: { engine: V3Summary["engine"] }) {
+  const sim = engine?.simulation;
+  const val = engine?.validation;
+  if (!sim) return null;
+  const pc = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 100)} %`);
+  return (
+    <details className="v3-quality" data-testid="v3-sim-quality">
+      <summary>
+        Simulateur : {compactNumber(sim.solved)} / {compactNumber(sim.runs)} actions résolvent la congestion ·
+        convergence {compactNumber(sim.days_converged)}/{compactNumber(sim.days_solved)} jours
+      </summary>
+      <p className="radio-footnote">
+        Couplage de charge résolu pour chaque heure chargée ({sim.max_iterations} itérations au plus, résidu &lt; {sim.max_residual.toExponential(0)}).
+        {" "}{compactNumber(sim.creates_new_congestion)} actions rendraient une cellule voisine congestionnée.
+      </p>
+      {val && (
+        <>
+          <p className="radio-footnote">
+            Fiabilité, test sur réseau caché (coefficients tirés au hasard, utilisateurs qui ne basculent pas, demande refoulée) :
+            « congestion résolue » bien prédite dans {pc(val.solved_agreement)} des {compactNumber(val.cases)} cas, erreur moyenne de PRB {formatNumber(val.prb_mae_target, 1)} points.
+            Ce n’est pas une précision terrain : il faut des mesures avant/après sur de vrais changements.
+          </p>
+          <table className="v3-sim-table">
+            <thead><tr><th>Action</th><th>Cas</th><th>Résolu bien prédit</th><th>Erreur PRB</th></tr></thead>
+            <tbody>
+              {Object.entries(val.actions).map(([id, a]) => (
+                <tr key={id}>
+                  <td>{V3_ACTION_LABELS[id] ?? id}</td>
+                  <td>{a.cases}</td>
+                  <td>{pc(a.solved_agreement)}</td>
+                  <td>{formatNumber(a.prb_mae_target, 1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </details>
   );
 }
 
@@ -69,6 +110,7 @@ export function V3RecommendationsCard({ v3, selectedKey, onSelect }: Props) {
           <div key={key}><dt>Exclue · {V3_EXCLUSION_LABELS[key] ?? key}</dt><dd>{compactNumber(count)}</dd></div>
         ))}
       </dl>
+      <SimulatorQuality engine={s.engine} />
       <div className="radio-controls v3-filters">
         <Segmented label="Technologie" value={v3.filters.technology} onChange={(technology) => set({ technology })}
           options={[["all", "Tout"], ["4G", "4G"], ["5G", "5G"]]} />
@@ -86,6 +128,7 @@ export function V3RecommendationsCard({ v3, selectedKey, onSelect }: Props) {
               <span className="radio-alert-name">#{item.rank ?? "—"} {item.site_name ?? item.site_id} · {cellShortLabel(item.cell_key)}</span>
               <span className="radio-alert-meta">
                 {item.priority} · {item.label ?? "—"} · +{formatNumber(item.recovered_users_month, 1)} UE / mois · {item.days_congested}/{item.days_observed} j
+                {item.sim_target_days_after != null ? ` · simulé ${item.sim_target_days_after} j après` : ""}
               </span>
             </button>
           </li>

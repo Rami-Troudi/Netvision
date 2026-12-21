@@ -28,12 +28,28 @@ sys.path.insert(0, str(ROOT / "apps" / "api"))
 
 from smart_capex_api.v3_engine import is_congested, recommend  # noqa: E402
 from smart_capex_api.v3_io import read_cell_days, read_cells  # noqa: E402
+from smart_capex_api.v3_sim import Simulator  # noqa: E402
 
 
 def _alt(c) -> dict:
     data = asdict(c)
     data["helpers"] = list(c.helpers)
     return data
+
+
+def _sim_columns(res) -> tuple:
+    if res is None:
+        return (None, None, None, None, None, [], None, None)
+    return (
+        json.dumps(res.params),
+        res.target_congested_before,
+        res.target_congested_after,
+        res.net_users_recovered_month,
+        res.net_gb_recovered_month,
+        list(res.helpers_newly_congested),
+        res.converged_days == len(res.days),
+        res.max_iterations,
+    )
 
 
 async def load(data: Path, database_url: str) -> dict:
@@ -43,6 +59,14 @@ async def load(data: Path, database_url: str) -> dict:
     days = read_cell_days(data / "cell_day.csv.gz")
     tech = {c.cell_key: c.technology for c in configs}
     congestion, recs = recommend(configs, days)
+    sim = Simulator(configs, days)
+    sims = {}
+    for r in recs:
+        if r.action is None:
+            continue
+        spec = sim.default_spec(r.cell_key, r.action.action_id, r.action.helpers)
+        sims[r.cell_key] = sim.simulate(r.cell_key, spec)
+    sim_days = sum(len(x.days) for x in sims.values())
     summary = {
         "cells": len(configs),
         "chronic_cells": sum(c.chronic for c in congestion.values()),
@@ -51,7 +75,19 @@ async def load(data: Path, database_url: str) -> dict:
         "recommendations": sum(r.action is not None for r in recs),
         "excluded": sum(r.exclusion is not None for r in recs),
         "actions": dict(Counter(r.action.action_id for r in recs if r.action).most_common()),
+        "simulation": {
+            "runs": len(sims),
+            "days_solved": sim_days,
+            "days_converged": sum(x.converged_days for x in sims.values()),
+            "max_iterations": max((x.max_iterations for x in sims.values()), default=0),
+            "max_residual": max((x.max_residual for x in sims.values()), default=0.0),
+            "solved": sum(x.target_congested_after < 5 for x in sims.values()),
+            "creates_new_congestion": sum(bool(x.helpers_newly_congested) for x in sims.values()),
+        },
     }
+    validation_path = data / "validation.json"
+    if validation_path.exists():
+        summary["validation"] = json.loads(validation_path.read_text(encoding="utf-8"))
 
     conn = await asyncpg.connect(database_url)
     try:
@@ -187,6 +223,7 @@ async def load(data: Path, database_url: str) -> dict:
                         r.action.reason if r.action else None,
                         json.dumps([_alt(a) for a in r.alternatives]),
                         r.exclusion,
+                        *_sim_columns(sims.get(r.cell_key)),
                     )
                     for r in recs
                 ],

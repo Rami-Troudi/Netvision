@@ -106,3 +106,22 @@ body * { text-transform: none !important; }
 .radio-eyebrow { color: var(--text-primary); }
 .rail-tab-btn.active { color: var(--text-primary); }
 .rail-tab-btn.active svg { color: var(--orange-interactive); }
+
+/* No top bar: the map controls float as a compact black cluster, top right,
+   and the left dock and tools start at the top of the map. */
+.app-floating-header.app-control-cluster {
+  top: 12px;
+  left: auto;
+  right: 12px;
+  height: auto;
+  padding: 0;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+}
+.app-control-cluster > * { background: var(--bg-header); }
+.app-control-cluster .admin-search-input,
+.app-control-cluster input { color: #ffffff; }
+.layer-explorer-dock { top: 12px; }
+.spatial-tool-container { top: 12px; }
+.territory-lod-chip { top: 12px; }

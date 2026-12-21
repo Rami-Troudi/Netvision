@@ -28,6 +28,18 @@ export interface V3Summary {
   by_technology: Array<{ technology: string; cells: number; chronic: number }>;
   actions: V3ActionSummary[];
   excluded: Record<string, number>;
+  engine?: {
+    simulation?: {
+      runs: number;
+      days_solved: number;
+      days_converged: number;
+      max_iterations: number;
+      max_residual: number;
+      solved: number;
+      creates_new_congestion: number;
+    };
+    validation?: V3Validation;
+  };
   rules: {
     prb_congested: number;
     users_high: number;
@@ -66,6 +78,11 @@ export interface V3Recommendation {
   helper_cells: string[];
   reason: string | null;
   exclusion: string | null;
+  sim_target_days_before?: number | null;
+  sim_target_days_after?: number | null;
+  sim_net_users_month?: number | null;
+  sim_net_gb_month?: number | null;
+  sim_newly_congested?: string[];
 }
 
 export interface V3RecommendationPage {
@@ -133,6 +150,7 @@ export interface V3CellDetail {
   } | null;
   recommendation: (Omit<V3Recommendation, "site_id" | "site_name" | "governorate_name" | "delegation_name" | "sector" | "technology" | "band" | "azimuth_deg" | "longitude" | "latitude" | "priority" | "days_congested" | "days_observed" | "mean_prb_congested" | "lost_users_month" | "lost_gb_month"> & {
     alternatives: V3Alternative[];
+    sim_params?: Record<string, number> | null;
   }) | null;
   helpers: V3HelperCell[];
   site_cells: Array<{
@@ -203,4 +221,131 @@ export function recommendationPoints(items: V3Recommendation[]) {
       },
     })),
   };
+}
+
+export interface V3ValidationAction {
+  cases: number;
+  converged_share: number;
+  max_iterations: number;
+  prb_mae_target: number;
+  prb_mae_helpers: number | null;
+  congested_days_mae: number;
+  solved_predicted_share: number;
+  solved_agreement: number;
+  net_users_mae: number;
+  net_users_mean_true: number;
+  net_users_mean_predicted: number;
+}
+
+export interface V3Validation {
+  method: string;
+  cases: number;
+  converged_share: number | null;
+  solved_agreement: number | null;
+  prb_mae_target: number;
+  actions: Record<string, V3ValidationAction>;
+}
+
+export interface V3SimRequest {
+  action_id: string;
+  tilt_delta_deg?: number | null;
+  power_delta_db?: number | null;
+  share?: number | null;
+  ensemble?: number;
+}
+
+export interface V3SimCell {
+  cell_key: string;
+  role: "target" | "helper" | "new" | "neighbour";
+  prb_before: Array<number | null>;
+  prb_after: Array<number | null>;
+  throughput_before: Array<number | null>;
+  throughput_after: Array<number | null>;
+  congested_before: number;
+  congested_after: number;
+  lost_users_before: number;
+  lost_users_after: number;
+  lost_gb_before: number;
+  lost_gb_after: number;
+}
+
+export interface V3SimResult {
+  action_id: string;
+  target: string;
+  params: Record<string, number>;
+  days: string[];
+  cells: V3SimCell[];
+  converged_days: number;
+  max_iterations: number;
+  max_residual: number;
+  net_users_recovered_month: number;
+  net_gb_recovered_month: number;
+  target_congested_before: number;
+  target_congested_after: number;
+  helpers_newly_congested: string[];
+  notes: string[];
+  cluster_cells: number;
+  is_synthetic: boolean;
+  ensemble: {
+    runs: number;
+    p_solved: number;
+    net_users_p10: number;
+    net_users_p50: number;
+    net_users_p90: number;
+    target_days_after_p10: number;
+    target_days_after_p90: number;
+    target_prb_after_p10: number;
+    target_prb_after_p90: number;
+    all_converged: boolean;
+  } | null;
+}
+
+/** Which parameter each action exposes in the simulator, with its range and default. */
+export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; auto?: boolean; fallback: number } | null> = {
+  interband_balancing: { key: "share", label: "Charge déplacée", min: 0.05, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.2 },
+  neighbour_offload: { key: "share", label: "Charge déplacée", min: 0.05, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.2 },
+  uptilt_facing: { key: "tilt_delta_deg", label: "Uptilt de la cellule en face", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },
+  downtilt: { key: "tilt_delta_deg", label: "Downtilt", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },
+  tilt_power: { key: "power_delta_db", label: "Puissance", min: -3, max: 6, step: 0.5, unit: "dB", fallback: 3 },
+  add_band: null,
+  add_sector: { key: "share", label: "Charge reprise par le secteur", min: 0.2, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.4 },
+  new_site: { key: "share", label: "Charge reprise par le site", min: 0.2, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.4 },
+};
+
+export const V3_ACTION_LABELS: Record<string, string> = {
+  interband_balancing: "Équilibrage de charge inter-bandes",
+  neighbour_offload: "Délestage vers les voisines",
+  uptilt_facing: "Uptilt du site en vis-à-vis",
+  downtilt: "Downtilt de la cellule",
+  tilt_power: "Ajustement tilt / puissance",
+  add_band: "Ajout de bande / porteuse",
+  add_sector: "Ajout de secteur",
+  new_site: "Nouveau site",
+};
+
+export function meanOf(values: Array<number | null>): number | null {
+  const valid = values.filter((v): v is number => v !== null && Number.isFinite(v));
+  return valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
+}
+
+export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3SimRequest, signal?: AbortSignal): Promise<V3SimResult> {
+  const res = await fetch(`${apiUrl}/v1/v3/cells/${encodeURIComponent(cellKey)}/simulate`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail;
+    throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
+  }
+  return (await res.json()) as V3SimResult;
+}
+
+/** "001914 · S1 · L2100", or the added carrier / sector / site for a virtual cell. */
+export function simCellLabel(key: string): string {
+  const [base, extra] = key.split("+");
+  const site = siteOfCell(base).replace(/^TN-MOCK-/, "");
+  if (extra) return `${site} · ${extra === "S" ? "nouveau secteur" : extra === "SITE" ? "nouveau site" : `nouvelle ${extra}`}`;
+  return `${site} · ${cellShortLabel(base)}`;
 }

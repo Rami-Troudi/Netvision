@@ -1,7 +1,9 @@
 import { formatNumber } from "./radioModel";
+import { V3Simulator } from "./V3Simulator";
 import { cellShortLabel, V3_EXCLUSION_LABELS, type V3Alternative, type V3CellDetail } from "./v3Model";
 
 interface Props {
+  apiUrl: string;
   cellKey: string;
   detail: V3CellDetail | null;
   loading: boolean;
@@ -26,7 +28,7 @@ function Gain({ users, gb }: { users: number | null; gb: number | null }) {
   return <span>+{formatNumber(users, 1)} UE · +{formatNumber(gb, 1)} Go / mois</span>;
 }
 
-export function V3CellPanel({ cellKey, detail, loading, onClose, onSelect }: Props) {
+export function V3CellPanel({ apiUrl, cellKey, detail, loading, onClose, onSelect }: Props) {
   const cfg = detail?.config;
   const cong = detail?.congestion;
   const rec = detail?.recommendation;
@@ -68,6 +70,12 @@ export function V3CellPanel({ cellKey, detail, loading, onClose, onSelect }: Pro
                   </div>
                   <p>{rec.reason}</p>
                   <p className="radio-reco-gain"><Gain users={rec.recovered_users_month} gb={rec.recovered_gb_month} /> · rang #{rec.rank ?? "—"}</p>
+                  {rec.sim_target_days_after != null && (
+                    <p className="radio-reco-gain">
+                      Simulé : {rec.sim_target_days_before} → {rec.sim_target_days_after} jours congestionnés · {formatNumber(rec.sim_net_users_month ?? null, 1)} UE nets / mois
+                      {rec.sim_newly_congested?.length ? ` · ${rec.sim_newly_congested.length} cellule(s) voisine(s) deviendraient congestionnées` : ""}
+                    </p>
+                  )}
                 </li>
               </ol>
             )}
@@ -104,6 +112,14 @@ export function V3CellPanel({ cellKey, detail, loading, onClose, onSelect }: Pro
             )}
             <p className="radio-footnote">OPEX d’abord quand une action est faisable, sinon bande → secteur → nouveau site. Gains = part de la charge au-delà de 80 % PRB × taux du cahier × faisabilité. Pas de valorisation financière.</p>
           </section>
+
+          <V3Simulator
+            key={cellKey}
+            apiUrl={apiUrl}
+            cellKey={cellKey}
+            technology={cfg.technology}
+            suggested={[rec?.action_id, ...(rec?.alternatives ?? []).map((a) => a.action_id)].filter((a): a is string => Boolean(a))}
+          />
 
           <section className="radio-card">
             <h4>Paramètres de la cellule</h4>

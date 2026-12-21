@@ -30,7 +30,6 @@ import { showSatelliteLayer, verifySatellitePreflight } from "./map/satellite";
 import { installBaseLayers } from "./map/baseLayers";
 import { registerFeatureInteractions } from "./map/featureInteractions";
 import { collectSelectionResults } from "./map/workspaceSelection";
-import { TerritoryBreadcrumb } from "./components/TerritoryBreadcrumb";
 import { deriveEffectiveOverlayStates } from "./overlay/effectiveStates";
 import { registerSourceLifecycle } from "./map/sourceLifecycle";
 import { applyMapFilters } from "./map/applyMapFilters";
@@ -1742,28 +1741,8 @@ export function PlanMap() {
         onBootstrapComplete={handleBootstrapComplete}
       />
 
-      {/* Primary Floating Application Header & Search Bar */}
-      <header className="app-floating-header">
-        <div className="brand-section">
-          <div className="brand-logo">SC</div>
-          <div className="brand-titles">
-            <h1>Smart CapEx Tunisie</h1>
-            <span className="app-subtitle">Plateforme nationale · Orange</span>
-          </div>
-        </div>
-
-        <TerritoryBreadcrumb
-          selectedAdminUnit={selectedAdminUnit}
-          onReset={() => {
-            const map = mapRef.current;
-            if (map) map.fitBounds(TUNISIA_BOUNDS, { padding: 40 });
-            clearTerritorialFocus();
-          }}
-          onSelectUnit={selectAdminUnit}
-        />
-
-        <div className="header-spacer" />
-
+      {/* Map controls: search, basemap, theme and menu float top-right (no top bar). */}
+      <header className="app-floating-header app-control-cluster" aria-label="Contrôles de la carte">
         <AdminSearch
           apiUrl={config.apiUrl}
           onSelectUnit={selectAdminUnit}
@@ -1999,6 +1978,7 @@ export function PlanMap() {
       {radioActive && v3SelectedKey && !radioSelectedCell && (
         <V3CellPanel
           key={v3SelectedKey}
+          apiUrl={config.apiUrl}
           cellKey={v3SelectedKey}
           detail={v3.detail}
           loading={v3.detailState === "loading"}
