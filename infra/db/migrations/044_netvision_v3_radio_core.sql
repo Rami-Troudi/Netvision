@@ -121,6 +121,15 @@ CREATE TABLE IF NOT EXISTS netvision_v3.recommendation (
     sim_newly_congested text[] NOT NULL DEFAULT '{}',
     sim_converged boolean,
     sim_iterations integer,
+    -- Advised action: every applicable action simulated, best one kept
+    -- (solves in >= 50 % of ensemble runs without new congestion, OPEX first).
+    advised_action_id text,
+    advised_label text,
+    advised_family text CHECK (advised_family IN ('OPEX', 'CAPEX')),
+    advised_days_after integer,
+    advised_net_users_month double precision,
+    advised_p_solved double precision,
+    advised_newly_congested text[] NOT NULL DEFAULT '{}',
     PRIMARY KEY (dataset_revision, cell_key),
     FOREIGN KEY (dataset_revision, cell_key)
         REFERENCES netvision_v3.cell_config(dataset_revision, cell_key) ON DELETE CASCADE

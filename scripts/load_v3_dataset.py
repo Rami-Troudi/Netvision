@@ -15,6 +15,7 @@ import asyncio
 import csv
 import datetime as dt
 import json
+import multiprocessing
 import os
 import sys
 from collections import Counter
@@ -26,9 +27,19 @@ import asyncpg
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
-from smart_capex_api.v3_engine import is_congested, recommend  # noqa: E402
+from smart_capex_api.v3_engine import (  # noqa: E402
+    ACTION_PRIORS,  # noqa: E402
+    is_congested,
+    recommend,
+)
 from smart_capex_api.v3_io import read_cell_days, read_cells  # noqa: E402
-from smart_capex_api.v3_sim import Simulator  # noqa: E402
+from smart_capex_api.v3_sim import (  # noqa: E402
+    SIM_ACTIONS,
+    Simulator,
+    action_blocker,
+    advised_action,
+    compare_action,
+)
 
 
 def _alt(c) -> dict:
@@ -52,7 +63,46 @@ def _sim_columns(res) -> tuple:
     )
 
 
-async def load(data: Path, database_url: str) -> dict:
+def _advise(sim: Simulator, configs_by_key: dict, by_site: dict, r) -> tuple:
+    """Simulate every applicable action for a recommendation and keep the advised one."""
+    cell = configs_by_key[r.cell_key]
+    site_cells = [configs_by_key[k] for k in by_site[cell.site_id] if k != r.cell_key]
+    listed = {c.action_id: c for c in [r.action, *r.alternatives] if c is not None}
+    outcomes = {}
+    for action_id in SIM_ACTIONS:
+        cand = listed.get(action_id)
+        helpers = list(cand.helpers) if cand else []
+        if action_blocker(cell, site_cells, action_id, helpers if cand else None) is None:
+            outcomes[action_id] = compare_action(sim, r.cell_key, action_id, helpers, runs=4)
+    best = advised_action(outcomes)
+    if best is None:
+        return (None, None, None, None, None, None, [])
+    o = outcomes[best]
+    family, _rate, label = ACTION_PRIORS[best]
+    return (best, label, family, o.days_after, o.net_users_month, o.p_solved, o.newly_congested)
+
+
+_SHARED: dict = {}
+
+
+def _advise_one(index: int) -> tuple:
+    sim, configs_by_key, by_site, recs = _SHARED["args"]
+    return _advise(sim, configs_by_key, by_site, recs[index])
+
+
+def _advise_all(sim: Simulator, configs_by_key: dict, by_site: dict, recs: list) -> dict:
+    """Advised action per recommendation, in parallel processes where fork exists."""
+    _SHARED["args"] = (sim, configs_by_key, by_site, recs)
+    workers = max(1, (os.cpu_count() or 1))
+    if workers == 1 or "fork" not in multiprocessing.get_all_start_methods():
+        rows = [_advise_one(i) for i in range(len(recs))]
+    else:
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            rows = pool.map(_advise_one, range(len(recs)), chunksize=16)
+    return {r.cell_key: row for r, row in zip(recs, rows, strict=True)}
+
+
+async def load(data: Path, database_url: str, advise: bool = False) -> dict:
     manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
     revision = manifest["dataset_revision"]
     configs = read_cells(data / "cells.csv")
@@ -67,6 +117,13 @@ async def load(data: Path, database_url: str) -> dict:
         spec = sim.default_spec(r.cell_key, r.action.action_id, r.action.helpers)
         sims[r.cell_key] = sim.simulate(r.cell_key, spec)
     sim_days = sum(len(x.days) for x in sims.values())
+    configs_by_key = {c.cell_key: c for c in configs}
+    by_site: dict[str, list[str]] = {}
+    for c in configs:
+        by_site.setdefault(c.site_id, []).append(c.cell_key)
+    advised = (
+        _advise_all(sim, configs_by_key, by_site, [r for r in recs if r.action]) if advise else {}
+    )
     summary = {
         "cells": len(configs),
         "chronic_cells": sum(c.chronic for c in congestion.values()),
@@ -83,6 +140,18 @@ async def load(data: Path, database_url: str) -> dict:
             "max_residual": max((x.max_residual for x in sims.values()), default=0.0),
             "solved": sum(x.target_congested_after < 5 for x in sims.values()),
             "creates_new_congestion": sum(bool(x.helpers_newly_congested) for x in sims.values()),
+        },
+        "advice": None
+        if not advise
+        else {
+            "cells": len(advised),
+            "differs_from_rules": sum(
+                a[0] != r.action.action_id for r in recs if r.action and (a := advised[r.cell_key])
+            ),
+            "solves": sum(
+                1 for a in advised.values() if a[5] is not None and a[5] >= 0.5 and not a[6]
+            ),
+            "by_action": dict(Counter(a[0] for a in advised.values() if a[0]).most_common()),
         },
     }
     validation_path = data / "validation.json"
@@ -224,6 +293,7 @@ async def load(data: Path, database_url: str) -> dict:
                         json.dumps([_alt(a) for a in r.alternatives]),
                         r.exclusion,
                         *_sim_columns(sims.get(r.cell_key)),
+                        *advised.get(r.cell_key, (None, None, None, None, None, None, [])),
                     )
                     for r in recs
                 ],
@@ -245,10 +315,15 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--data", default=str(ROOT / "data" / "local" / "v3_synthetic"))
     p.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
+    p.add_argument(
+        "--advise",
+        action="store_true",
+        help="also simulate every applicable action per cell and store the best (slow: minutes)",
+    )
     args = p.parse_args()
     if not args.database_url:
         p.error("--database-url or DATABASE_URL is required")
-    print(json.dumps(asyncio.run(load(Path(args.data), args.database_url)), indent=2))
+    print(json.dumps(asyncio.run(load(Path(args.data), args.database_url, args.advise)), indent=2))
 
 
 if __name__ == "__main__":

@@ -14,6 +14,9 @@ function Bars({ values, label }: { values: Array<number | null>; label: string }
   );
 }
 
+/** Actions where the validation found the model least reliable (about one case in two). */
+const LESS_RELIABLE = new Set(["tilt_power", "interband_balancing", "downtilt", "uptilt_facing"]);
+
 const ROLE: Record<string, string> = { target: "Cette cellule", helper: "Reçoit du trafic", new: "Nouvelle cellule", neighbour: "Voisine" };
 
 interface Props {
@@ -39,7 +42,7 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
     fetchCellActions(apiUrl, cellKey, controller.signal)
       .then((list) => {
         setActions(list);
-        setChosen((list.find((a) => a.best_simulated) ?? list.find((a) => a.applicable))?.action_id ?? null);
+        setChosen((list.find((a) => a.recommended && a.applicable) ?? list.find((a) => a.applicable))?.action_id ?? null);
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setActionsError(err instanceof Error ? err.message : String(err));
@@ -81,7 +84,8 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
     setDraft(null);
   };
 
-  const usable = [...(actions?.filter((a) => a.applicable) ?? [])].sort((a, b) => Number(b.best_simulated) - Number(a.best_simulated));
+  const rank = (a: NvAction) => (a.recommended ? 2 : 0) + (a.best_simulated ? 1 : 0);
+  const usable = [...(actions?.filter((a) => a.applicable) ?? [])].sort((a, b) => rank(b) - rank(a));
   const ruleChoice = actions?.find((a) => a.recommended);
   const advised = actions?.find((a) => a.best_simulated);
   const blocked = actions?.filter((a) => !a.applicable) ?? [];
@@ -105,7 +109,8 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
             <span className="nv-action-top">
               <span className="nv-action-name">{a.label}</span>
               <span className="nv-action-tags">
-                {a.best_simulated && <em>Conseillée</em>}
+                {a.recommended && <em>Recommandée</em>}
+                {a.best_simulated && !a.recommended && <em className="nv-tag-alt">Meilleur résultat simulé</em>}
                 <span>{a.family === "OPEX" ? "Réglage" : "Investissement"}</span>
               </span>
             </span>
@@ -120,7 +125,8 @@ export function ActionPanel({ apiUrl, cellKey, validation }: Props) {
       </div>
       {ruleChoice && advised && ruleChoice.action_id !== advised.action_id && (
         <p className="nv-muted">
-          Les règles proposaient « {ruleChoice.label} » ; la simulation donne un meilleur résultat avec « {advised.label} ».
+          La simulation donne un meilleur résultat avec « {advised.label} ».
+          {[ruleChoice, advised].some((a) => LESS_RELIABLE.has(a.action_id)) && " À confirmer : le modèle est moins fiable pour les réglages de tilt et l’équilibrage entre bandes."}
         </p>
       )}
       {blocked.length > 0 && (

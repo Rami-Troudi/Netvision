@@ -83,6 +83,14 @@ export interface V3Recommendation {
   sim_net_users_month?: number | null;
   sim_net_gb_month?: number | null;
   sim_newly_congested?: string[];
+  /** Best action once every applicable one is simulated (may differ from the rules). */
+  advised_action_id?: string | null;
+  advised_label?: string | null;
+  advised_family?: V3Family | null;
+  advised_days_after?: number | null;
+  advised_net_users_month?: number | null;
+  advised_p_solved?: number | null;
+  advised_newly_congested?: string[];
 }
 
 export interface V3RecommendationPage {

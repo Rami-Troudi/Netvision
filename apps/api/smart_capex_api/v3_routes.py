@@ -15,7 +15,6 @@ from .errors import ServiceFailure
 from .infrastructure import database_pool
 from .v3_engine import (
     ACTION_PRIORS,
-    CAPEX_LADDER,
     CHRONIC_MIN_DAYS,
     P0_MIN_PRB,
     P0_MIN_SHARE,
@@ -30,7 +29,17 @@ from .v3_engine import (
     choose_action,
     classify_cell,
 )
-from .v3_sim import COEFFICIENT_RANGES, Simulator, run_ensemble
+from .v3_sim import (
+    COEFFICIENT_RANGES,
+    HELPER_ACTIONS,
+    SIM_ACTIONS,
+    ActionOutcome,
+    Simulator,
+    action_blocker,
+    advised_action,
+    compare_action,
+    run_ensemble,
+)
 
 router = APIRouter(prefix="/api/v1/v3", tags=["netvision-v3"])
 
@@ -209,7 +218,9 @@ async def v3_recommendations(
                r.recovery_rate, r.feasibility, r.recovered_users_month, r.recovered_gb_month,
                r.helper_cells, r.reason, r.exclusion, r.sim_target_days_before,
                r.sim_target_days_after, r.sim_net_users_month, r.sim_net_gb_month,
-               r.sim_newly_congested
+               r.sim_newly_congested, r.advised_action_id, r.advised_label,
+               r.advised_family, r.advised_days_after, r.advised_net_users_month,
+               r.advised_p_solved, r.advised_newly_congested
         {base}
         ORDER BY r.rank NULLS LAST, c.lost_users_month DESC
         LIMIT {int(limit)} OFFSET {int(offset)}
@@ -381,19 +392,6 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
     return configs, days
 
 
-HELPER_ACTIONS = ("interband_balancing", "neighbour_offload", "uptilt_facing")
-SIM_ACTIONS = (
-    "interband_balancing",
-    "neighbour_offload",
-    "uptilt_facing",
-    "downtilt",
-    "tilt_power",
-    "add_band",
-    "add_sector",
-    "new_site",
-)
-
-
 def _candidates(configs, days, cell_key: str):
     """The target's config, a simulator for its cluster and the engine's candidate actions."""
     by_key = {c.cell_key: c for c in configs}
@@ -416,76 +414,19 @@ def _candidates(configs, days, cell_key: str):
     return cfg, sim, {c.action_id: c for c in found}, choose_action(found)
 
 
-def _not_applicable(cfg: CellConfig, action_id: str, candidates: dict[str, Any]) -> str | None:
-    if action_id == "add_band" and cfg.technology != "4G":
-        return "Ajout de bande : 4G uniquement."
-    if action_id == "tilt_power" and cfg.max_power_dbm - cfg.power_dbm < 0.5:
-        return "Déjà à la puissance maximale."
-    if action_id in HELPER_ACTIONS:
-        cand = candidates.get(action_id)
-        if cand is None or not cand.helpers:
-            return "Aucune cellule d'appui disponible."
-    return None
-
-
-COMPARE_RUNS = 8
-
-
-def _outcome(sim: Simulator, cell_key: str, spec: Any) -> dict[str, Any]:
-    """Short result of one action with automatic settings, for side-by-side comparison."""
-    res = sim.simulate(cell_key, spec)
-    ens = run_ensemble(sim, cell_key, spec, runs=COMPARE_RUNS)
-    return {
-        "days_before": res.target_congested_before,
-        "days_after": res.target_congested_after,
-        "net_users_month": round(res.net_users_recovered_month, 2),
-        "newly_congested": list(res.helpers_newly_congested),
-        "p_solved": ens.p_solved,
-        "converged": res.converged_days == len(res.days),
-    }
-
-
-def _best(outcomes: dict[str, dict[str, Any]]) -> str | None:
-    """The action to advise after simulation.
-
-    Actions that solve the cell in at least half the runs without congesting
-    another cell qualify. Among them the cahier order holds: OPEX first (best
-    chance, then users), then the CAPEX ladder band, sector, new site. If none
-    qualifies: no new congestion first, then chance of solving, then users.
-    """
-    if not outcomes:
-        return None
-    good = [a for a, o in outcomes.items() if not o["newly_congested"] and o["p_solved"] >= 0.5]
-    opex = [a for a in good if ACTION_PRIORS[a][0] == "OPEX"]
-    if opex:
-        return max(opex, key=lambda a: (outcomes[a]["p_solved"], outcomes[a]["net_users_month"]))
-    for rung in CAPEX_LADDER:
-        if rung in good:
-            return rung
-    return max(
-        outcomes,
-        key=lambda a: (
-            not outcomes[a]["newly_congested"],
-            outcomes[a]["p_solved"],
-            outcomes[a]["net_users_month"],
-        ),
-    )
-
-
 def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[dict[str, Any]]:
     cfg, sim, candidates, (best, rest) = _candidates(configs, days, cell_key)
+    site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
     ordered = [c.action_id for c in ([best] if best else []) + list(rest)]
     ordered += [a for a in SIM_ACTIONS if a not in ordered]
-    outcomes: dict[str, dict[str, Any]] = {}
+    outcomes: dict[str, ActionOutcome] = {}
     out = []
     for action_id in ordered:
         cand = candidates.get(action_id)
-        blocked = _not_applicable(cfg, action_id, candidates)
+        helpers = list(cand.helpers) if cand else []
+        blocked = action_blocker(cfg, site_cells, action_id, helpers if cand else None)
         if compare and blocked is None:
-            helpers = cand.helpers if (cand and action_id in HELPER_ACTIONS) else ()
-            outcomes[action_id] = _outcome(
-                sim, cell_key, sim.default_spec(cell_key, action_id, helpers)
-            )
+            outcomes[action_id] = compare_action(sim, cell_key, action_id, helpers)
         out.append(
             {
                 "action_id": action_id,
@@ -495,11 +436,11 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
                 "recommended": best is not None and action_id == best.action_id,
                 "applicable": blocked is None,
                 "reason": blocked or (cand.reason if cand else None),
-                "helpers": list(cand.helpers) if cand else [],
-                "outcome": outcomes.get(action_id),
+                "helpers": helpers,
+                "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
             }
         )
-    winner = _best(outcomes)
+    winner = advised_action(outcomes)
     for item in out:
         item["best_simulated"] = item["action_id"] == winner
     return out
@@ -507,10 +448,11 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
 
 def _run_simulation(configs, days, cell_key: str, body: SimulationRequest) -> dict[str, Any]:
     cfg, sim, candidates, _ = _candidates(configs, days, cell_key)
-    blocked = _not_applicable(cfg, body.action_id, candidates)
+    cand = candidates.get(body.action_id)
+    site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
+    blocked = action_blocker(cfg, site_cells, body.action_id, cand.helpers if cand else None)
     if blocked:
         raise HTTPException(status_code=422, detail=f"Action non applicable : {blocked}")
-    cand = candidates.get(body.action_id)
     helpers = cand.helpers if (cand and body.action_id in HELPER_ACTIONS) else ()
     spec = sim.default_spec(cell_key, body.action_id, helpers)
     if body.tilt_delta_deg is not None:

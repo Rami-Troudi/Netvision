@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
 
 import type { V3Workspace } from "../radio/useV3Recommendations";
-import { cellShortLabel, type V3Filters } from "../radio/v3Model";
-import { fmt, placeLine, siteTitle } from "./netvisionModel";
+import { cellShortLabel, type V3Filters, type V3Recommendation } from "../radio/v3Model";
+import { fmt, placeLine, signed, siteTitle } from "./netvisionModel";
 
 const PAGE = 40;
+
+/** Users recovered by the recommended action, as simulated, with a warning word when it falls short. */
+function simulatedGain(item: V3Recommendation): string {
+  if (item.sim_net_users_month != null) {
+    const note = item.sim_newly_congested?.length ? " · sature une voisine" : (item.sim_target_days_after ?? 0) >= 5 ? " · partiel" : "";
+    return `${signed(item.sim_net_users_month)} utilisateurs${note}`;
+  }
+  return item.recovered_users_month != null ? `+${fmt(item.recovered_users_month)} utilisateurs` : "à étudier";
+}
 
 function Choice<T extends string>({ legend, value, options, onChange }: {
   legend: string;
@@ -91,7 +100,7 @@ export function CellList({ v3, onSelect }: Props) {
               </span>
               <span className="nv-row-action">
                 <span>{item.label ?? "—"}</span>
-                <strong>{item.recovered_users_month != null ? `+${fmt(item.recovered_users_month)} utilisateurs` : "à étudier"}</strong>
+                <strong>{simulatedGain(item)}</strong>
               </span>
             </button>
           </li>

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from smart_capex_api.v3_engine import CellConfig, CellDay
 from smart_capex_api.v3_sim import ActionSpec, Simulator, run_ensemble, solve_loads
 
@@ -138,7 +140,8 @@ def test_action_list_orders_suggested_first_and_blocks_missing_helpers() -> None
 
 
 def test_compare_simulates_applicable_actions_and_flags_one_best() -> None:
-    from smart_capex_api.v3_routes import _action_list, _best
+    from smart_capex_api.v3_routes import _action_list
+    from smart_capex_api.v3_sim import advised_action as _best
 
     cells, days = _network()
     actions = _action_list(cells, days, "A-S1-L1800", compare=True)
@@ -148,30 +151,30 @@ def test_compare_simulates_applicable_actions_and_flags_one_best() -> None:
     assert sum(a["best_simulated"] for a in actions) == 1
     assert sum(a["recommended"] for a in actions) == 1
 
-    spill = {"days_before": 10, "days_after": 0, "net_users_month": 9.0, "p_solved": 1.0}
+    from smart_capex_api.v3_sim import ActionOutcome
+
+    def o(p: float = 1.0, spill: bool = False, users: float = 9.0) -> ActionOutcome:
+        return ActionOutcome(10, 0, users, ["x"] if spill else [], p, True)
+
     assert (
-        _best(
-            {
-                "add_sector": {**spill, "newly_congested": ["x"]},
-                "downtilt": {
-                    **spill,
-                    "newly_congested": [],
-                    "p_solved": 0.6,
-                    "net_users_month": 4.0,
-                },
-                "new_site": {**spill, "newly_congested": []},
-            }
-        )
+        _best({"add_sector": o(spill=True), "downtilt": o(0.6, users=4.0), "new_site": o()})
         == "downtilt"
     )
-    assert (
-        _best(
-            {
-                "downtilt": {**spill, "newly_congested": [], "p_solved": 0.2},
-                "new_site": {**spill, "newly_congested": []},
-                "add_sector": {**spill, "newly_congested": [], "p_solved": 0.6},
-            }
-        )
-        == "add_sector"
-    )
-    assert _best({"new_site": {**spill, "newly_congested": ["x"]}}) == "new_site"
+    assert _best({"downtilt": o(0.2), "new_site": o(), "add_sector": o(0.6)}) == "add_sector"
+    assert _best({"new_site": o(spill=True)}) == "new_site"
+
+
+def test_action_blocker_checks_bands_sectors_power_and_helpers() -> None:
+    from smart_capex_api.v3_sim import action_blocker
+
+    full = _site("F", 10.0, 36.0, 0.0, bands=("L800", "L1800", "L2100", "L2600"))
+    cell, others = full[1], [c for c in full if c is not full[1]]
+    assert action_blocker(cell, others, "add_band", None) is not None
+    assert action_blocker(cell, others[:1], "add_band", None) is None
+    assert action_blocker(cell, others, "add_sector", None) is None
+    four = others + [replace(others[0], cell_key="F-S4-L800", sector=4)]
+    assert action_blocker(cell, four, "add_sector", None) is not None
+    assert action_blocker(cell, others, "tilt_power", None) is None
+    assert action_blocker(replace(cell, power_dbm=46.0), others, "tilt_power", None) is not None
+    assert action_blocker(cell, others, "neighbour_offload", None) is not None
+    assert action_blocker(cell, others, "neighbour_offload", ["x"]) is None

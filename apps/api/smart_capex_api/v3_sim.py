@@ -664,3 +664,114 @@ def run_ensemble(
         target_prb_after_p90=_quantile(prb_after, 0.9),
         all_converged=ok,
     )
+
+
+# --- Comparing actions -------------------------------------------------------
+
+HELPER_ACTIONS = ("interband_balancing", "neighbour_offload", "uptilt_facing")
+SIM_ACTIONS = (
+    "interband_balancing",
+    "neighbour_offload",
+    "uptilt_facing",
+    "downtilt",
+    "tilt_power",
+    "add_band",
+    "add_sector",
+    "new_site",
+)
+COMPARE_RUNS = 8
+ADVISE_MIN_P_SOLVED = 0.5
+
+
+def action_blocker(
+    cell: CellConfig,
+    site_cells: Sequence[CellConfig],
+    action_id: str,
+    helpers: Sequence[str] | None,
+) -> str | None:
+    """Why an action cannot be applied to this cell, or None when it can.
+
+    ``helpers`` are the engine's helper cells for that action (None when the
+    engine did not list it).
+    """
+    if action_id == "add_band":
+        if cell.technology != "4G":
+            return "Ajout de bande : 4G uniquement."
+        bands = {c.band for c in site_cells if c.technology == "4G"} | {cell.band}
+        if all(b in bands for b in BANDS_4G):
+            return "Toutes les bandes 4G sont déjà sur le site."
+    if action_id == "add_sector":
+        from .v3_engine import MAX_SECTORS
+
+        if len({c.sector for c in site_cells} | {cell.sector}) >= MAX_SECTORS:
+            return "Le site a déjà le nombre maximal de secteurs."
+    if action_id == "tilt_power" and cell.max_power_dbm - cell.power_dbm < 0.5:
+        return "Déjà à la puissance maximale."
+    if action_id in HELPER_ACTIONS and not helpers:
+        return "Aucune cellule d'appui disponible."
+    return None
+
+
+@dataclass
+class ActionOutcome:
+    days_before: int
+    days_after: int
+    net_users_month: float
+    newly_congested: list[str]
+    p_solved: float
+    converged: bool
+
+
+def compare_action(
+    sim: Simulator, target: str, action_id: str, helpers: Sequence[str], runs: int = COMPARE_RUNS
+) -> ActionOutcome:
+    """Short result of one action with automatic settings.
+
+    The ensemble is skipped when the central run does not remove a single
+    congested day: such an action is not worth advising (chance of solving 0).
+    """
+    spec = sim.default_spec(target, action_id, tuple(helpers))
+    res = sim.simulate(target, spec)
+    useful = res.target_congested_after < res.target_congested_before
+    ens = run_ensemble(sim, target, spec, runs=runs) if useful else None
+    return ActionOutcome(
+        days_before=res.target_congested_before,
+        days_after=res.target_congested_after,
+        net_users_month=round(res.net_users_recovered_month, 2),
+        newly_congested=list(res.helpers_newly_congested),
+        p_solved=ens.p_solved if ens else 0.0,
+        converged=res.converged_days == len(res.days),
+    )
+
+
+def advised_action(outcomes: Mapping[str, ActionOutcome]) -> str | None:
+    """The action to advise after simulation.
+
+    Actions that solve the cell in at least half the runs without congesting
+    another cell qualify. Among them the cahier order holds: OPEX first (best
+    chance, then users), then the CAPEX ladder band, sector, new site. If none
+    qualifies: no new congestion first, then chance of solving, then users.
+    """
+    from .v3_engine import ACTION_PRIORS, CAPEX_LADDER
+
+    if not outcomes:
+        return None
+    good = [
+        a
+        for a, o in outcomes.items()
+        if not o.newly_congested and o.p_solved >= ADVISE_MIN_P_SOLVED
+    ]
+    opex = [a for a in good if ACTION_PRIORS[a][0] == "OPEX"]
+    if opex:
+        return max(opex, key=lambda a: (outcomes[a].p_solved, outcomes[a].net_users_month))
+    for rung in CAPEX_LADDER:
+        if rung in good:
+            return rung
+    return max(
+        outcomes,
+        key=lambda a: (
+            not outcomes[a].newly_congested,
+            outcomes[a].p_solved,
+            outcomes[a].net_users_month,
+        ),
+    )

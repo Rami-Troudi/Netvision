@@ -317,6 +317,7 @@
 .nv-action-outcome { color: var(--text-secondary); font-size: 0.875rem; }
 .nv-action-outcome strong { color: var(--danger); }
 .nv-action-tags { display: flex; gap: 6px; color: var(--text-secondary); font-size: 0.8125rem; white-space: nowrap; }
+.nv-action-tags em.nv-tag-alt { background: transparent; color: var(--text-primary); border: 1px solid var(--border-strong); }
 .nv-action-tags em {
   padding: 0 6px;
   background: var(--orange-interactive);
