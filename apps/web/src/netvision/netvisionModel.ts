@@ -32,8 +32,8 @@ export interface NvAction {
   helpers: string[];
 }
 
-export async function fetchCellActions(apiUrl: string, cellKey: string, signal?: AbortSignal): Promise<NvAction[]> {
-  const res = await fetch(`${apiUrl}/v1/v3/cells/${encodeURIComponent(cellKey)}/actions?compare=true`, { signal, cache: "no-store" });
+export async function fetchCellActions(apiUrl: string, cellKey: string, signal?: AbortSignal, compare = true): Promise<NvAction[]> {
+  const res = await fetch(`${apiUrl}/v1/v3/cells/${encodeURIComponent(cellKey)}/actions?compare=${compare}`, { signal, cache: "no-store" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ((await res.json()) as { actions: NvAction[] }).actions;
 }

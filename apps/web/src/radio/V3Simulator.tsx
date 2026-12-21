@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { fetchCellActions } from "../netvision/netvisionModel";
 
 import { formatNumber } from "./radioModel";
 import {
@@ -47,21 +49,32 @@ function pct(value: number): string {
  * uncalibrated coefficients gives the chance the action solves the congestion.
  */
 export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
+  const [usable, setUsable] = useState<string[] | null>(null);
+  // Only offer the actions the server says can apply to this cell.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCellActions(apiUrl, cellKey, controller.signal, false)
+      .then((list) => setUsable(list.filter((a) => a.applicable).map((a) => a.action_id)))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [apiUrl, cellKey]);
   const actions = [...new Set([...suggested, ...Object.keys(V3_SIM_PARAMS)])].filter(
-    (a) => technology === "4G" || a !== "add_band",
+    (a) => (technology === "4G" || a !== "add_band") && (usable === null || usable.includes(a)),
   );
-  const [actionId, setActionId] = useState(actions[0] ?? "neighbour_offload");
+  const [picked, setActionId] = useState<string | null>(null);
+  const actionId = picked && actions.includes(picked) ? picked : actions[0] ?? "neighbour_offload";
   const [auto, setAuto] = useState(true);
-  const [value, setValue] = useState<number>(V3_SIM_PARAMS[actions[0] ?? ""]?.fallback ?? 0.2);
+  const [chosenValue, setValue] = useState<number | null>(null);
   const [state, setState] = useState<"idle" | "running" | "done" | "error">("idle");
   const [result, setResult] = useState<V3SimResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const param = V3_SIM_PARAMS[actionId] ?? null;
+  const value = chosenValue ?? param?.fallback ?? 0;
 
   const choose = (id: string) => {
     setActionId(id);
     const p = V3_SIM_PARAMS[id];
-    setValue(p?.fallback ?? 0);
+    setValue(null);
     setAuto(Boolean(p?.auto));
     setResult(null);
     setState("idle");
