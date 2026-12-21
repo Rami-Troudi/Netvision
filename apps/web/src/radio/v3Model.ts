@@ -179,9 +179,11 @@ export interface V3Filters {
   technology: "all" | "4G" | "5G";
   priority: "all" | V3Priority;
   family: "all" | V3Family;
+  /** Free text: site, delegation or governorate. */
+  q?: string;
 }
 
-export const V3_DEFAULT_FILTERS: V3Filters = { technology: "all", priority: "all", family: "all" };
+export const V3_DEFAULT_FILTERS: V3Filters = { technology: "all", priority: "all", family: "all", q: "" };
 
 export const V3_EXCLUSION_LABELS: Record<string, string> = {
   coverage_limited: "Limitée en couverture (CQI bas)",
@@ -193,6 +195,7 @@ export function recommendationsQuery(filters: V3Filters, limit = 100): string {
   if (filters.technology !== "all") params.set("technology", filters.technology);
   if (filters.priority !== "all") params.set("priority", filters.priority);
   if (filters.family !== "all") params.set("family", filters.family);
+  if (filters.q?.trim()) params.set("q", filters.q.trim());
   return params.toString();
 }
 

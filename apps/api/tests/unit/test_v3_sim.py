@@ -104,3 +104,74 @@ def test_ensemble_reports_probability() -> None:
     ens = run_ensemble(sim, "A-S1-L1800", spec, runs=6)
     assert ens.all_converged and 0.0 <= ens.p_solved <= 1.0
     assert ens.net_users_p10 <= ens.net_users_p50 <= ens.net_users_p90
+
+
+def test_action_list_orders_suggested_first_and_blocks_missing_helpers() -> None:
+    import pytest
+    from fastapi import HTTPException
+
+    from smart_capex_api.v3_routes import SimulationRequest, _action_list, _run_simulation
+
+    cells, days = _network()
+    actions = _action_list(cells, days, "A-S1-L1800")
+    ids = [a["action_id"] for a in actions]
+    assert ids[0] == "interband_balancing" and actions[0]["suggested"]
+    assert sorted(ids) == sorted(set(ids)) and len(ids) == 8
+    by_id = {a["action_id"]: a for a in actions}
+    assert by_id["interband_balancing"]["helpers"] == ["A-S1-L800"]
+    assert by_id["add_sector"]["applicable"]
+
+    lone = _site("C", 11.0, 35.0, 0.0, bands=("L1800",))
+    lone_days = [
+        CellDay(c.cell_key, d, 92.0, 1_200.0, 7.0, 30.0, 10.0, 300.0) for c in lone for d in DAYS
+    ]
+    blocked = {a["action_id"]: a for a in _action_list(lone, lone_days, "C-S1-L1800")}
+    assert not blocked["interband_balancing"]["applicable"]
+    with pytest.raises(HTTPException) as err:
+        _run_simulation(
+            lone,
+            lone_days,
+            "C-S1-L1800",
+            SimulationRequest(action_id="interband_balancing", ensemble=0),
+        )
+    assert err.value.status_code == 422
+
+
+def test_compare_simulates_applicable_actions_and_flags_one_best() -> None:
+    from smart_capex_api.v3_routes import _action_list, _best
+
+    cells, days = _network()
+    actions = _action_list(cells, days, "A-S1-L1800", compare=True)
+    applicable = [a for a in actions if a["applicable"]]
+    assert all(a["outcome"] is not None for a in applicable)
+    assert all(a["outcome"] is None for a in actions if not a["applicable"])
+    assert sum(a["best_simulated"] for a in actions) == 1
+    assert sum(a["recommended"] for a in actions) == 1
+
+    spill = {"days_before": 10, "days_after": 0, "net_users_month": 9.0, "p_solved": 1.0}
+    assert (
+        _best(
+            {
+                "add_sector": {**spill, "newly_congested": ["x"]},
+                "downtilt": {
+                    **spill,
+                    "newly_congested": [],
+                    "p_solved": 0.6,
+                    "net_users_month": 4.0,
+                },
+                "new_site": {**spill, "newly_congested": []},
+            }
+        )
+        == "downtilt"
+    )
+    assert (
+        _best(
+            {
+                "downtilt": {**spill, "newly_congested": [], "p_solved": 0.2},
+                "new_site": {**spill, "newly_congested": []},
+                "add_sector": {**spill, "newly_congested": [], "p_solved": 0.6},
+            }
+        )
+        == "add_sector"
+    )
+    assert _best({"new_site": {**spill, "newly_congested": ["x"]}}) == "new_site"

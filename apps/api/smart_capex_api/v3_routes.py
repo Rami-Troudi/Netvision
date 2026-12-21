@@ -15,6 +15,7 @@ from .errors import ServiceFailure
 from .infrastructure import database_pool
 from .v3_engine import (
     ACTION_PRIORS,
+    CAPEX_LADDER,
     CHRONIC_MIN_DAYS,
     P0_MIN_PRB,
     P0_MIN_SHARE,
@@ -26,6 +27,7 @@ from .v3_engine import (
     CellDay,
     SiteIndex,
     candidate_actions,
+    choose_action,
     classify_cell,
 )
 from .v3_sim import COEFFICIENT_RANGES, Simulator, run_ensemble
@@ -152,6 +154,7 @@ async def v3_recommendations(
     family: str | None = Query(default=None, pattern="^(OPEX|CAPEX)$"),
     action: str | None = Query(default=None),
     governorate: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=80),
     include_excluded: bool = Query(default=False),
     limit: int = Query(default=200, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
@@ -177,6 +180,14 @@ async def v3_recommendations(
         add("r.action_id = ?", action)
     if governorate:
         add("s.governorate_code = ?", governorate)
+    if q and q.strip():
+        add(
+            "(r.cell_key ILIKE ? OR coalesce(s.site_name, '') ILIKE $X"
+            " OR coalesce(s.delegation_name, '') ILIKE $X"
+            " OR coalesce(s.governorate_name, '') ILIKE $X)",
+            "%" + q.strip().replace("%", r"\%").replace("_", r"\_") + "%",
+        )
+        where[-1] = where[-1].replace("$X", f"${len(args)}")
     if not include_excluded:
         where.append("r.exclusion IS NULL")
     sql_where = " AND ".join(where)
@@ -370,7 +381,21 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
     return configs, days
 
 
-def _run_simulation(configs, days, cell_key: str, body: SimulationRequest) -> dict[str, Any]:
+HELPER_ACTIONS = ("interband_balancing", "neighbour_offload", "uptilt_facing")
+SIM_ACTIONS = (
+    "interband_balancing",
+    "neighbour_offload",
+    "uptilt_facing",
+    "downtilt",
+    "tilt_power",
+    "add_band",
+    "add_sector",
+    "new_site",
+)
+
+
+def _candidates(configs, days, cell_key: str):
+    """The target's config, a simulator for its cluster and the engine's candidate actions."""
     by_key = {c.cell_key: c for c in configs}
     cfg = by_key[cell_key]
     sites = SiteIndex.build(configs)
@@ -384,28 +409,115 @@ def _run_simulation(configs, days, cell_key: str, body: SimulationRequest) -> di
     for d in days:
         days_by_cell.setdefault(d.cell_key, {})[d.day] = d
     if not cong.congested_days:
+        # Not congested: evaluate the action over every observed busy hour.
         cong.congested_days = tuple(d.day for d in series)
         cong.mean_prb_congested = max((d.prb or 0 for d in series), default=0)
-    candidates = {
-        c.action_id: c for c in candidate_actions(cfg, cong, by_key, by_site, days_by_cell, sites)
-    }
-    needs_helpers = body.action_id in ("interband_balancing", "neighbour_offload", "uptilt_facing")
-    helpers: tuple[str, ...] = ()
-    if needs_helpers:
-        cand = candidates.get(body.action_id)
+    found = candidate_actions(cfg, cong, by_key, by_site, days_by_cell, sites)
+    return cfg, sim, {c.action_id: c for c in found}, choose_action(found)
+
+
+def _not_applicable(cfg: CellConfig, action_id: str, candidates: dict[str, Any]) -> str | None:
+    if action_id == "add_band" and cfg.technology != "4G":
+        return "Ajout de bande : 4G uniquement."
+    if action_id == "tilt_power" and cfg.max_power_dbm - cfg.power_dbm < 0.5:
+        return "Déjà à la puissance maximale."
+    if action_id in HELPER_ACTIONS:
+        cand = candidates.get(action_id)
         if cand is None or not cand.helpers:
-            raise HTTPException(
-                status_code=422,
-                detail="Action non applicable : aucune cellule d'appui disponible.",
+            return "Aucune cellule d'appui disponible."
+    return None
+
+
+COMPARE_RUNS = 8
+
+
+def _outcome(sim: Simulator, cell_key: str, spec: Any) -> dict[str, Any]:
+    """Short result of one action with automatic settings, for side-by-side comparison."""
+    res = sim.simulate(cell_key, spec)
+    ens = run_ensemble(sim, cell_key, spec, runs=COMPARE_RUNS)
+    return {
+        "days_before": res.target_congested_before,
+        "days_after": res.target_congested_after,
+        "net_users_month": round(res.net_users_recovered_month, 2),
+        "newly_congested": list(res.helpers_newly_congested),
+        "p_solved": ens.p_solved,
+        "converged": res.converged_days == len(res.days),
+    }
+
+
+def _best(outcomes: dict[str, dict[str, Any]]) -> str | None:
+    """The action to advise after simulation.
+
+    Actions that solve the cell in at least half the runs without congesting
+    another cell qualify. Among them the cahier order holds: OPEX first (best
+    chance, then users), then the CAPEX ladder band, sector, new site. If none
+    qualifies: no new congestion first, then chance of solving, then users.
+    """
+    if not outcomes:
+        return None
+    good = [a for a, o in outcomes.items() if not o["newly_congested"] and o["p_solved"] >= 0.5]
+    opex = [a for a in good if ACTION_PRIORS[a][0] == "OPEX"]
+    if opex:
+        return max(opex, key=lambda a: (outcomes[a]["p_solved"], outcomes[a]["net_users_month"]))
+    for rung in CAPEX_LADDER:
+        if rung in good:
+            return rung
+    return max(
+        outcomes,
+        key=lambda a: (
+            not outcomes[a]["newly_congested"],
+            outcomes[a]["p_solved"],
+            outcomes[a]["net_users_month"],
+        ),
+    )
+
+
+def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[dict[str, Any]]:
+    cfg, sim, candidates, (best, rest) = _candidates(configs, days, cell_key)
+    ordered = [c.action_id for c in ([best] if best else []) + list(rest)]
+    ordered += [a for a in SIM_ACTIONS if a not in ordered]
+    outcomes: dict[str, dict[str, Any]] = {}
+    out = []
+    for action_id in ordered:
+        cand = candidates.get(action_id)
+        blocked = _not_applicable(cfg, action_id, candidates)
+        if compare and blocked is None:
+            helpers = cand.helpers if (cand and action_id in HELPER_ACTIONS) else ()
+            outcomes[action_id] = _outcome(
+                sim, cell_key, sim.default_spec(cell_key, action_id, helpers)
             )
-        helpers = cand.helpers
-    if body.action_id == "add_band" and cfg.technology != "4G":
-        raise HTTPException(status_code=422, detail="Ajout de bande : 4G uniquement.")
+        out.append(
+            {
+                "action_id": action_id,
+                "family": ACTION_PRIORS[action_id][0],
+                "label": ACTION_PRIORS[action_id][2],
+                "suggested": cand is not None,
+                "recommended": best is not None and action_id == best.action_id,
+                "applicable": blocked is None,
+                "reason": blocked or (cand.reason if cand else None),
+                "helpers": list(cand.helpers) if cand else [],
+                "outcome": outcomes.get(action_id),
+            }
+        )
+    winner = _best(outcomes)
+    for item in out:
+        item["best_simulated"] = item["action_id"] == winner
+    return out
+
+
+def _run_simulation(configs, days, cell_key: str, body: SimulationRequest) -> dict[str, Any]:
+    cfg, sim, candidates, _ = _candidates(configs, days, cell_key)
+    blocked = _not_applicable(cfg, body.action_id, candidates)
+    if blocked:
+        raise HTTPException(status_code=422, detail=f"Action non applicable : {blocked}")
+    cand = candidates.get(body.action_id)
+    helpers = cand.helpers if (cand and body.action_id in HELPER_ACTIONS) else ()
     spec = sim.default_spec(cell_key, body.action_id, helpers)
     if body.tilt_delta_deg is not None:
         spec.tilt_delta_deg = body.tilt_delta_deg
     if body.power_delta_db is not None:
-        spec.power_delta_db = body.power_delta_db
+        # Power cannot go above the cell's configured maximum.
+        spec.power_delta_db = min(body.power_delta_db, cfg.max_power_dbm - cfg.power_dbm)
     if body.share is not None:
         spec.share = body.share
     result = sim.simulate(cell_key, spec)
@@ -415,6 +527,28 @@ def _run_simulation(configs, days, cell_key: str, body: SimulationRequest) -> di
     payload["coefficient_ranges"] = COEFFICIENT_RANGES
     payload["cluster_cells"] = len(configs)
     return payload
+
+
+@router.get("/cells/{cell_key}/actions")
+async def v3_cell_actions(
+    request: Request,
+    response: Response,
+    cell_key: str,
+    compare: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Every simulator action for the cell: engine order first, then the rest, with why not.
+
+    With ``compare=true`` each applicable action is also simulated with automatic
+    settings (small ensemble) and the best simulated one is flagged.
+    """
+    pool = await _pool(request)
+    ds = await _active(pool)
+    configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
+    if not any(c.cell_key == cell_key for c in configs):
+        raise HTTPException(status_code=404, detail="Cellule inconnue.")
+    actions = await asyncio.to_thread(_action_list, configs, days, cell_key, compare)
+    _no_store(response)
+    return {"dataset_revision": ds["dataset_revision"], "cell_key": cell_key, "actions": actions}
 
 
 @router.post("/cells/{cell_key}/simulate")
