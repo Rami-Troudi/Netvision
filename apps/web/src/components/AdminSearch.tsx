@@ -1,4 +1,4 @@
-import { FormEvent, KeyboardEvent, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { AdminUnit } from "../types/admin";
 import { adminLevelFr } from "../i18n";
 import { IconSearch, IconClose, IconCompass } from "./icons";
@@ -81,7 +81,7 @@ export function AdminSearch({
     }
   }
 
-  async function executeAdminSearch(query: string) {
+  async function executeAdminSearch(query: string, silent = false) {
     if (!query.trim() || query.trim().length < 2) return;
     const requestId = ++requestSequence.current;
     setIsSearching(true);
@@ -89,21 +89,32 @@ export function AdminSearch({
       const response = await fetch(`${apiUrl}/v1/admin/search?q=${encodeURIComponent(query.trim())}`);
       if (requestId !== requestSequence.current) return;
       if (!response.ok) {
+        if (silent) return;
         announce(`Échec de la recherche administrative (${response.status})`);
         return;
       }
       const payload = (await response.json()) as { results: AdminUnit[] };
       if (requestId !== requestSequence.current) return;
       setSearchResults(payload.results);
-      announce(`${payload.results.length} résultat(s) administratif(s)`);
+      if (silent) setFeedback(`${payload.results.length} résultat(s) administratif(s)`);
+      else announce(`${payload.results.length} résultat(s) administratif(s)`);
     } catch (err) {
-      if (requestId === requestSequence.current) {
+      if (requestId === requestSequence.current && !silent) {
         announce(err instanceof Error ? err.message : "Recherche impossible");
       }
     } finally {
       if (requestId === requestSequence.current) setIsSearching(false);
     }
   }
+
+  // Suggest territories while typing; coordinates still need Enter.
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2 || parseCoordinates(q)) return;
+    const timer = window.setTimeout(() => { void executeAdminSearch(q, true); }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- executeAdminSearch only reads props stable for the widget's life.
+  }, [searchQuery]);
 
   async function handleUnifiedSubmit(event: FormEvent) {
     event.preventDefault();
@@ -137,7 +148,6 @@ export function AdminSearch({
                 clearResults();
               }}
               placeholder="Gouvernorat, délégation, imada… ou latitude, longitude"
-              disabled={isSearching}
             />
           </div>
           {onOpenCommandPalette && (

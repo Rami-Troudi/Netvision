@@ -61,7 +61,7 @@ def test_missing_and_partial_coverage_have_explicit_status_and_nulls() -> None:
         if row[5] is not None
     )
     assert all(row[7] == "partial" and row[12] == 0.2 for row in height_rows if row[5] is not None)
-    assert partial[0][13] == "Calcul limité à la zone couverte par la source GBA disponible."
+    assert partial[0][13] == "Calcul limité à la zone couverte par la source disponible."
 
 
 def test_built_volume_is_published_with_height_coverage_semantics() -> None:

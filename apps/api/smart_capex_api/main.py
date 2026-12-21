@@ -2696,6 +2696,7 @@ async def list_network_sites(
         headers = {"ETag": etag, "Cache-Control": "private, no-store"}
         if etag_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers=headers)  # type: ignore[return-value]
+        generated = await _generated_revision(pool, dataset_revision)
         rows = await pool.fetch(
             """
             SELECT s.site_code, s.snapshot_month, s.status, s.governorate,
@@ -2765,9 +2766,11 @@ async def list_network_sites(
                     ),
                     properties=NetworkSiteFeatureProperties(
                         site_id=row["site_code"],
-                        site_name=f"Site Orange {row['site_code']}",
+                        site_name=f"Site synthétique {row['site_code']}"
+                        if generated
+                        else f"Site Orange {row['site_code']}",
                         urban_class=row["governorate"] or "Inconnu",
-                        is_mock=False,
+                        is_mock=generated,
                         technology_profile="/".join(labels) if labels else "Inconnu",
                         technology_group=technology_group,
                         technology_flags=fields["technology_flags"],
@@ -2780,8 +2783,8 @@ async def list_network_sites(
                         normalized_status=fields["normalized_status"],
                         status=row["status"],
                         snapshot_month=row["snapshot_month"].isoformat(),
-                        source_type="ORANGE_INVENTORY",
-                        is_synthetic=False,
+                        source_type="SYNTHETIC_ORANGE_LIKE" if generated else "ORANGE_INVENTORY",
+                        is_synthetic=generated,
                         dataset_revision=row["dataset_revision"] or dataset_revision,
                     ),
                 )
@@ -3070,6 +3073,17 @@ async def _active_performance_publication(pool: asyncpg.Pool) -> tuple[str, bool
     if not synthetic:
         raise HTTPException(status_code=503, detail="Aucune publication réseau locale disponible.")
     return synthetic["dataset_revision"], True
+
+
+async def _generated_revision(pool: asyncpg.Pool, revision: str) -> bool:
+    """True when the active Orange-schema revision was produced by the synthetic generator."""
+    flag = await pool.fetchval(
+        "SELECT validation_summary->>'synthetic' FROM orange_meta.import_revision WHERE revision=$1",
+        revision,
+    )
+    return flag == "true"
+
+
 
 
 async def _real_performance_periods(pool: asyncpg.Pool, revision: str) -> list[str]:
@@ -3389,6 +3403,7 @@ async def network_performance_metadata(
     commercial = await _real_commercial_families(pool, revision)
     return NetworkPerformanceMetadata(
         dataset_revision=revision,
+        is_synthetic=await _generated_revision(pool, revision),
         technologies=["4G", "5G"],
         metrics=[
             NetworkMetricDefinition(**metric)
@@ -3504,7 +3519,7 @@ async def _performance_collection(
     payload = NetworkPerformanceCollection(
         features=features,
         dataset_revision=revision,
-        is_synthetic=is_synthetic,
+        is_synthetic=is_synthetic or await _generated_revision(pool, revision),
         technology=technology,
         metric_id=metric,
         period=selected_period,
@@ -3707,6 +3722,7 @@ async def _performance_detail(
             node_name=row["node_name"],
             mapping_status=row["mapping_status"],
             position_note=PERFORMANCE_POSITION_NOTE,
+            is_synthetic=await _generated_revision(pool, revision),
             history=history,
         )
     site_items = _site_aggregate_rows(cells, definition)
@@ -3744,6 +3760,7 @@ async def _performance_detail(
         parent_site_id=identifier,
         history=history,
         contributions=contributions,
+        is_synthetic=await _generated_revision(pool, revision),
     )
 
 

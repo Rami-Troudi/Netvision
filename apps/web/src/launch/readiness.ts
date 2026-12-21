@@ -60,8 +60,13 @@ export function createInitialReadiness(): ClientReadiness {
   ) as ClientReadiness;
 }
 
+/** A task is settled once it is ready, or once it failed on data that is optional on this server. */
+function isSettled(status: ReadinessStatus | undefined): boolean {
+  return status === "READY" || status === "FAILED_OPTIONAL";
+}
+
 export function isBlockingReadinessReady(readiness: ClientReadiness): boolean {
-  return BLOCKING_READINESS_TASKS.every((task) => readiness[task]?.status === "READY");
+  return BLOCKING_READINESS_TASKS.every((task) => isSettled(readiness[task]?.status));
 }
 
 export function hasBlockingReadinessFailure(readiness: ClientReadiness): boolean {
@@ -69,20 +74,20 @@ export function hasBlockingReadinessFailure(readiness: ClientReadiness): boolean
 }
 
 export function blockingReadinessProgress(readiness: ClientReadiness): number {
-  const ready = BLOCKING_READINESS_TASKS.filter((task) => readiness[task]?.status === "READY").length;
+  const ready = BLOCKING_READINESS_TASKS.filter((task) => isSettled(readiness[task]?.status)).length;
   return Math.floor((ready / BLOCKING_READINESS_TASKS.length) * 100);
 }
 
 export function readinessSummary(readiness: ClientReadiness): { ready: number; total: number; failed: number } {
   return {
-    ready: BLOCKING_READINESS_TASKS.filter((task) => readiness[task]?.status === "READY").length,
+    ready: BLOCKING_READINESS_TASKS.filter((task) => isSettled(readiness[task]?.status)).length,
     total: BLOCKING_READINESS_TASKS.length,
     failed: BLOCKING_READINESS_TASKS.filter((task) => readiness[task]?.status === "FAILED_BLOCKING").length,
   };
 }
 
 export function firstPendingBlockingTask(readiness: ClientReadiness): ReadinessTaskName | null {
-  return BLOCKING_READINESS_TASKS.find((task) => readiness[task]?.status !== "READY") ?? null;
+  return BLOCKING_READINESS_TASKS.find((task) => !isSettled(readiness[task]?.status)) ?? null;
 }
 
 export function updateReadinessTask(

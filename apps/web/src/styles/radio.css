@@ -156,6 +156,9 @@
 }
 .radio-alerts button:hover { background: var(--bg-surface-muted); }
 .radio-alerts button.selected { background: var(--bg-surface-muted); box-shadow: inset 4px 0 0 var(--orange-brand); }
+.radio-rank { grid-row: span 3; min-width: 22px; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.radio-reco-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.radio-reco-filters select { min-width: 0; min-height: 40px; padding: 6px 8px; border: 2px solid var(--border-strong); background: var(--bg-surface); color: var(--text-primary); font-size: 14px; }
 .radio-alert-name { font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .radio-alert-meta { grid-column: 2; font-size: 13px; color: var(--text-secondary); }
 
@@ -228,7 +231,7 @@
   font-weight: 700;
 }
 .radio-primary:hover { background: var(--bg-inverse); border-color: var(--bg-inverse); color: var(--content-inverse); }
-.radio-sim-row { display: grid; gap: 8px; }
+.radio-sim-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .radio-sim-row select {
   min-height: 40px;
   padding: 6px 10px;

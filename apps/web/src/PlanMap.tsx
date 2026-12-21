@@ -5,6 +5,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-csp-worker.js?url";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 import { getRuntimeConfig, isSelfHostedBasemap } from "./config";
+import { isOverlayUnavailable } from "./overlay/availability";
 import type { AdminLevel, AdminUnit } from "./types/admin";
 import { normalizePopulationDotUnit, type PopulationDotUnit } from "./types/overlay";
 import { TUNISIA_BOUNDS, adminLayers, adminLevels } from "./types/admin";
@@ -148,6 +149,7 @@ export function PlanMap() {
   const [initialBasemapViewportReady, setInitialBasemapViewportReady] = useState(false);
   const [contextState, setContextState] = useState<LoadState>("pending");
   const [satelliteState, setSatelliteState] = useState<LoadState>("idle");
+  const [satelliteAvailable, setSatelliteAvailable] = useState(true);
   const [maskState, setMaskState] = useState<LoadState>("loading");
   const [mapMode, setMapMode] = useState<MapMode>(preferences.mapMode ?? "plan");
   const mapModeRef = useRef<MapMode>(preferences.mapMode ?? "plan");
@@ -280,6 +282,16 @@ export function PlanMap() {
   }, [mapMode, appTheme, mapState]);
 
   // Radio workspace (NetVision console features): active while the Radio tab is open.
+  // Probe the satellite proxy once: a 503 means no imagery provider is
+  // configured on this server, so the Satellite option is hidden.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${config.satelliteUrl}/6/25/33`, { method: "HEAD", signal: controller.signal })
+      .then((response) => { if (response.status === 503 || response.status === 404) setSatelliteAvailable(false); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [config.satelliteUrl]);
+
   const [explorerTab, setExplorerTab] = useState<ExplorerTab>("layers");
   const radioActive = explorerTab === "radio";
   const radio = useRadioWorkspace(config.apiUrl, radioActive);
@@ -613,7 +625,7 @@ export function PlanMap() {
   const populationDotsVisible = overlayStates["ghsl-pop-dots-2025"]?.visible ?? false;
   const populationDotsOpacity = overlayStates["ghsl-pop-dots-2025"]?.opacity ?? 0.82;
 
-  const { sitesData, selectedSite, readiness: networkReadiness } = useNetworkOverlay({
+  const { sitesData, selectedSite, readiness: networkReadiness, networkUnavailable } = useNetworkOverlay({
     mapRef,
     mapReady: mapState === "ready" || mapState === "degraded",
     apiUrl: config.apiUrl,
@@ -818,7 +830,7 @@ export function PlanMap() {
           ...(isSelfHostedBasemap(config.basemapStyleUrl) ? [] : ['<a href="https://openfreemap.org/" target="_blank">OpenFreeMap</a>']),
           '<a href="https://openmaptiles.org/" target="_blank">OpenMapTiles</a>',
           '<a href="https://www.openstreetmap.org/copyright" target="_blank">© contributeurs OpenStreetMap</a>',
-          "Découpage administratif provisoire dérivé · Smart CapEx Stage 4",
+          "Découpage administratif RGPH 2024 réconcilié (géométries provisoires)",
         ],
       }),
     );
@@ -1708,6 +1720,10 @@ export function PlanMap() {
   const territoryLevel = mapMode === "territory" ? resolveRuntimeAdminSelection(mapInstance, currentZoom) : null;
   const territoryLodLabel = territoryLevel ? `Sélection : ${adminLevelFr(territoryLevel)}` : "Aucune sélection administrative prête";
 
+  const unavailableLayerIds = useMemo(() => new Set(STAGE4_OVERLAYS.map((overlay) => overlay.id).filter((id) => isOverlayUnavailable(id, {
+    rasterEvidenceState, rasterEvidenceList, insMetadataState, insIndicators, infrastructure, buildings, roads, populationDots,
+  }))), [buildings, infrastructure, insIndicators, insMetadataState, populationDots, rasterEvidenceList, rasterEvidenceState, roads]);
+
   return (
     <main
       className={`plan-shell stage4-shell ${presentationMode ? "presentation-mode" : ""}`}
@@ -1755,6 +1771,7 @@ export function PlanMap() {
           mode={mapMode}
           contextState={contextState}
           satelliteState={satelliteState}
+          satelliteAvailable={satelliteAvailable}
           onModeChange={changeMode}
           isOpen={activeTransientPanel === "basemap"}
           onToggle={() => setActiveTransientPanel((prev) => prev === "basemap" ? "none" : "basemap")}
@@ -1766,7 +1783,7 @@ export function PlanMap() {
         <MapOverflowMenu
           onMessage={setMessage}
           onExportPng={handleExportPng}
-          onOpenDiagnostics={() => setActiveTransientPanel("diagnostics")}
+          onOpenDiagnostics={diagnosticsEnabled ? () => setActiveTransientPanel("diagnostics") : undefined}
           isOpen={activeTransientPanel === "overflow"}
           onToggle={() => setActiveTransientPanel((prev) => prev === "overflow" ? "none" : "overflow")}
           onClose={() => setActiveTransientPanel("none")}
@@ -1804,9 +1821,10 @@ export function PlanMap() {
             return !prev;
           });
         }}
+        networkAvailable={!networkUnavailable}
         networkSitesVisible={networkSitesVisible}
         networkSitesCount={sitesData?.features?.length}
-        networkIsSynthetic={Boolean(sitesData?.coverage_artifact_id)}
+        networkIsSynthetic={Boolean(sitesData?.coverage_artifact_id) || Boolean(sitesData?.features?.[0]?.properties?.is_synthetic)}
         networkFilters={networkFilters}
         onNetworkFiltersChange={setNetworkFilters}
         onToggleNetworkSites={() => setNetworkSitesVisible((prev) => !prev)}
@@ -1937,6 +1955,8 @@ export function PlanMap() {
         apiUrl={config.apiUrl}
         rasterUrl={config.rasterUrl}
         rasters={rasterEvidenceList.filter((metadata) => inspectableRaster(metadata) && overlayStates[metadata.overlay_id]?.visible)}
+        roadsAvailable={!unavailableLayerIds.has("roads")}
+        buildingsAvailable={!unavailableLayerIds.has("overture-buildings")}
         onClose={() => setActiveAoi(null)}
       />}
 
@@ -1952,6 +1972,8 @@ export function PlanMap() {
           onToggleLayer={handleToggleVisibility}
           onMapModeChange={changeMode}
           onToolModeChange={setInteractionMode}
+          unavailableLayerIds={unavailableLayerIds}
+          satelliteAvailable={satelliteAvailable}
           onResetWorkspace={() => {
             setInteractionMode("navigate"); setTaskMode("visualiser"); setPresentationMode(false);
             setWorkspaceGeometries([]); setSelectionResults([]); setSelectionDrawerOpen(false); setActiveAoi(null);
@@ -1966,6 +1988,7 @@ export function PlanMap() {
       {/* Unified Feature Inspector Drawer / Card */}
       {selectedAdminUnit && territoryPanelOpen && !displayedInspectedFeature && (
         <TerritorySheet
+          apiUrl={config.apiUrl}
           territory={selectedAdminUnit}
           summary={territorialSummary}
           loading={territorySummaryLoading}

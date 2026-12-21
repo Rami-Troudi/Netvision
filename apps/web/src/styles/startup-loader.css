@@ -33,6 +33,7 @@
 }
 
 .startup-loader-overlay.launch-experience.phase-error .launch-error-card,
+.startup-loader-overlay.launch-experience.phase-error .launch-access-btn,
 .startup-loader-overlay.launch-experience.phase-error .launch-error-details {
   pointer-events: auto;
 }

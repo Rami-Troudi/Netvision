@@ -2,9 +2,11 @@ import { useEffect, useId } from "react";
 import type { AdminDetail, AdminUnit } from "../types/admin";
 import type { TerritorialMetric, TerritorialSummary } from "../types/territory";
 import { adminLevelFr, formatInsValue, insLabelFr } from "../i18n";
+import { TerritoryDerivedMetrics } from "./TerritoryDerivedMetrics";
 import { IconClose, IconMapPin, IconChevronRight } from "./icons";
 
 interface TerritorySheetProps {
+  apiUrl: string;
   territory: AdminDetail;
   summary: TerritorialSummary | null;
   loading: boolean;
@@ -39,7 +41,7 @@ const overviewPriority = [
   "elevation",
 ];
 
-export function TerritorySheet({ territory, summary, loading, onClose, onClearFocus, onSelectAdminUnit, onShowMetric }: TerritorySheetProps) {
+export function TerritorySheet({ apiUrl, territory, summary, loading, onClose, onClearFocus, onSelectAdminUnit, onShowMetric }: TerritorySheetProps) {
   const titleId = useId();
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -102,6 +104,8 @@ export function TerritorySheet({ territory, summary, loading, onClose, onClearFo
           </details>
         ))}
 
+        <TerritoryDerivedMetrics apiUrl={apiUrl} code={territory.code} />
+
         <details className="territory-section territory-collapsible">
           <summary><span>Hiérarchie</span><small>{territory.children.length}</small></summary>
           {territory.parent && <button type="button" className="parent-nav-btn" onClick={() => onSelectAdminUnit(territory.parent!)}><IconMapPin size={13} /> Parent : {territory.parent.name_fr}<IconChevronRight size={13} /></button>}
@@ -110,7 +114,7 @@ export function TerritorySheet({ territory, summary, loading, onClose, onClearFo
 
         <details className="territory-section territory-collapsible territory-provenance">
           <summary><span>Sources & provenance</span></summary>
-          <p>Géométrie administrative provisoire dérivée du jeu 2022. Elle ne constitue pas une géométrie officielle JORT/INS.</p>
+          <p>Géométrie administrative provisoire, réconciliée avec le découpage RGPH 2024. Elle ne constitue pas une géométrie officielle JORT/INS.</p>
           <p>Les statistiques INS conservent leur niveau administratif et leur année de référence. Les données spatiales sont identifiées comme modélisées ou issues de télédétection.</p>
         </details>
         <button type="button" className="territory-clear-focus" onClick={onClearFocus}>Quitter le focus</button>

@@ -4,7 +4,7 @@ import type { AdminLevel } from "../types/admin";
 import { adminLevels } from "../types/admin";
 import type { InsValuesData, LoadState, OverlayState } from "../types/overlay";
 import { adminLevelFr } from "../i18n";
-import { buildInsFillExpression, insIndicatorZoom } from "../map/insStyle";
+import { buildInsFillExpression, hasInsValue, insIndicatorZoom } from "../map/insStyle";
 import { recordMapInteraction } from "../telemetry";
 
 export interface UseInsChoroplethOptions {
@@ -150,11 +150,7 @@ export function useInsChoropleth({
       const renderedFeatures = layerVisible
         ? map.queryRenderedFeatures({ layers: [thematicLayerId] })
         : [];
-      const hasJoinedFeature = renderedFeatures.some((feature) => {
-        const rawCode = String(feature.properties?.code ?? "");
-        const normalizedCode = rawCode.startsWith("TN") ? rawCode.slice(2) : rawCode;
-        return normalizedCode in (activeInsData?.values ?? {});
-      });
+      const hasJoinedFeature = renderedFeatures.some((feature) => hasInsValue(activeInsData?.values, feature.properties?.code));
       if (
         finalized
         || generation !== insRequestGenerationRef.current
@@ -190,12 +186,19 @@ export function useInsChoropleth({
         if (finalized || generation !== insRequestGenerationRef.current || !overlayStatesRef.current["ins-rgph2024"]?.visible) return;
         finalized = true;
         detachReadinessListeners();
+        // A slow GPU can miss the rendered-feature check while the choropleth is
+        // drawn. Fall back to the loaded tiles before reporting a failure.
+        const sourceLayer = `stage2-${activeLevel === "governorate" ? "governorates" : activeLevel === "delegation" ? "delegations" : "imadas"}`;
+        const values = activeInsData?.values ?? {};
+        const joined = Boolean(map.getLayer(thematicLayerId))
+          && map.getLayoutProperty(thematicLayerId, "visibility") !== "none"
+          && map.querySourceFeatures(sourceId, { sourceLayer }).some((feature) => hasInsValue(values, feature.properties?.code));
         setOverlayStates((prev) => ({
           ...prev,
           "ins-rgph2024": {
             ...(prev["ins-rgph2024"] ?? { visible: true, opacity: insOverlayOpacity }),
-            loadState: "failed",
-            error: `Aucune zone ${adminLevelFr(activeLevel)} correspondante affichée en moins de 4 secondes`,
+            loadState: joined ? "rendered" : "failed",
+            error: joined ? undefined : `Aucune zone ${adminLevelFr(activeLevel)} correspondante affichée en moins de 4 secondes`,
           },
         }));
       }, 4_000);

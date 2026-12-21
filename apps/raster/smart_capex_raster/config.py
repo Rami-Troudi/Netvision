@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     s3_secret_key: str = "stage1_local_secret"
     s3_bucket: str = "smart-capex-stage1"
     s3_region: str = "us-east-1"
+    # Optional directory laid out as <bucket>/<key>. When set, approved objects are
+    # read from it instead of S3, so a local stack needs no object-storage server.
+    raster_local_store: str | None = None
     raster_artifact_id: str = "stage1-quadrants-cog-v1"
     raster_object_key: str = "fixtures/stage1-quadrants-v1.tif"
     # Optional: when set, the startup cache loads COG artifacts from catalog.

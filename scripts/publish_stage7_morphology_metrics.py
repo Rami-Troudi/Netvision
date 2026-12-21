@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Publish coverage-aware, descriptive GBA morphology metrics."""
+"""Publish coverage-aware, descriptive building morphology metrics.
+
+Computed from Overture Buildings: the Global Building Atlas ODbL polygons hold
+only about a tenth of the buildings in Tunisia, so counts and densities built
+from them are far too low.
+"""
 
 from __future__ import annotations
 
@@ -11,15 +16,15 @@ from datetime import datetime, timezone
 
 import asyncpg
 
-DERIVATION_VERSION = "stage7-morphology-v2"
-DATASET = "Global Building Atlas (TUM) ODbL"
-DATASET_REVISION = "stage7-gba-v1"
+DERIVATION_VERSION = "stage7-morphology-v3"
+DATASET = "Overture Buildings"
+DATASET_REVISION = "overture-buildings-2026-12-16.0"
 ADMIN_REVISION = "stage7-admin-rgph2024-reconciled-v1"
-SOURCE_PROVIDER = "TUM / Global Building Atlas"
-SOURCE_DATASET = "GBA.ODbLPolygon"
-REFERENCE_DATE = "2024"
-PARTIAL_LIMITATION = "Calcul limité à la zone couverte par la source GBA disponible."
-UNAVAILABLE_LIMITATION = "Source GBA non disponible sur cette unité territoriale."
+SOURCE_PROVIDER = "Overture Maps Foundation"
+SOURCE_DATASET = "Overture Buildings"
+REFERENCE_DATE = "2026-12-16"
+PARTIAL_LIMITATION = "Calcul limité à la zone couverte par la source disponible."
+UNAVAILABLE_LIMITATION = "Source non disponible sur cette unité territoriale."
 HEIGHT_METRIC_IDS = frozenset({
     "height_known_count",
     "building_height_coverage_pct",
@@ -114,6 +119,21 @@ def metric_rows(code: str, level: str, summary: dict[str, object] | None, covera
 async def publish(db_url: str) -> int:
     conn = await asyncpg.connect(db_url)
     try:
+        # The Overture extract is clipped to the national boundary, so its
+        # footprint coverage is the union of the administrative units.
+        await conn.execute(
+            """
+            INSERT INTO stage4.building_source_coverage (source_provider, source_dataset, dataset_revision,
+                coverage_geom, coverage_area_km2, coverage_type, metadata)
+            SELECT $1, $2, $3, ST_Multi(g), ST_Area(ST_Transform(g, 32632)) / 1000000.0, 'footprint',
+                   '{"basis": "national extract"}'::jsonb
+            FROM (SELECT ST_UnaryUnion(ST_Collect(ST_MakeValid(geom))) AS g
+                  FROM stage2.admin_unit WHERE admin_level = 'governorate') national
+            WHERE NOT EXISTS (
+                SELECT 1 FROM stage4.building_source_coverage
+                WHERE source_provider = $1 AND source_dataset = $2
+                  AND dataset_revision = $3 AND coverage_type = 'footprint')
+            """, SOURCE_PROVIDER, SOURCE_DATASET, DATASET_REVISION)
         units = await conn.fetch(
             """
             WITH footprint_coverage AS (
@@ -150,7 +170,7 @@ async def publish(db_url: str) -> int:
         # intersection semantics while keeping the publication bounded.
         await conn.execute(
             """
-            CREATE TEMP TABLE stage7_gba_building AS
+            CREATE TEMP TABLE stage7_building AS
             WITH source AS MATERIALIZED (
                 SELECT canonical_id, footprint_area_m2, height_m,
                        ST_Multi(ST_CollectionExtract(
@@ -173,12 +193,12 @@ async def publish(db_url: str) -> int:
             DATASET_REVISION,
         )
         await conn.execute(
-            "CREATE INDEX stage7_gba_building_geom_gix ON stage7_gba_building USING gist (geom)"
+            "CREATE INDEX stage7_building_geom_gix ON stage7_building USING gist (geom)"
         )
         await conn.execute(
-            "CREATE INDEX stage7_gba_building_point_gix ON stage7_gba_building USING gist (point)"
+            "CREATE INDEX stage7_building_point_gix ON stage7_building USING gist (point)"
         )
-        await conn.execute("ANALYZE stage7_gba_building")
+        await conn.execute("ANALYZE stage7_building")
 
         assigned_by_level: dict[str, dict[str, dict[str, object]]] = {}
         area_by_level: dict[str, dict[str, dict[str, object]]] = {}
@@ -187,7 +207,7 @@ async def publish(db_url: str) -> int:
                 SELECT DISTINCT ON (b.canonical_id)
                        a.code, b.footprint_area_m2, b.height_m
                 FROM stage2.admin_unit a
-                JOIN stage7_gba_building b
+                JOIN stage7_building b
                   ON b.point && a.geom
                  AND ST_Covers(a.geom, b.point)
                 WHERE a.admin_level = $1
@@ -226,12 +246,14 @@ async def publish(db_url: str) -> int:
                                      THEN b.height_m * clipped.height_clipped_area_m2 ELSE 0.0 END), 0.0)
                      AS built_volume_m3
             FROM stage2.admin_unit a
-            JOIN stage7_gba_building b
+            JOIN stage7_building b
               ON b.geom && a.geom
              AND ST_Intersects(a.geom, b.geom)
             CROSS JOIN height_coverage h
             CROSS JOIN LATERAL (
-                SELECT ST_Intersection(a.geom, b.geom) AS geom
+                -- Most buildings lie wholly inside one unit; only border ones need clipping.
+                SELECT CASE WHEN ST_Covers(a.geom, b.geom) THEN b.geom
+                            ELSE ST_Intersection(a.geom, b.geom) END AS geom
             ) intersection_result
             CROSS JOIN LATERAL (
                 SELECT ST_Area(ST_Transform(intersection_result.geom, 32632)) AS clipped_area_m2,

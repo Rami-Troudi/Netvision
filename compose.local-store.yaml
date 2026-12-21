@@ -1,0 +1,16 @@
+# Run without an S3 server: MinIO no longer publishes its community images.
+# Raster objects are read from ${STAGE7_BUNDLE_ROOT}/objects/<bucket>/<key>.
+services:
+  api:
+    depends_on: !override
+      admin-init:
+        condition: service_completed_successfully
+      martin:
+        condition: service_healthy
+
+  raster:
+    depends_on: !reset []
+    environment:
+      RASTER_LOCAL_STORE: /object-store
+    volumes:
+      - ${STAGE7_BUNDLE_ROOT:-.}/objects:/object-store

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { activeAdminLevelAtZoom, activeAdminLevelFromVisibility, buildAdminInspection } from "./map/adminLayers";
-import { buildInsFillExpression, insIndicatorZoom } from "./map/insStyle";
+import { buildInsFillExpression, hasInsValue, insIndicatorZoom } from "./map/insStyle";
 import { canonicalRoadName, roadRouteKey } from "./map/roads";
 import { extractTunisiaRings, isInsideTunisia } from "./map/tunisiaGeometry";
 import { filteredCategoricalColormapJson, rasterSourceId, toTitilerColormapJson } from "./map/rasterLayers";
@@ -188,5 +188,15 @@ describe("PlanMap lifecycle helpers", () => {
     expect(TERRITORIAL_CAMERA_POLICY.search).toBe("fit");
     expect(TERRITORIAL_CAMERA_POLICY.mapClick).toBe("preserve");
     expect(TERRITORIAL_CAMERA_POLICY.territoryDoubleClick).toBe("preserve");
+  });
+});
+
+describe("hasInsValue", () => {
+  it("joins map codes to INS values keyed with or without the TN prefix", () => {
+    expect(hasInsValue({ TN1151: 22203 }, "TN1151")).toBe(true);
+    expect(hasInsValue({ TN1151: 22203 }, "1151")).toBe(true);
+    expect(hasInsValue({ "1151": 22203 }, "TN1151")).toBe(true);
+    expect(hasInsValue({ TN1151: 22203 }, "TN1152")).toBe(false);
+    expect(hasInsValue(undefined, "TN1151")).toBe(false);
   });
 });

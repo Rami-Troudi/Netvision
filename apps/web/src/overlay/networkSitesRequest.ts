@@ -19,6 +19,14 @@ export function networkSitesUrl(apiUrl: string, snapshotMonth?: string | null): 
   return `${apiUrl}/v1/network/sites${monthQuery}`;
 }
 
+/** No network is published on this server (the API answers 404 or 503). */
+export class NetworkUnpublishedError extends Error {
+  constructor(status: number) {
+    super(`Aucun réseau publié (HTTP ${status})`);
+    this.name = "NetworkUnpublishedError";
+  }
+}
+
 export interface NetworkSitesResult {
   data: NetworkSiteCollection;
   revalidated: boolean;
@@ -44,6 +52,7 @@ export async function fetchNetworkSites(
     memoryCache.set(url, cached);
     return { data: cached.data, revalidated: true, responseReceivedAt };
   }
+  if (response.status === 404 || response.status === 503) throw new NetworkUnpublishedError(response.status);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
   const data = (await response.json()) as NetworkSiteCollection;

@@ -5,7 +5,7 @@ import type { ReadinessStatus } from "../launch/readiness";
 import { markAndMeasureResponsiveness, markResponsiveness, responsivenessMark } from "../responsiveness";
 import { isCurrentNetworkContextResponse, isNetworkContextCacheFresh, NetworkContextCache } from "./networkContextCache";
 import { buildCategoricalColorExpression, buildObservedCapacityColorExpression } from "./networkThemes";
-import { fetchNetworkSites } from "./networkSitesRequest";
+import { fetchNetworkSites, NetworkUnpublishedError } from "./networkSitesRequest";
 
 export interface UseNetworkOverlayOptions {
   mapRef: React.RefObject<MapLibreMap | null>;
@@ -81,9 +81,10 @@ export function useNetworkOverlay({
   onInspectLocalSite,
   snapshotMonth,
   onInspectSite,
-}: UseNetworkOverlayOptions): { sitesData: NetworkSiteCollection | null; selectedSite: NetworkSiteFeature | null; readiness: NetworkOverlayReadiness } {
+}: UseNetworkOverlayOptions): { sitesData: NetworkSiteCollection | null; selectedSite: NetworkSiteFeature | null; readiness: NetworkOverlayReadiness; networkUnavailable: boolean } {
   const [sitesData, setSitesData] = useState<NetworkSiteCollection | null>(null);
   const [themeSites, setThemeSites] = useState<NetworkSiteFeature[]>([]);
+  const [networkUnavailable, setNetworkUnavailable] = useState(false);
   const [readiness, setReadiness] = useState<NetworkOverlayReadiness>({
     data: { status: "PENDING" },
     clusterSource: { status: "PENDING" },
@@ -193,6 +194,16 @@ export function useNetworkOverlay({
           }));
         }
       } catch (err) {
+        if (err instanceof NetworkUnpublishedError) {
+          // No network is published on this server: the map stays usable and
+          // the sites layer is hidden rather than blocking startup.
+          if (!cancelled) {
+            setNetworkUnavailable(true);
+            const unpublished = { status: "FAILED_OPTIONAL" as const, detail: "Aucun réseau publié" };
+            setReadiness({ data: unpublished, clusterSource: unpublished, rawSource: unpublished, initialCoverage: unpublished });
+          }
+          return;
+        }
         if (!cancelled) setReadiness((current) => ({
           ...current,
           data: { status: "FAILED_BLOCKING", detail: err instanceof Error ? err.message : "Inventaire indisponible" },
@@ -900,5 +911,5 @@ export function useNetworkOverlay({
     }
   }, [mapRef, mapReady, networkFilters.theme, networkFilters.themeBand, themeSites]);
 
-  return { sitesData, selectedSite, readiness };
+  return { sitesData, selectedSite, readiness, networkUnavailable };
 }

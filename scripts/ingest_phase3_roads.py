@@ -779,6 +779,11 @@ async def ingest(args: argparse.Namespace) -> dict[str, Any]:
         if staged == 0:
             raise ValueError("Exact boundary clipping produced no road geometry")
         print(f"Staged {staged} exactly clipped segments.")
+        # The boundary contract checks and repairs geometry, not the staged WKT.
+        await connection.execute("ALTER TABLE road_stage ADD COLUMN geom geometry;")
+        await connection.execute("UPDATE road_stage SET geom = ST_GeomFromText(geom_wkt, 4326);")
+        await connection.execute("CREATE UNIQUE INDEX idx_road_stage_id ON road_stage(canonical_id);")
+        await connection.execute("ANALYZE road_stage;")
         print(await enforce_boundary_contract(connection, "road_stage", boundary.wkt))
         await connection.execute("CREATE INDEX idx_road_stage_class ON road_stage(road_class);")
         await connection.execute("CREATE INDEX idx_road_stage_key ON road_stage(route_key);")
@@ -807,7 +812,7 @@ async def ingest(args: argparse.Namespace) -> dict[str, Any]:
                     surface, access, is_bridge, is_tunnel, route_key, route_ref,
                     primary_name, name_fr, name_ar, name_latin, display_name,
                     route_identity_source, original_subclass, is_link, route_status,
-                    ST_GeomFromText(geom_wkt, 4326)
+                    geom
                 FROM road_stage;
             """)
 

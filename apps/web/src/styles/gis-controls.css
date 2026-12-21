@@ -511,7 +511,8 @@
 /* 2D / 3D Mode Switch */
 .view-mode-switch {
   position: absolute;
-  bottom: 24px;
+  /* Clear of the attribution bar along the bottom edge. */
+  bottom: 48px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;

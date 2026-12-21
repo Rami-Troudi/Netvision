@@ -69,7 +69,7 @@ def compute_quantile_breaks(
             label = f"{val_min / 1e6:.1f}M – {val_max / 1e6:.1f}M"
         elif val_max >= 10_000:
             label = f"{val_min / 1e3:.1f}k – {val_max / 1e3:.1f}k"
-        elif val_max <= 1.0:
+        elif 0 <= val_min and val_max <= 1.0:
             label = f"{val_min * 100:.1f}% – {val_max * 100:.1f}%"
         elif val_max >= 100:
             label = f"{val_min:.0f} – {val_max:.0f}"

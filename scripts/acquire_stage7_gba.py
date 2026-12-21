@@ -51,7 +51,10 @@ def acquire(
         raise RuntimeError(f"GBA {reason} in verify-only mode: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = output.with_name(f".{output.name}.part")
-    resumed = download_resumable(str(tile["url"]), partial)
+    # A complete partial (interrupted while hashing) only needs verification; asking
+    # the server for the range past its end would return HTTP 416.
+    complete = partial.exists() and partial.stat().st_size == expected_bytes
+    resumed = complete or download_resumable(str(tile["url"]), partial)
     actual_bytes = partial.stat().st_size
     if actual_bytes != expected_bytes:
         raise RuntimeError(

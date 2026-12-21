@@ -267,7 +267,7 @@ test("administrative search, selection, hierarchy and fit-to-feature work", asyn
   await expect(selection).toBeVisible();
   await expect(page.locator(".plan-shell")).not.toHaveAttribute("data-selected-code", "");
   await selection.getByText("Sources & provenance", { exact: true }).click();
-  await expect(selection.getByText("Géométrie administrative provisoire dérivée du jeu 2022.", { exact: false })).toBeVisible();
+  await expect(selection.getByText("Géométrie administrative provisoire, réconciliée avec le découpage RGPH 2024.", { exact: false })).toBeVisible();
 });
 
 test("coordinate search returns the hierarchy and zoom LOD is configured", async ({ page }) => {

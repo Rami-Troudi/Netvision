@@ -22,6 +22,7 @@ import type {
   RenderingQualityProfile,
 } from "../types/overlay";
 import { OVERLAY_GROUPS, STAGE4_OVERLAYS, isOverlayAvailable, isZoomInRange } from "../overlay/registry";
+import { isOverlayUnavailable as overlayUnavailable } from "../overlay/availability";
 import { adminLevelFr, insLabelFr, loadStateFr } from "../i18n";
 import {
   IconLayers,
@@ -91,6 +92,8 @@ interface LayerExplorerProps {
   onDisableAllFilters?: () => void;
   onClearActiveFilters?: () => void;
   onResetFilters?: () => void;
+  /** False when no network is published on this server: the sites section is hidden. */
+  networkAvailable?: boolean;
   networkSitesVisible?: boolean;
   networkSitesCount?: number;
   networkIsSynthetic?: boolean;
@@ -122,6 +125,8 @@ function insInterpretationNote(indicatorId?: string): string {
   switch (indicatorId) {
     case "population_total":
       return "Volume global de la population résidente dénombrée au RGPH 2024.";
+    case "population_growth_2014_2024":
+      return "Variation de la population entre les recensements 2014 et 2024 : repère les zones en croissance ou en déclin.";
     case "female_population":
     case "male_population":
       return "Répartition par sexe de la population résidente.";
@@ -197,6 +202,7 @@ export function LayerExplorer({
   onDisableAllFilters,
   onClearActiveFilters,
   onResetFilters,
+  networkAvailable = true,
   networkSitesVisible,
   networkSitesCount,
   networkIsSynthetic = false,
@@ -262,6 +268,8 @@ export function LayerExplorer({
 
   const activeFamilyConfig = INS_FAMILIES.find((f) => f.id === selectedInsFamily) ?? INS_FAMILIES[0];
   const indicatorsInFamily = insIndicators.filter((i) => activeFamilyConfig.match(i.theme));
+  // Only offer families that actually hold published indicators.
+  const populatedFamilies = INS_FAMILIES.filter((f) => insIndicators.some((i) => f.match(i.theme)));
 
   const handleFamilySelect = (famId: string) => {
     setUserSelectedFamily(famId);
@@ -274,14 +282,12 @@ export function LayerExplorer({
     }
   };
 
-  const phase2RasterIds = new Set([
-    "ghsl-pop-2025",
-    "ghsl-builts-2025",
-    "ghsl-smod-2025",
-    "esa-worldcover-2021",
-    "copernicus-elevation",
-    "copernicus-hillshade",
-  ]);
+  // Layers whose data is not published on this server are hidden, not shown disabled.
+  const isOverlayUnavailable = (overlayId: string) => overlayUnavailable(overlayId, {
+    rasterEvidenceState, rasterEvidenceList, insMetadataState, insIndicators, infrastructure, buildings, roads, populationDots,
+  });
+  // The Filtres tab only filters roads and land cover; hide it while neither is published.
+  const filtersAvailable = roads?.status === "available" || !isOverlayUnavailable("esa-worldcover-2021");
 
   const sortedViews = useMemo(
     () => [...savedViews].sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt.localeCompare(a.updatedAt)),
@@ -338,7 +344,7 @@ export function LayerExplorer({
           <span className="rail-tab-label">Vues</span>
         </button>
 
-        <button
+        {filtersAvailable && <button
           type="button"
           className={`rail-tab-btn ${activeTab === "filters" && !isCollapsed ? "active" : ""}`}
           onClick={() => {
@@ -352,23 +358,23 @@ export function LayerExplorer({
         >
           <IconSliders size={18} />
           <span className="rail-tab-label">Filtres</span>
-        </button>
+        </button>}
 
-        <button
+        {radioContent && <button
           type="button"
           className={`rail-tab-btn ${activeTab === "radio" && !isCollapsed ? "active" : ""}`}
           onClick={() => {
             setActiveTab("radio");
             handleToggleCollapse(false);
           }}
-          title={radioContent ? "Espace Radio" : "Radio — espace futur"}
-          aria-label={radioContent ? "Espace Radio" : "Radio — espace futur"}
+          title="Espace Radio"
+          aria-label="Espace Radio"
           role="tab"
           aria-selected={activeTab === "radio" && !isCollapsed}
         >
           <IconRadio size={18} />
           <span className="rail-tab-label">Radio</span>
-        </button>
+        </button>}
       </div>
 
       {/* Main Drawer Body (Progressive Disclosure) */}
@@ -406,7 +412,7 @@ export function LayerExplorer({
                 </div>
 
                 {/* Network: provenance is explicit so the development fallback is not presented as live Orange data. */}
-                {(query.trim() === "" || "réseau mobile sites couverture orange tunisie".includes(query.toLowerCase())) && (
+                {networkAvailable && (query.trim() === "" || "réseau mobile sites couverture orange tunisie".includes(query.toLowerCase())) && (
                   <section className="overlay-group-section network-group-section">
                     <h4 className="overlay-group-title network-group-title">
                       <span className="network-group-heading">
@@ -540,6 +546,7 @@ export function LayerExplorer({
                     (o) =>
                       o.group === group.id &&
                       isOverlayAvailable(o, diagnosticsEnabled) &&
+                      !isOverlayUnavailable(o.id) &&
                       (query.trim() === "" ||
                         o.name.toLowerCase().includes(query.toLowerCase()) ||
                         o.group.toLowerCase().includes(query.toLowerCase())),
@@ -552,8 +559,9 @@ export function LayerExplorer({
                       <h4 className="overlay-group-title">{group.title}</h4>
 
                       {/* INS Indicator Selector if in Demographics Group */}
-                      {group.id === "demographics" && (
+                      {group.id === "demographics" && !isOverlayUnavailable("ins-rgph2024") && (
                         <div className="ins-indicator-selector-box">
+                          {populatedFamilies.length > 1 && (
                           <div className="ins-family-select-row">
                             <label htmlFor="ins-family-select-card" className="ins-selector-label">
                               Famille d'indicateurs :
@@ -566,13 +574,14 @@ export function LayerExplorer({
                               onChange={(e) => handleFamilySelect(e.target.value)}
                               disabled={insMetadataState === "failed"}
                             >
-                              {INS_FAMILIES.map((fam) => (
+                              {populatedFamilies.map((fam) => (
                                 <option key={fam.id} value={fam.id}>
                                   {fam.label}
                                 </option>
                               ))}
                             </select>
                           </div>
+                          )}
 
                           <div className="ins-indicator-select-row">
                             <label htmlFor="ins-indicator-select-card" className="ins-selector-label">
@@ -645,19 +654,7 @@ export function LayerExplorer({
                           };
 
                           const inRange = isZoomInRange(currentZoom, overlay);
-                          const isPhase2Raster = phase2RasterIds.has(overlay.id);
-                          const serverMeta = isPhase2Raster
-                            ? rasterEvidenceList.find((r) => r.overlay_id === overlay.id)
-                            : undefined;
-
-                          const serverAvailable = serverMeta?.status === "available";
-                          const isUnavailable =
-                            (isPhase2Raster && rasterEvidenceState === "ready" && !serverAvailable) ||
-                            (overlay.id === "ins-rgph2024" && insMetadataState === "failed") ||
-                            (overlay.id === "operational-sites" && infrastructure?.status !== "available") ||
-                            (overlay.id === "overture-buildings" && buildings?.status !== "available") ||
-                            (overlay.id === "ghsl-pop-dots-2025" && populationDots?.status !== "available") ||
-                            (overlay.id === "roads" && roads?.status !== "available");
+                          const isUnavailable = isOverlayUnavailable(overlay.id);
 
                           return (
                             <div
@@ -697,9 +694,7 @@ export function LayerExplorer({
                               </div>
 
                               {/* Active Controls: Only visible when layer is active */}
-                              {((state.visible && !isUnavailable)
-                                || state.loadState === "failed"
-                                || (overlay.id.startsWith("admin-") && state.loadState === "ready")) ? (
+                              {((state.visible && !isUnavailable) || state.loadState === "failed") ? (
                                 <div className="overlay-controls">
                                   <div className="opacity-slider-row">
                                     <span className="control-label">Opacité</span>

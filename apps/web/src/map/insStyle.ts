@@ -23,6 +23,14 @@ export function buildInsFillExpression(data: InsValuesData): ExpressionSpecifica
   return ["match", ["get", "code"], ...matchCases, "transparent"] as unknown as ExpressionSpecification;
 }
 
+/** INS values may be keyed with or without the "TN" prefix of the map's admin codes. */
+export function hasInsValue(values: Record<string, number> | undefined, code: unknown): boolean {
+  if (!values) return false;
+  const raw = String(code ?? "");
+  const bare = raw.startsWith("TN") ? raw.slice(2) : raw;
+  return bare in values || `TN${bare}` in values;
+}
+
 export function insIndicatorZoom(level: AdminLevel): { min: number; max: number; target: number } {
   if (level === "imada") return { min: 5, max: 24, target: 5.5 };
   if (level === "delegation") return { min: 5, max: 12, target: 5.5 };

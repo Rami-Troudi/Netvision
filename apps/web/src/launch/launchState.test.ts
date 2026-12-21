@@ -204,12 +204,20 @@ describe("deriveLaunchPresentation", () => {
     expect(snapshot.canEnter).toBe(true);
   });
 
-  it.each(["FAILED", "DEGRADED"])("fails closed for backend state %s", (stateName) => {
+  it.each(["FAILED", "DEGRADED"])("lets a usable map open when backend preparation is %s", (stateName) => {
+    const snapshot = deriveLaunchPresentation(input({
+      status: status({ state: stateName, ready: false }),
+      readiness: readyReadiness(),
+    }));
+    expect(snapshot.phase).not.toBe("error");
+    expect(snapshot.canEnter).toBe(true);
+  });
+
+  it.each(["FAILED", "DEGRADED"])("keeps loading while the client is not ready and backend preparation is %s", (stateName) => {
     const snapshot = deriveLaunchPresentation(input({
       status: status({ state: stateName, ready: false }),
     }));
-    expect(snapshot.phase).toBe("error");
-    expect(snapshot.systemStatus).toBe("error");
+    expect(snapshot.phase).toBe("loading");
     expect(snapshot.canEnter).toBe(false);
   });
 

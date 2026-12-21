@@ -125,3 +125,21 @@ body * { text-transform: none !important; }
 .layer-explorer-dock { top: 12px; }
 .spatial-tool-container { top: 12px; }
 .territory-lod-chip { top: 12px; }
+
+/* ==========================================================================
+   QA layout fixes: right-hand drawers must not hide the zoom controls or the
+   active tool bar (its "Quitter" button sat under the selection drawer).
+   ========================================================================== */
+.spatial-tool-container {
+  z-index: 28;
+}
+
+.plan-shell:has(.selection-results-drawer, .aoi-analysis-drawer, .unified-inspector) .maplibregl-ctrl-top-right {
+  right: 396px;
+}
+
+@media (max-width: 640px) {
+  .plan-shell:has(.selection-results-drawer, .aoi-analysis-drawer, .unified-inspector) .maplibregl-ctrl-top-right {
+    right: 0;
+  }
+}

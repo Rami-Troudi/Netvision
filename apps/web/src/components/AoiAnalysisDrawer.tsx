@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { RasterEvidenceSummary } from "../types/overlay";
 import type { WorkspaceGeometry } from "./SpatialToolRail";
 import { formatArea, formatDistance } from "../map/spatialMath";
+import { adminLevelFr } from "../i18n";
+import type { AdminLevel } from "../types/admin";
 
 interface VectorSummary {
   area_m2: number;
@@ -26,6 +28,9 @@ interface AoiAnalysisDrawerProps {
   apiUrl: string;
   rasterUrl: string;
   rasters: RasterEvidenceSummary[];
+  /** Rows for unpublished road or building data are hidden instead of showing zeros. */
+  roadsAvailable?: boolean;
+  buildingsAvailable?: boolean;
   onClose: () => void;
 }
 
@@ -168,7 +173,9 @@ function RenderRasterStatistics({ summary }: { summary: RasterSummary }) {
   );
 }
 
-export function AoiAnalysisDrawer({ geometry, apiUrl, rasterUrl, rasters, onClose }: AoiAnalysisDrawerProps) {
+export function AoiAnalysisDrawer({
+  geometry, apiUrl, rasterUrl, rasters, roadsAvailable = true, buildingsAvailable = true, onClose,
+}: AoiAnalysisDrawerProps) {
   const [loading, setLoading] = useState(true);
   const [vector, setVector] = useState<VectorSummary | null>(null);
   const [rasterSummaries, setRasterSummaries] = useState<RasterSummary[]>([]);
@@ -259,7 +266,7 @@ export function AoiAnalysisDrawer({ geometry, apiUrl, rasterUrl, rasters, onClos
             <h3>Géométrie</h3>
             <strong>{formatArea(vector.area_m2)}</strong>
           </section>
-          <section>
+          {roadsAvailable && <section>
             <h3>Réseau routier</h3>
             <strong>{formatDistance(vector.road_length_m)}</strong>
             {Object.entries(vector.roads).map(([roadClass, length]) => (
@@ -267,16 +274,16 @@ export function AoiAnalysisDrawer({ geometry, apiUrl, rasterUrl, rasters, onClos
                 {roadClass} : {formatDistance(length)}
               </p>
             ))}
-          </section>
-          <section>
+          </section>}
+          {buildingsAvailable && <section>
             <h3>Bâti contextuel</h3>
             <strong>{vector.approximate_building_count.toLocaleString("fr-FR")} empreinte(s) approximative(s)</strong>
-          </section>
+          </section>}
           <section>
             <h3>Unités INS intersectées</h3>
             {Object.entries(vector.intersecting_ins_units).map(([level, units]) => (
               <p key={level}>
-                {level} : {units.length.toLocaleString("fr-FR")}
+                {adminLevelFr(level as AdminLevel)} : {units.length.toLocaleString("fr-FR")}
               </p>
             ))}
             <small>Aucun total INS n’est découpé ou estimé pour cette géométrie arbitraire.</small>
