@@ -108,7 +108,9 @@
   font-size: 1.25rem;
   font-weight: 700;
 }
-.nv-side h2[tabindex="-1"]:focus { outline: none; box-shadow: none; }
+/* Headings take focus only to move screen readers along; no ring on them. */
+.nv-side h2[tabindex="-1"]:focus,
+.nv-side h2[tabindex="-1"]:focus-visible { outline: none !important; box-shadow: none !important; }
 .nv-side h3 {
   margin: 0 0 8px;
   font-size: 1.05rem;
@@ -202,10 +204,9 @@
 .nv-rows { list-style: none; margin: 0; padding: 0; border-top: var(--border-width) solid var(--border-subtle); }
 .nv-rows li { border-bottom: var(--border-width) solid var(--border-subtle); }
 .nv-rows button {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 4px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   width: 100%;
   padding: 12px 4px;
   border: 0;
@@ -216,13 +217,24 @@
   cursor: pointer;
 }
 .nv-rows button:hover { background: var(--bg-surface-muted); }
-.nv-row-main,
-.nv-row-action { display: flex; flex-direction: column; min-width: 0; }
-.nv-row-main strong { font-weight: 700; }
-.nv-row-main span,
-.nv-row-action span { color: var(--text-secondary); font-size: 0.875rem; }
-.nv-row-action { align-items: flex-end; text-align: right; }
-.nv-row-action strong { font-size: 0.875rem; font-weight: 700; white-space: nowrap; }
+.nv-rows strong { font-weight: 700; }
+.nv-row-place { color: var(--text-secondary); font-size: 0.875rem; }
+.nv-row-action { font-size: 0.875rem; }
+.nv-row-action b { font-weight: 700; }
+.nv-row-action .nv-bad { color: var(--danger); font-weight: 700; }
+
+.nv-urgent {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 5px;
+  border: var(--border-width) solid var(--state-congested);
+  color: var(--state-congested);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.nv-ok { margin: 8px 0 0; padding: 8px 10px; border-left: 4px solid var(--success); font-weight: 700; }
 
 .nv-prio {
   display: inline-block;
@@ -426,7 +438,6 @@
   .nv-side { border-right: 0; border-top: var(--border-width) solid var(--border-strong); }
   .nv-list, .nv-cell { padding: 14px 16px 24px; }
   .nv-summary dd, .nv-figures dd { font-size: 1.125rem; }
-  .nv-row-action span { display: none; }
   .nv-map-legend { display: none; }
   .nv-basemap { left: 8px; bottom: 8px; }
   .nv-basemap button { min-height: 36px; padding: 0 10px; font-size: 0.875rem; }

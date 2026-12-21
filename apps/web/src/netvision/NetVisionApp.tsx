@@ -82,6 +82,16 @@ export function NetVisionApp() {
     map.easeTo({ center: [longitude, latitude], zoom: Math.max(map.getZoom(), 13), duration: 600 });
   }, [map, detail]);
 
+  // A search zooms the map onto its results.
+  const query = v3.filters.q?.trim() ?? "";
+  const items = v3.items;
+  useEffect(() => {
+    if (!map || selected || !query || items.length === 0) return;
+    const lons = items.map((i) => i.longitude);
+    const lats = items.map((i) => i.latitude);
+    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 13, duration: 600 });
+  }, [map, selected, query, items]);
+
   // Move focus to the cell title when a cell opens, and back to the list after.
   const side = useRef<HTMLElement>(null);
   const shownCell = useRef(selected);
@@ -116,7 +126,8 @@ export function NetVisionApp() {
           <p className="nv-error" role="alert">{v3.error ?? "Données indisponibles."}</p>
         ) : selected ? (
           <CellView apiUrl={config.apiUrl} cellKey={selected} item={item} detail={detail}
-            loading={v3.detailState === "loading"} validation={v3.summary?.engine?.validation ?? null}
+            loading={v3.detailState === "loading"}
+            missing={v3.detailState === "unavailable" || v3.detailState === "failed"} validation={v3.summary?.engine?.validation ?? null}
             onBack={() => select(null)} onSelect={select} />
         ) : (
           <CellList v3={v3} onSelect={select} />

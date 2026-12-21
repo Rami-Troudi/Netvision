@@ -72,6 +72,19 @@ def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
 
+_ACCENTED = "àâäáãåçéèêëíìîïñóòôöõúùûüýÿ"
+_PLAIN = "aaaaaaceeeeiiiinooooouuuuyy"
+
+
+def _fold(text: str) -> str:
+    """Lower case without accents, matching ``_fold_sql``."""
+    return text.lower().translate(str.maketrans(_ACCENTED, _PLAIN))
+
+
+def _fold_sql(column: str) -> str:
+    return f"translate(lower(coalesce({column}, '')), '{_ACCENTED}', '{_PLAIN}')"
+
+
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "private, no-store"
 
@@ -190,13 +203,17 @@ async def v3_recommendations(
     if governorate:
         add("s.governorate_code = ?", governorate)
     if q and q.strip():
-        add(
-            "(r.cell_key ILIKE ? OR coalesce(s.site_name, '') ILIKE $X"
-            " OR coalesce(s.delegation_name, '') ILIKE $X"
-            " OR coalesce(s.governorate_name, '') ILIKE $X)",
-            "%" + q.strip().replace("%", r"\%").replace("_", r"\_") + "%",
+        # Accent- and case-insensitive: "medina" finds "Médina".
+        args.append("%" + _fold(q.strip()).replace("%", r"\%").replace("_", r"\_") + "%")
+        n = f"${len(args)}"
+        where.append(
+            "("
+            + " OR ".join(
+                f"{_fold_sql(col)} LIKE {n}"
+                for col in ("r.cell_key", "s.site_name", "s.delegation_name", "s.governorate_name")
+            )
+            + ")"
         )
-        where[-1] = where[-1].replace("$X", f"${len(args)}")
     if not include_excluded:
         where.append("r.exclusion IS NULL")
     sql_where = " AND ".join(where)
@@ -242,10 +259,12 @@ async def v3_cell(request: Request, response: Response, cell_key: str) -> dict[s
     ds = await _active(pool)
     rev = ds["dataset_revision"]
     cfg = await pool.fetchrow(
-        "SELECT cell_key, site_id, sector, technology, band, azimuth_deg, tilt_deg, height_m, "
-        "power_dbm, max_power_dbm, bandwidth_mhz, ST_X(geom) AS longitude, "
-        "ST_Y(geom) AS latitude FROM netvision_v3.cell_config "
-        "WHERE dataset_revision=$1 AND cell_key=$2",
+        "SELECT g.cell_key, g.site_id, g.sector, g.technology, g.band, g.azimuth_deg, "
+        "g.tilt_deg, g.height_m, g.power_dbm, g.max_power_dbm, g.bandwidth_mhz, "
+        "ST_X(g.geom) AS longitude, ST_Y(g.geom) AS latitude, s.site_name, "
+        "s.delegation_name, s.governorate_name FROM netvision_v3.cell_config g "
+        "LEFT JOIN netvision_v3.site s USING (dataset_revision, site_id) "
+        "WHERE g.dataset_revision=$1 AND g.cell_key=$2",
         rev,
         cell_key,
     )

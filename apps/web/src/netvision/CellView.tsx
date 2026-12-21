@@ -1,6 +1,16 @@
-import { cellShortLabel, V3_EXCLUSION_LABELS, type V3CellDetail, type V3Recommendation, type V3Validation } from "../radio/v3Model";
+import { cellShortLabel, type V3CellDetail, type V3Recommendation, type V3Validation } from "../radio/v3Model";
 import { ActionPanel } from "./ActionPanel";
 import { fmt, placeLine, shortDay, siteTitle } from "./netvisionModel";
+
+const CHRONIC_MIN_DAYS = 5;
+
+/** Excluded cells: why adding capacity would not help, and what to check instead. */
+const EXCLUSION_ADVICE: Record<string, string> = {
+  coverage_limited:
+    "Ajouter de la capacité n’aiderait pas : la qualité radio est faible (CQI bas). À vérifier d’abord : couverture, obstacles, interférences, réglage de l’antenne.",
+  core_limited:
+    "Ajouter de la capacité n’aiderait pas : les connexions au cœur de réseau échouent (S1). À vérifier d’abord : lien de transmission et cœur de réseau.",
+};
 
 interface Props {
   apiUrl: string;
@@ -8,6 +18,7 @@ interface Props {
   item: V3Recommendation | null;
   detail: V3CellDetail | null;
   loading: boolean;
+  missing: boolean;
   validation: V3Validation | null;
   onBack: () => void;
   onSelect: (cellKey: string) => void;
@@ -34,22 +45,25 @@ function DayBars({ series }: { series: V3CellDetail["series"] }) {
 }
 
 /** One cell: what is wrong, what to do about it, and the details on demand. */
-export function CellView({ apiUrl, cellKey, item, detail, loading, validation, onBack, onSelect }: Props) {
+export function CellView({ apiUrl, cellKey, item, detail, loading, missing, validation, onBack, onSelect }: Props) {
   const cfg = detail?.config;
   const cong = detail?.congestion;
   const rec = detail?.recommendation;
-  const title = item ? `${siteTitle(item)} · ${cellShortLabel(cellKey)}` : cfg ? `${siteTitle({ site_id: cfg.site_id, site_name: null })} · ${cellShortLabel(cellKey)}` : cellShortLabel(cellKey);
+  const site = cfg ?? item;
+  const title = site ? `${siteTitle({ site_id: site.site_id, site_name: site.site_name ?? null })} · ${cellShortLabel(cellKey)}` : cellShortLabel(cellKey);
+  const place = site ? placeLine({ delegation_name: site.delegation_name ?? null, governorate_name: site.governorate_name ?? null }) : "";
   return (
     <section className="nv-cell" aria-labelledby="nv-cell-title" data-testid="nv-cell">
       <button type="button" className="nv-back" onClick={onBack}>← Toutes les cellules</button>
       <header className="nv-cell-head">
         <h2 id="nv-cell-title" tabIndex={-1}>{title}</h2>
         <p className="nv-muted">
-          {[item ? placeLine(item) : null, cfg ? `${cfg.technology} ${cfg.band}` : null].filter(Boolean).join(" · ")}
+          {[place, cfg ? `${cfg.technology} ${cfg.band}` : null].filter(Boolean).join(" · ")}
         </p>
       </header>
 
       {loading && !detail && <p className="nv-muted">Chargement…</p>}
+      {missing && <p className="nv-error" role="alert">Cellule introuvable dans le jeu de données actuel.</p>}
 
       {cfg && cong && (
         <>
@@ -57,7 +71,7 @@ export function CellView({ apiUrl, cellKey, item, detail, loading, validation, o
             <h3 id="nv-problem-title">Le problème</h3>
             <p className="nv-lead">
               {cong.priority && <span className={`nv-prio ${cong.priority === "P0" ? "p0" : "p1"}`}>{cong.priority === "P0" ? "Urgente" : "Normale"}</span>}
-              Saturée <strong>{cong.days_congested} jours sur {cong.days_observed}</strong> à l’heure chargée.
+              Saturée <strong>{cong.days_congested} {cong.days_congested > 1 ? "jours" : "jour"} sur {cong.days_observed}</strong> à l’heure chargée.
             </p>
             <DayBars series={detail.series} />
             <dl className="nv-figures">
@@ -67,12 +81,15 @@ export function CellView({ apiUrl, cellKey, item, detail, loading, validation, o
             </dl>
             {rec?.exclusion && (
               <p className="nv-warn">
-                Pas d’action de capacité : {V3_EXCLUSION_LABELS[rec.exclusion]?.toLowerCase() ?? rec.exclusion}. Le problème vient d’ailleurs.
+                {EXCLUSION_ADVICE[rec.exclusion] ?? `Pas d’action de capacité (${rec.exclusion}).`}
               </p>
+            )}
+            {!cong.chronic && !rec && (
+              <p className="nv-ok">Pas de congestion chronique (moins de {CHRONIC_MIN_DAYS} jours saturés) : aucune action nécessaire.</p>
             )}
           </section>
 
-          {!rec?.exclusion && <ActionPanel key={cellKey} apiUrl={apiUrl} cellKey={cellKey} validation={validation} />}
+          {cong.chronic && !rec?.exclusion && <ActionPanel key={cellKey} apiUrl={apiUrl} cellKey={cellKey} validation={validation} />}
 
           <details className="nv-details nv-section">
             <summary>Réglages actuels et cellules du site</summary>

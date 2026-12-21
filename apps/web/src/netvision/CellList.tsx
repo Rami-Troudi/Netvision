@@ -6,13 +6,17 @@ import { fmt, placeLine, signed, siteTitle } from "./netvisionModel";
 
 const PAGE = 40;
 
-/** Users recovered by the recommended action, as simulated, with a warning word when it falls short. */
-function simulatedGain(item: V3Recommendation): string {
-  if (item.sim_net_users_month != null) {
-    const note = item.sim_newly_congested?.length ? " · sature une voisine" : (item.sim_target_days_after ?? 0) >= 5 ? " · partiel" : "";
-    return `${signed(item.sim_net_users_month)} utilisateurs${note}`;
-  }
-  return item.recovered_users_month != null ? `+${fmt(item.recovered_users_month)} utilisateurs` : "à étudier";
+/** The recommended action with its simulated users, and a warning when it falls short. */
+function ActionLine({ item }: { item: V3Recommendation }) {
+  const users = item.sim_net_users_month ?? item.recovered_users_month;
+  const warning = item.sim_newly_congested?.length ? "sature une voisine" : (item.sim_target_days_after ?? 0) >= 5 ? "ne résout qu’en partie" : null;
+  return (
+    <span className="nv-row-action">
+      {item.label ?? "Action à étudier"}
+      {users != null && <> · <b>{signed(users)} utilisateurs</b></>}
+      {warning && <> · <span className="nv-bad">{warning}</span></>}
+    </span>
+  );
 }
 
 function Choice<T extends string>({ legend, value, options, onChange }: {
@@ -93,15 +97,9 @@ export function CellList({ v3, onSelect }: Props) {
         {items.slice(0, shown).map((item) => (
           <li key={item.cell_key}>
             <button type="button" onClick={() => onSelect(item.cell_key)}>
-              <span className={`nv-prio ${item.priority === "P0" ? "p0" : "p1"}`}>{item.priority === "P0" ? "Urgente" : "Normale"}</span>
-              <span className="nv-row-main">
-                <strong>{siteTitle(item)}</strong>
-                <span>{[cellShortLabel(item.cell_key), placeLine(item)].filter(Boolean).join(" · ")}</span>
-              </span>
-              <span className="nv-row-action">
-                <span>{item.label ?? "—"}</span>
-                <strong>{simulatedGain(item)}</strong>
-              </span>
+              <strong>{item.priority === "P0" && <span className="nv-urgent">Urgente</span>}{siteTitle(item)} · {cellShortLabel(item.cell_key)}</strong>
+              {placeLine(item) && <span className="nv-row-place">{placeLine(item)}</span>}
+              <ActionLine item={item} />
             </button>
           </li>
         ))}

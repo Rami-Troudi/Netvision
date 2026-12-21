@@ -178,3 +178,12 @@ def test_action_blocker_checks_bands_sectors_power_and_helpers() -> None:
     assert action_blocker(replace(cell, power_dbm=46.0), others, "tilt_power", None) is not None
     assert action_blocker(cell, others, "neighbour_offload", None) is not None
     assert action_blocker(cell, others, "neighbour_offload", ["x"]) is None
+
+
+def test_search_folding_matches_sql_translation() -> None:
+    from smart_capex_api.v3_routes import _ACCENTED, _PLAIN, _fold, _fold_sql
+
+    assert len(_ACCENTED) == len(_PLAIN)
+    assert _fold("Ariana Médina") == "ariana medina"
+    assert _fold("BÉJA Nord") == "beja nord"
+    assert "translate(lower(coalesce(s.site_name, ''))" in _fold_sql("s.site_name")

@@ -126,6 +126,9 @@ export interface V3CellConfig {
   bandwidth_mhz: number;
   longitude: number;
   latitude: number;
+  site_name?: string | null;
+  delegation_name?: string | null;
+  governorate_name?: string | null;
 }
 
 export interface V3HelperCell {
