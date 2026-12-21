@@ -6,6 +6,8 @@ interface VisualizationModeControlProps {
   mode: MapMode;
   contextState: LoadState;
   satelliteState: LoadState;
+  /** False when the satellite proxy has no imagery (e.g. no ArcGIS token): the option is hidden. */
+  satelliteAvailable?: boolean;
   onModeChange: (mode: MapMode) => void;
   isOpen?: boolean;
   onToggle?: () => void;
@@ -16,6 +18,7 @@ export function VisualizationModeControl({
   mode,
   contextState,
   satelliteState,
+  satelliteAvailable = true,
   onModeChange,
   isOpen: controlledIsOpen,
   onToggle: controlledOnToggle,
@@ -89,7 +92,7 @@ export function VisualizationModeControl({
             <span className="option-subtitle">Fond neutre</span>
           </button>
 
-          <button
+          {satelliteAvailable && <button
             type="button"
             className={`basemap-option ${mode === "satellite" ? "selected" : ""}`}
             role="menuitemradio"
@@ -102,7 +105,7 @@ export function VisualizationModeControl({
             <span className="radio-indicator">{mode === "satellite" ? "●" : "○"}</span>
             <span className="option-title">Satellite (Esri)</span>
             <span className={`status-dot dot-${satelliteState}`} title={`État : ${satelliteState}`} />
-          </button>
+          </button>}
         </div>
       )}
     </div>

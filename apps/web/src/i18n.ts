@@ -7,6 +7,7 @@ const INS_LABELS_FR: Record<string, string> = {
   population_age_15_64: "Population de 15 à 64 ans",
   population_age_65_plus: "Population de 65 ans et plus",
   population_total: "Population totale",
+  population_growth_2014_2024: "Évolution de la population 2014–2024",
   activity_rate: "Taux d’activité",
   unemployment_rate: "Taux de chômage",
   household_size_avg: "Taille moyenne des ménages",
@@ -21,6 +22,8 @@ export function insLabelFr(id: string, fallback: string): string {
 }
 
 export const INS_PALETTES: Record<string, string[]> = {
+  // Diverging: decline in red, growth in blue.
+  population_growth_2014_2024: ["#b2182b", "#f4a582", "#f7f7f7", "#92c5de", "#2166ac"],
   female_population: ["#fff1f7", "#fbcfe8", "#f472b6", "#db2777", "#831843"],
   internet_usage_rate: ["#ecfeff", "#a5f3fc", "#22d3ee", "#0891b2", "#164e63"],
   household_size_avg: ["#fffbeb", "#fde68a", "#fbbf24", "#d97706", "#78350f"],

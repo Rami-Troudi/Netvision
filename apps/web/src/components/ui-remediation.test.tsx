@@ -70,19 +70,20 @@ describe("StartupLoader readiness semantics", () => {
     ],
   };
 
-  it("keeps a failed preparation visible and prevents entry", async () => {
+  it("opens a usable map when only the backend preparation of optional data failed", async () => {
+    vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(failedStatus)));
     const onComplete = vi.fn();
 
     await render(
       <StartupLoader apiUrl="/api" readiness={readyClientReadiness()} onBootstrapComplete={onComplete} />,
     );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ENTRY_TRANSITION_MS + 50);
+    });
 
-    const overlay = container.querySelector<HTMLElement>("[data-bootstrap-state='failed']");
-    expect(overlay).not.toBeNull();
-    expect(container.textContent).toContain("Préparation interrompue");
-    expect(container.querySelector(".launch-enter-button")).toBeNull();
-    expect(onComplete).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Préparation interrompue");
+    expect(onComplete).toHaveBeenCalledOnce();
   });
 
   it("automatically reveals the app when authoritative readiness is reached", async () => {
@@ -293,7 +294,7 @@ describe("Remediated Map UI Hierarchy", () => {
     expect(container.querySelector("aside.layer-explorer-dock")?.classList.contains("collapsed")).toBe(true);
   });
 
-  it("exposes a quiet Radio placeholder without experimental KPI controls", async () => {
+  it("hides the Radio tab when no radio publication is available", async () => {
     localStorage.clear();
     await render(
       <LayerExplorer
@@ -303,12 +304,8 @@ describe("Remediated Map UI Hierarchy", () => {
         onChangeOpacity={vi.fn()}
       />,
     );
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Radio — espace futur"]')?.click());
-    expect(container.querySelector('[data-testid="radio-placeholder"]')).not.toBeNull();
-    expect(container.textContent).toContain("Analyse radio");
-    expect(container.textContent).not.toContain("Performance");
-    expect(container.textContent).not.toContain("KPI");
-    expect(container.textContent).not.toContain("Cellules");
+    expect(container.querySelector('[aria-label="Espace Radio"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Radio — espace futur"]')).toBeNull();
   });
 
   it("renders the Radio workspace body when one is provided", async () => {

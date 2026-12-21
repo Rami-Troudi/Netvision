@@ -1,0 +1,5 @@
+# Host installs and builds must never overwrite the image's own Linux install.
+**/node_modules
+**/dist
+**/.venv
+.git

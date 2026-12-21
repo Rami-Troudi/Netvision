@@ -77,7 +77,7 @@ export function StartupLoader({
   }, []);
 
   const preparationFailed = status?.state === "FAILED" || status?.state === "DEGRADED";
-  const hasError = Boolean(visualError || requestError || preparationFailed);
+  const hasError = Boolean(visualError || requestError);
   const presentation = deriveLaunchPresentation({
     status,
     readiness,

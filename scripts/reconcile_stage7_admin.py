@@ -679,6 +679,7 @@ def main() -> int:
 
     geometry_issues: list[dict[str, Any]] = []
     geom_map = {feature["properties"]["code"]: shape(feature["geometry"]) for feature in geojson_features}
+    by_code = {row["code"]: row for row in geometry_rows}
     feature_by_code = {feature["properties"]["code"]: feature for feature in geojson_features}
 
     reconstructed_delegations = 0

@@ -75,3 +75,15 @@ def test_prepared_cache_uses_one_rasters_directory(tmp_path: Path) -> None:
 
     middleware = DiskCacheMiddleware(app, cache_dir=str(tmp_path))
     assert middleware.cache_dir == tmp_path / "rasters"
+
+
+def test_local_store_maps_approved_uri_and_blocks_escape(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    from smart_capex_raster import main
+
+    monkeypatch.setattr(main.settings, "raster_local_store", str(tmp_path))
+    assert main._dataset_location("s3://bucket/stage4/a.tif") == str(tmp_path.resolve() / "bucket/stage4/a.tif")
+    with pytest.raises(HTTPException):
+        main._dataset_location("s3://../../etc/passwd.tif")

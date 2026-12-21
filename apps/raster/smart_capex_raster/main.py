@@ -87,6 +87,17 @@ def _is_approved_s3_uri(uri: str, approved_bucket: str) -> bool:
     return True
 
 
+def _dataset_location(uri: str) -> str:
+    """Map an approved S3 URI to the local store when one is configured."""
+    if not settings.raster_local_store:
+        return uri
+    root = Path(settings.raster_local_store).resolve()
+    target = (root / uri.removeprefix("s3://")).resolve()
+    if not target.is_relative_to(root):
+        raise HTTPException(status_code=404, detail="artifact not found in approved catalog")
+    return str(target)
+
+
 async def _populate_artifact_cache_from_catalog(
     db_url: str, approved_bucket: str
 ) -> dict[str, ArtifactCatalogEntry]:
@@ -198,7 +209,7 @@ def controlled_dataset(
     entry = _ARTIFACT_CACHE.get(artifact)
     if entry is None:
         raise HTTPException(status_code=404, detail="artifact not found in approved catalog")
-    return entry.uri
+    return _dataset_location(entry.uri)
 
 
 def _canonical_number(value: str) -> str:
@@ -468,7 +479,14 @@ async def live() -> dict[str, str]:
 
 @app.get("/health/ready", response_model=None)
 async def ready() -> dict[str, str] | JSONResponse:
-    """Check that the Stage 1 bootstrap object exists in storage."""
+    """Check that object storage, or the configured local store, is reachable."""
+    if settings.raster_local_store:
+        if (Path(settings.raster_local_store) / settings.s3_bucket).is_dir():
+            return {"status": "ok", "object_storage": "local"}
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unhealthy", "object_storage": "unavailable"},
+        )
     try:
         await asyncio.to_thread(
             _s3_client().head_object,

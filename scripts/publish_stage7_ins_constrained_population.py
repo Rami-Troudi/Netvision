@@ -270,21 +270,28 @@ def build_raster(
 
 
 async def publish_catalog(connection: asyncpg.Connection, output_path: Path, summary: dict[str, object]) -> str:
-    import boto3
-    from botocore.config import Config
-
-    endpoint = os.environ["S3_ENDPOINT_URL"]
     bucket = os.environ.get("S3_BUCKET", "smart-capex-stage1")
-    client = boto3.client(
-        "s3",
-        endpoint_url=endpoint,
-        aws_access_key_id=os.environ["S3_ACCESS_KEY"],
-        aws_secret_access_key=os.environ["S3_SECRET_KEY"],
-        region_name="us-east-1",
-        config=Config(signature_version="s3v4", retries={"max_attempts": 3}),
-    )
     checksum = sha256_file(output_path)
-    client.upload_file(str(output_path), bucket, S3_KEY, ExtraArgs={"Metadata": {"sha256": checksum}})
+    local_store = os.environ.get("RASTER_LOCAL_STORE")
+    if local_store:
+        import shutil
+
+        target = Path(local_store) / bucket / S3_KEY
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(output_path, target)
+    else:
+        import boto3
+        from botocore.config import Config
+
+        client = boto3.client(
+            "s3",
+            endpoint_url=os.environ["S3_ENDPOINT_URL"],
+            aws_access_key_id=os.environ["S3_ACCESS_KEY"],
+            aws_secret_access_key=os.environ["S3_SECRET_KEY"],
+            region_name="us-east-1",
+            config=Config(signature_version="s3v4", retries={"max_attempts": 3}),
+        )
+        client.upload_file(str(output_path), bucket, S3_KEY, ExtraArgs={"Metadata": {"sha256": checksum}})
     uri = f"s3://{bucket}/{S3_KEY}"
     metadata = {
         "storage_uri": uri,

@@ -80,9 +80,10 @@ export function useNetworkOverlay({
   onInspectLocalSite,
   snapshotMonth,
   onInspectSite,
-}: UseNetworkOverlayOptions): { sitesData: NetworkSiteCollection | null; selectedSite: NetworkSiteFeature | null; readiness: NetworkOverlayReadiness } {
+}: UseNetworkOverlayOptions): { sitesData: NetworkSiteCollection | null; selectedSite: NetworkSiteFeature | null; readiness: NetworkOverlayReadiness; networkUnavailable: boolean } {
   const [sitesData, setSitesData] = useState<NetworkSiteCollection | null>(null);
   const [themeSites, setThemeSites] = useState<NetworkSiteFeature[]>([]);
+  const [networkUnavailable, setNetworkUnavailable] = useState(false);
   const [readiness, setReadiness] = useState<NetworkOverlayReadiness>({
     data: { status: "PENDING" },
     clusterSource: { status: "PENDING" },
@@ -176,6 +177,16 @@ export function useNetworkOverlay({
       try {
         const monthQuery = snapshotMonth ? `&month=${encodeURIComponent(snapshotMonth)}` : "";
         const res = await fetch(`${apiUrl}/v1/network/sites?_t=${Date.now()}${monthQuery}`, { cache: "no-store" });
+        if (res.status === 404 || res.status === 503) {
+          // No network is published on this server: the map stays usable and
+          // the sites layer is hidden rather than blocking startup.
+          if (!cancelled) {
+            setNetworkUnavailable(true);
+            const unpublished = { status: "FAILED_OPTIONAL" as const, detail: "Aucun réseau publié" };
+            setReadiness({ data: unpublished, clusterSource: unpublished, rawSource: unpublished, initialCoverage: unpublished });
+          }
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const responseReceivedAt = performance.now();
         const data = (await res.json()) as NetworkSiteCollection;
@@ -902,5 +913,5 @@ export function useNetworkOverlay({
     }
   }, [mapRef, mapReady, networkFilters.theme, networkFilters.themeBand, themeSites]);
 
-  return { sitesData, selectedSite, readiness };
+  return { sitesData, selectedSite, readiness, networkUnavailable };
 }

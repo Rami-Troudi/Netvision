@@ -16,6 +16,9 @@ interface CommandPaletteProps {
   onMapModeChange?: (mode: MapMode) => void;
   onToolModeChange?: (mode: InteractionMode) => void;
   onResetWorkspace?: () => void;
+  /** Layer ids whose data is not published here; their quick actions are hidden. */
+  unavailableLayerIds?: ReadonlySet<string>;
+  satelliteAvailable?: boolean;
 }
 
 type PaletteAction = {
@@ -37,6 +40,8 @@ export function CommandPalette({
   onMapModeChange,
   onToolModeChange,
   onResetWorkspace,
+  unavailableLayerIds,
+  satelliteAvailable = true,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [adminResults, setAdminResults] = useState<AdminUnit[]>([]);
@@ -89,17 +94,21 @@ export function CommandPalette({
   }, [apiUrl, isOpen, query]);
 
   // Preset quick actions
-  const quickActions: PaletteAction[] = [
-    { id: "layer-pop-raster", type: "action", title: "Population — raster GHS-POP", category: "Couche", onExecute: () => { onToggleLayer?.("ghsl-pop-2025"); onClose(); } },
-    { id: "layer-pop-dots", type: "action", title: "Population — points statistiques", category: "Couche", onExecute: () => { onToggleLayer?.("ghsl-pop-dots-2025"); onClose(); } },
-    { id: "layer-roads", type: "action", title: "Routes — afficher ou masquer", category: "Couche", onExecute: () => { onToggleLayer?.("roads"); onClose(); } },
+  const allQuickActions: (PaletteAction & { layerId?: string })[] = [
+    { id: "layer-pop-raster", type: "action", title: "Population — raster GHS-POP", category: "Couche", layerId: "ghsl-pop-2025", onExecute: () => { onToggleLayer?.("ghsl-pop-2025"); onClose(); } },
+    { id: "layer-pop-dots", type: "action", title: "Population — points statistiques", category: "Couche", layerId: "ghsl-pop-dots-2025", onExecute: () => { onToggleLayer?.("ghsl-pop-dots-2025"); onClose(); } },
+    { id: "layer-roads", type: "action", title: "Routes — afficher ou masquer", category: "Couche", layerId: "roads", onExecute: () => { onToggleLayer?.("roads"); onClose(); } },
     { id: "mode-plan", type: "action", title: "Fond Plan", category: "Outil", onExecute: () => { onMapModeChange?.("plan"); onClose(); } },
+    { id: "mode-territory", type: "action", title: "Fond Territoire", category: "Outil", onExecute: () => { onMapModeChange?.("territory"); onClose(); } },
     { id: "mode-satellite", type: "action", title: "Fond Satellite", category: "Outil", onExecute: () => { onMapModeChange?.("satellite"); onClose(); } },
     { id: "tool-distance", type: "action", title: "Mesurer une distance", category: "Outil", onExecute: () => { onToolModeChange?.("distance"); onClose(); } },
     { id: "tool-area", type: "action", title: "Mesurer une surface", category: "Outil", onExecute: () => { onToolModeChange?.("area"); onClose(); } },
     { id: "tool-buffer", type: "action", title: "Créer un tampon", category: "Outil", onExecute: () => { onToolModeChange?.("buffer"); onClose(); } },
     { id: "workspace-reset", type: "action", title: "Réinitialiser l’espace cartographique", category: "Outil", onExecute: () => { onResetWorkspace?.(); onClose(); } },
   ];
+
+  const quickActions = allQuickActions.filter((action) =>
+    !(action.layerId && unavailableLayerIds?.has(action.layerId)) && !(action.id === "mode-satellite" && !satelliteAvailable));
 
   const filteredActions = query.trim()
     ? quickActions.filter((a) => a.title.toLowerCase().includes(query.toLowerCase()))

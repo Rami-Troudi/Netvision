@@ -197,9 +197,11 @@ export function getActivity(
 }
 
 export function deriveLaunchPresentation(input: LaunchReadinessInput): LaunchPresentationSnapshot {
+  // A failed or degraded backend preparation only means some optional datasets
+  // are missing. It must not lock the user out of a map that works.
   const preparationFailed = input.status?.state === "FAILED" || input.status?.state === "DEGRADED";
-  const hasError = input.hasError || preparationFailed || hasBlockingReadinessFailure(input.readiness);
-  const backendReady = input.status?.ready === true && !preparationFailed;
+  const hasError = input.hasError || hasBlockingReadinessFailure(input.readiness);
+  const backendReady = input.status?.ready === true || preparationFailed;
   const fullyReady = backendReady && isBlockingReadinessReady(input.readiness) && !hasError;
   const canEnter = fullyReady;
 
