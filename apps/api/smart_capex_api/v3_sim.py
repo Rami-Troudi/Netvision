@@ -213,17 +213,31 @@ def solve_loads(
     sig = np.array([signal[k] for k in keys], dtype=float)
     nse = np.array([noise[k] for k in keys], dtype=float)
     first = start or {}
-    rho = np.array([first.get(k, 0.5) for k in keys], dtype=float)
+    rho0 = np.array([first.get(k, 0.5) for k in keys], dtype=float)
+    rho, it, residual, ok = _fixed_point(t, cap, sig, nse, mat, rho0, slope)
+    return dict(zip(keys, rho.tolist(), strict=True)), it, residual, ok
+
+
+def _fixed_point(
+    t: np.ndarray,
+    cap: np.ndarray,
+    sig: np.ndarray,
+    nse: np.ndarray,
+    mat: np.ndarray,
+    rho: np.ndarray,
+    slope: float,
+) -> tuple[np.ndarray, int, float, bool]:
+    """Jacobi iteration of rho = demand / (bandwidth * SE(SINR(rho)))."""
     residual = float("inf")
     for it in range(1, MAX_ITER + 1):
         sinr = sig / np.maximum(nse + mat @ rho, 1e-12)
         se = np.maximum(np.minimum(SE_MAX, slope * np.log2(1.0 + np.maximum(sinr, 0.0))), 1e-3)
         nxt = np.minimum(1.0, np.maximum(RHO_MIN, t / (cap * se)))
-        residual = float(np.max(np.abs(nxt - rho))) if n else 0.0
+        residual = float(np.max(np.abs(nxt - rho))) if len(rho) else 0.0
         rho = nxt
         if residual < TOL:
-            return dict(zip(keys, rho.tolist(), strict=True)), it, residual, True
-    return dict(zip(keys, rho.tolist(), strict=True)), MAX_ITER, residual, False
+            return rho, it, residual, True
+    return rho, MAX_ITER, residual, False
 
 
 def _sinr(k: str, rho: Mapping[str, float], signal, noise, coupling) -> float:
@@ -290,7 +304,13 @@ class Simulator:
             noise[k] = max(total - interf * scale, MIN_NOISE_SHARE * total)
         unit = {k: 1.0 for k in nodes}
         sinr0 = {k: _sinr(k, rho0, unit, noise, coupling_base) for k in nodes}
-        hit = self._day_cache[key] = (obs, rho0, coupling_base, noise, sinr0)
+        keys = list(nodes)
+        index = {k: i for i, k in enumerate(keys)}
+        base = np.zeros((len(keys), len(keys)))
+        for k, row in coupling_base.items():
+            for j, v in row.items():
+                base[index[k], index[j]] = v
+        hit = self._day_cache[key] = (obs, rho0, coupling_base, noise, sinr0, base)
         return hit
 
     # -- cluster -----------------------------------------------------------
@@ -461,17 +481,15 @@ class Simulator:
         share_used: list[float] = []
 
         for day in series_days:
-            obs, rho0, coupling_base, noise, sinr0 = self._calibrate(layout_key, day, nodes, rel)
+            obs, rho0, coupling_base, noise, sinr0, base = self._calibrate(
+                layout_key, day, nodes, rel
+            )
             signal = {k: n.power_lin * n.signal_scale for k, n in nodes.items()}
             bw = {k: n.bw for k, n in nodes.items()}
             demand0 = {k: rho0[k] * bw[k] * _se(sinr0[k]) for k in nodes}
-            coupling = {
-                dst: {
-                    src: v * nodes[src].power_lin * nodes[src].interference_scale
-                    for src, v in m.items()
-                }
-                for dst, m in coupling_base.items()
-            }
+            keys = list(nodes)
+            src_scale = np.array([nodes[k].power_lin * nodes[k].interference_scale for k in keys])
+            coupling = base * src_scale[None, :]
 
             # Move offered load according to the action.
             demand = dict(demand0)
@@ -524,9 +542,20 @@ class Simulator:
             for k, v in moved_to.items():
                 demand[k] = demand.get(k, 0.0) + v
 
-            rho1, it, res, ok = solve_loads(
-                demand, bw, signal, noise, coupling, start=rho0, slope=slope
+            sig_v = np.array([signal[k] for k in keys])
+            noise_v = np.array([noise[k] for k in keys])
+            rho_v, it, res, ok = _fixed_point(
+                np.array([demand.get(k, 0.0) for k in keys]),
+                np.array([bw[k] for k in keys]),
+                sig_v,
+                noise_v,
+                coupling,
+                np.array([rho0[k] for k in keys]),
+                slope,
             )
+            rho1 = dict(zip(keys, rho_v.tolist(), strict=True))
+            sinr1_v = sig_v / np.maximum(noise_v + coupling @ rho_v, 1e-12)
+            sinr1 = dict(zip(keys, sinr1_v.tolist(), strict=True))
             converged += ok
             max_it = max(max_it, it)
             max_res = max(max_res, res)
@@ -538,7 +567,7 @@ class Simulator:
                 before[k].append(b)
                 after[k].append(a)
                 se_b = _se(sinr0[k])
-                se_a = _se(_sinr(k, rho1, signal, noise, coupling))
+                se_a = _se(sinr1[k])
                 if row is not None and row.throughput_kbps is not None and row.users:
                     users_a = row.users * (demand[k] / demand0[k] if demand0[k] > 0 else 1.0)
                     free_b = max(0.04, 1 - 0.9 * rho0[k])
