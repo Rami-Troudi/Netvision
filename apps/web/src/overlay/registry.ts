@@ -435,7 +435,7 @@ export const STAGE4_OVERLAYS: readonly OverlayDefinition[] = [
       versionDate: "2022",
       status: "remote_sensing",
       acquisitionStatus: "acquired",
-      notes: "Digital Surface Model at ~30m resolution, acquired from Copernicus Data Space and published through the governed raster catalog. Open Copernicus license.",
+      notes: "Digital Surface Model at ~30m resolution, from the Copernicus open data bucket on AWS. © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.",
     },
     legend: {
       title: "Élévation (Copernicus DEM)",

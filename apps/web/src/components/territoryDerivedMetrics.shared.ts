@@ -12,6 +12,7 @@ export const THEME_LABELS: Record<string, string> = {
   demographics: "Densité et évolution 2014–2024",
   settlement: "Bâti",
   roads: "Voirie",
+  terrain: "Relief",
 };
 
 const UNIT_LABELS: Record<string, string> = {
@@ -27,6 +28,7 @@ const UNIT_LABELS: Record<string, string> = {
   "dwellings/built-km²": "logements/km² bâti",
   "persons/household": "pers./ménage",
   ratio: "",
+  degrees: "°",
 };
 
 export function formatDerivedMetric(metric: Pick<DerivedMetric, "metric_id" | "value" | "unit">): string {

@@ -129,13 +129,11 @@ publish stage4-ghsl-builts-2025-v1 stage4.ghsl.builts.r2023a stage4/ghsl/ghs_bui
 publish stage4-ghsl-smod-2025-v2 stage4.ghsl.smod.r2023a stage4/ghsl/ghs_smod_2025_v2.tif 2025-01-01
 publish stage4-esa-worldcover-2021-v1 stage4.esa.worldcover.2021 stage4/worldcover/esa_worldcover_2021.tif 2021-01-01
 
-if [[ -n "${CDSE_S3_ACCESS_KEY:-}" && -n "${CDSE_S3_SECRET_KEY:-}" ]]; then
-  log "acquiring official Copernicus DEM GLO-30 products with configured S3 secrets"
-  docker compose exec -T -e CDSE_S3_ACCESS_KEY -e CDSE_S3_SECRET_KEY -w /stage4-data raster \
-    env STAGE4_PHASE2_DIR=/stage4-data uv run --project /app --no-sync \
-    python /stage4-data/scripts/download_copdem.py \
+log "acquiring Copernicus DEM GLO-30 from the open AWS bucket (no account needed)"
+if docker compose exec -T -w /stage4-data raster uv run --project /app --no-sync \
+    python /stage4-data/scripts/download_copdem_open.py \
       --output /stage4-data/raw/copdem \
-      --manifest-out /stage4-data/manifests/copdem_source_manifest.json
+      --manifest /stage4-data/manifests/copdem_source_manifest.json; then
   cutline="$PHASE2_DIR/work/tunisia-processing-boundary.geojson"
   mkdir -p "$(dirname "$cutline")"
   curl -fsS "$API_URL/api/v1/evidence/tunisia-boundary" -o "$cutline"
@@ -144,8 +142,13 @@ if [[ -n "${CDSE_S3_ACCESS_KEY:-}" && -n "${CDSE_S3_SECRET_KEY:-}" ]]; then
     --product copdem --tunisia-cutline /stage4-data/work/tunisia-processing-boundary.geojson
   publish stage4-copdem-glo30-v1 stage4.copernicus.dem.glo30 stage4/copdem/copdem_glo30.tif 2024-07-01
   publish stage4-copdem-hillshade-v1 stage4.copernicus.dem.glo30 stage4/copdem/copdem_hillshade.tif 2024-07-01
+  log "encoding the elevation for the 3D relief"
+  docker compose exec -T -w /stage4-data raster uv run --project /app --no-sync \
+    python /stage4-data/scripts/build_terrain_rgb.py \
+    /stage4-data/final/stage4-copdem-glo30-v1.tif /stage4-data/final/stage4-copdem-terrain-rgb-v1.tif
+  publish stage4-copdem-terrain-rgb-v1 stage4.copernicus.dem.glo30 stage4/copdem/copdem_terrain_rgb.tif 2024-07-01
 else
-  log "Copernicus remains deferred: generate CDSE S3 secrets and export CDSE_S3_ACCESS_KEY/CDSE_S3_SECRET_KEY"
+  log "Copernicus elevation could not be downloaded; the relief layers stay hidden until the next run"
 fi
 
 log "restarting raster so its catalog-backed artifact cache includes the four published COGs"

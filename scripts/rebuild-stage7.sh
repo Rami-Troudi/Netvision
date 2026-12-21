@@ -275,7 +275,7 @@ if [[ -f "$BUNDLE_ROOT/data/stage4/phase2/final/stage4-copdem-glo30-v1.tif" ]]; 
     --output-dir external/phase7/terrain \
     --expected-sha256 "$dem_sha"
 elif [[ "$STRICT" == "1" ]]; then
-  fail "Copernicus DEM is required in strict mode; provide CDSE credentials or a verified existing COG"
+  fail "Copernicus DEM is required in strict mode; rerun scripts/prepare-stage4-data.sh or provide a verified existing COG"
 else
   log "Copernicus DEM is deferred; terrain metrics remain unavailable"
 fi

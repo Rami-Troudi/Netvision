@@ -2284,7 +2284,7 @@ PHASE2_RASTER_DEFINITIONS = [
         "native_zoom_range": [5, 14],
         "prepared_zoom_range": [5, 12],
         "display_zoom_range": [5, 16],
-        "deferred_reason": "Copernicus Data Space access credentials required",
+        "deferred_reason": "Copernicus elevation not loaded yet",
         "default_render": {
             "rescale": [0, 1544],
             "colormap_name": "terrain",
