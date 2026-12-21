@@ -83,6 +83,7 @@ from .network_performance import (
     parse_metric_number,
 )
 from .observability import configure_observability
+from .radio_api import register_radio_routes
 
 logger = logging.getLogger(__name__)
 _RECENT_TELEMETRY: deque[dict[str, Any]] = deque(maxlen=2000)
@@ -3058,6 +3059,7 @@ async def _generated_revision(pool: asyncpg.Pool, revision: str) -> bool:
     return flag == "true"
 
 
+register_radio_routes(app, ensure_pool, _generated_revision)
 
 
 async def _real_performance_periods(pool: asyncpg.Pool, revision: str) -> list[str]:

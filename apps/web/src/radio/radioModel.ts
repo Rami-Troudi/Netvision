@@ -24,7 +24,7 @@ export const RADIO_METRIC_LABELS: Record<RadioMetricKey, string> = {
  */
 export const RADIO_THRESHOLDS = {
   prbCongested: 80,
-  throughputLow: 3,
+  throughputLow: { "4G": 3, "5G": 10 },
   usersHigh: 2.5,
   prbWatch: 70,
 } as const;
@@ -97,11 +97,11 @@ export interface PerformanceCollection {
 const finite = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-export function classifyCell(prb: number | null, throughput: number | null, users: number | null): CellState {
+export function classifyCell(prb: number | null, throughput: number | null, users: number | null, technology: RadioTechnology = "4G"): CellState {
   if (prb === null) return "no_data";
   const t = RADIO_THRESHOLDS;
   if (prb > t.prbCongested) {
-    const lowThroughput = throughput !== null && throughput < t.throughputLow;
+    const lowThroughput = throughput !== null && throughput < t.throughputLow[technology];
     const manyUsers = users !== null && users > t.usersHigh;
     return lowThroughput && manyUsers ? "congested" : "high_load";
   }
@@ -109,7 +109,7 @@ export function classifyCell(prb: number | null, throughput: number | null, user
 }
 
 /** Join the per-metric collections on the cell key into one record per cell. */
-export function buildCells(collections: Partial<Record<RadioMetricKey, PerformanceCollection>>): RadioCell[] {
+export function buildCells(collections: Partial<Record<RadioMetricKey, PerformanceCollection>>, technology: RadioTechnology = "4G"): RadioCell[] {
   const base = collections.dl_prb ?? Object.values(collections).find(Boolean);
   if (!base) return [];
   const lookup = (key: RadioMetricKey) => {
@@ -138,7 +138,7 @@ export function buildCells(collections: Partial<Record<RadioMetricKey, Performan
         users,
         cqi: values.reported_cqi.get(feature.id) ?? null,
         traffic: values.dl_traffic.get(feature.id) ?? null,
-        state: classifyCell(prb, throughput, users),
+        state: classifyCell(prb, throughput, users, technology),
         isSynthetic,
       };
     });

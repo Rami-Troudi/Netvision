@@ -1,3 +1,4 @@
+import { exclusionReason, recommendationsUrl } from "./recommendationsApi";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -88,5 +89,20 @@ describe("helpers", () => {
     const fc = sectorFeatures(cells);
     expect(fc.features).toHaveLength(3);
     expect(fc.features[0].geometry.coordinates[0][0]).toEqual([10, 36]);
+  });
+});
+
+describe("published recommendations", () => {
+  it("uses the 5G throughput limit for 5G cells", () => {
+    expect(classifyCell(85, 8, 3, "5G")).toBe("congested");
+    expect(classifyCell(85, 8, 3, "4G")).toBe("high_load");
+  });
+
+  it("builds the filter query and explains exclusions", () => {
+    expect(recommendationsUrl("/api", "4G", "P0", "", 25)).toBe("/api/v1/radio/recommendations?technology=4G&limit=25&priority=P0");
+    const base = { chronic: true, priority: "P1" as const, congested_days: 9, days_observed: 28, prb_p95: 95, ue_affected: 5, gb_lost_month: 50, overshoot: false, coverage_limited: false, core_limited: false };
+    expect(exclusionReason(base)).toBeNull();
+    expect(exclusionReason({ ...base, core_limited: true })).toContain("cœur de réseau");
+    expect(exclusionReason({ ...base, chronic: false, congested_days: 2 })).toContain("2 jour(s) sur 28");
   });
 });

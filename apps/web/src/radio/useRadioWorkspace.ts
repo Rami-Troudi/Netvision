@@ -45,11 +45,13 @@ export function useRadioWorkspace(apiUrl: string, active: boolean) {
   const [cellsResult, setCellsResult] = useState<CellsResult | null>(null);
 
   useEffect(() => {
-    if (!active || metadataResult) return;
+    // Metadata is fetched up front (one small call) so the Radio tab can be
+    // hidden when no radio publication exists on this server.
+    if (metadataResult) return;
     const controller = new AbortController();
     fetch(`${apiUrl}/v1/network/performance/metadata`, { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
-        if (res.status === 404) {
+        if (res.status === 404 || res.status === 503) {
           const detail = (await res.json().catch(() => null))?.detail;
           setMetadataResult({ state: "unavailable", metadata: null, error: detail ?? "Aucune publication radio disponible." });
           return;
@@ -62,7 +64,7 @@ export function useRadioWorkspace(apiUrl: string, active: boolean) {
         setMetadataResult({ state: "failed", metadata: null, error: err instanceof Error ? err.message : String(err) });
       });
     return () => controller.abort();
-  }, [active, apiUrl, metadataResult]);
+  }, [apiUrl, metadataResult]);
 
   const metadata = metadataResult?.metadata ?? null;
   const periods = useMemo(() => metadata?.periods ?? [], [metadata]);
@@ -88,7 +90,7 @@ export function useRadioWorkspace(apiUrl: string, active: boolean) {
           setCellsResult({ key: requestKey, state: "unavailable", cells: [], error: "La charge PRB n’est pas publiée pour cette technologie." });
           return;
         }
-        setCellsResult({ key: requestKey, state: "ready", cells: buildCells(collections), error: null });
+        setCellsResult({ key: requestKey, state: "ready", cells: buildCells(collections, tech as RadioTechnology), error: null });
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;

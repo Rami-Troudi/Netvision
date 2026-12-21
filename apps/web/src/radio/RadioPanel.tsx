@@ -9,10 +9,12 @@ import {
   formatNumber,
   type CellState,
 } from "./radioModel";
+import { RadioRecommendations } from "./RadioRecommendations";
 import type { RadioMapMode } from "./useRadioMapLayers";
 import type { RadioWorkspace } from "./useRadioWorkspace";
 
 interface RadioPanelProps {
+  apiUrl: string;
   workspace: RadioWorkspace;
   mapMode: RadioMapMode;
   onMapModeChange: (mode: RadioMapMode) => void;
@@ -41,6 +43,7 @@ function HealthGauge({ value }: { value: number | null }) {
 }
 
 export function RadioPanel({
+  apiUrl,
   workspace,
   mapMode,
   onMapModeChange,
@@ -147,7 +150,7 @@ export function RadioPanel({
           <div><dt>Utilisateurs actifs moyens</dt><dd>{formatNumber(summary.avgUsers, 1)}</dd></div>
           <div><dt>CQI moyen</dt><dd>{formatNumber(summary.avgCqi, 1)}</dd></div>
         </dl>
-        <p className="radio-footnote">Unités selon le contrat source ; règle de congestion : PRB &gt; {RADIO_THRESHOLDS.prbCongested} %, débit &lt; {RADIO_THRESHOLDS.throughputLow} Mbps, utilisateurs &gt; {RADIO_THRESHOLDS.usersHigh}.</p>
+        <p className="radio-footnote">Unités selon le contrat source ; règle de congestion : PRB &gt; {RADIO_THRESHOLDS.prbCongested} %, débit &lt; {RADIO_THRESHOLDS.throughputLow[workspace.technology]} Mbps, utilisateurs &gt; {RADIO_THRESHOLDS.usersHigh}.</p>
       </section>
 
       <section className="radio-card" aria-labelledby="radio-impact-title">
@@ -159,6 +162,8 @@ export function RadioPanel({
         </div>
         <button type="button" className="radio-link-button" onClick={onOpenAnalytics}>Ouvrir les analyses réseau</button>
       </section>
+
+      <RadioRecommendations apiUrl={apiUrl} technology={workspace.technology} selectedCellId={selectedCellId} onSelectCell={onSelectCell} />
 
       <section className="radio-card" aria-labelledby="radio-filter-title">
         <h4 id="radio-filter-title">Filtrer par état</h4>
@@ -196,7 +201,7 @@ export function RadioPanel({
           </ul>
         )}
       </section>
-      <p className="radio-footnote">Positions et orientations des secteurs schématiques : l’azimut n’est pas disponible dans l’inventaire.</p>
+      <p className="radio-footnote">Positions et orientations des secteurs schématiques sur la carte. Les réglages connus (azimut, tilt, puissance) figurent dans la fiche de la cellule.</p>
     </div>
   );
 }
