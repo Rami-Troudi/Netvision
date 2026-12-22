@@ -151,10 +151,12 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
               ))}
             </tbody>
           </table>
+          {learned.warning && <p className="radio-footnote v3-sim-warn" role="alert">{learned.warning}</p>}
+          {learned.action_id === "neighbour_offload" && <p className="radio-footnote">PRB moyen sur toutes les heures, pas à l’heure chargée. La charge reçue par les voisines n’est pas prédite.</p>}
           <p className="radio-footnote">
             {learned.validated === false
               ? "Estimation non validée : effet moyen par degré observé entre secteurs, sans changement de tilt réel pour le vérifier. "
-              : `Appris sur des cas réels avant/après (LightGBM), erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test. `}
+              : `Méthode testée sur des cas réels avant/après, erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test. `}
             Le modèle ne prédit ni le débit, ni les jours congestionnés, ni la chance de résoudre.
             {learned.notes.length ? ` ${learned.notes.join(" · ")}.` : ""}
           </p>

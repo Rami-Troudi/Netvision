@@ -331,6 +331,8 @@ export interface V3LearnedResult {
   /** False for an estimate that no real change has confirmed (downtilt). */
   validated?: boolean;
   notes: string[];
+  /** Why this number deserves extra care, if it does. */
+  warning?: string | null;
   is_synthetic: boolean;
 }
 
@@ -341,7 +343,7 @@ export function isLearned(res: V3SimResult | V3LearnedResult): res is V3LearnedR
 /** Which parameter each action exposes in the simulator, with its range and default. */
 export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; auto?: boolean; fallback: number } | null> = {
   interband_balancing: { key: "share", label: "Utilisateurs déplacés", min: 0.05, max: 0.9, step: 0.05, unit: "%", fallback: 0.4 },
-  neighbour_offload: { key: "share", label: "Charge déplacée", min: 0.05, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.2 },
+  neighbour_offload: { key: "share", label: "Utilisateurs qui partent", min: 0.1, max: 0.8, step: 0.05, unit: "%", fallback: 0.2 },
   uptilt_facing: { key: "tilt_delta_deg", label: "Uptilt de la cellule en face", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },
   downtilt: { key: "tilt_delta_deg", label: "Downtilt", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },
   tilt_power: { key: "power_delta_db", label: "Puissance", min: -3, max: 6, step: 0.5, unit: "dB", fallback: 3 },

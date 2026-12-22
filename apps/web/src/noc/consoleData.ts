@@ -208,6 +208,8 @@ export interface ConsoleSimResult {
   verdict: string;
   /** Monthly average load only: the model's test error, or null for an estimate never tested. */
   learnedError?: number | null;
+  /** Why this number deserves extra care, if it does. */
+  warning?: string;
 }
 
 /** Monthly average load of the target and the cells around it, learned from past cases. */
@@ -224,8 +226,9 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
     netUsers: 0,
     affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before, before: c.prb_before, after: c.prb_after })),
     newlyCongested: [],
-    verdict: `Monthly average load ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
+    verdict: `${res.action_id === "neighbour_offload" ? "Average load" : "Monthly average load"} ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
     learnedError: res.validated === false ? null : res.error_points,
+    ...(res.warning ? { warning: toEnglish(res.warning) } : {}),
   };
 }
 

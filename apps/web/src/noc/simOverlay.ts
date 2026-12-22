@@ -23,10 +23,10 @@ export function simCells(cellKey: string, result: ConsoleSimResult): SimCell[] {
 
 export const loadChange = (c: Pick<SimCell, "before" | "after">) => `${c.before.toFixed(0)}% to ${c.after.toFixed(0)}%`;
 
-/** What the banner may say: two actions predict nothing about the neighbors. */
+/** What the banner may say: three actions predict nothing about the neighbors. */
 export function affectedText(action: string, count: number): string {
   if (action === "interband_balancing") return "Load before to after on this cell. The other bands of the sector are listed in the result.";
-  if (action === "downtilt") return "Load before to after on this cell. Neighbors are not predicted.";
+  if (action === "downtilt" || action === "neighbour_offload") return "Load before to after on this cell. Neighbors are not predicted.";
   return count ? `${count} neighbor${count > 1 ? "s" : ""} affected. Load before to after, largest change per sector.` : "No neighbor affected";
 }
 

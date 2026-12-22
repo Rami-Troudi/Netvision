@@ -60,6 +60,7 @@ class CapexPrediction:
     """Mean absolute PRB error in the test on unseen areas; None when never tested."""
     notes: list[str] = field(default_factory=list)
     validated: bool = True
+    warning: str | None = None
 
 
 class CapexModel:

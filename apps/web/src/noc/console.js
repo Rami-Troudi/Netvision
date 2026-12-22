@@ -932,7 +932,7 @@ const signedNumber = (value, decimals = 1) => `${value > 0 ? '+' : ''}${formatNu
 /** Before and after for one simulated action, shared by both simulator panels. */
 function renderSimulationResult(container, canvasId, result) {
     const { before, after } = result;
-    // Added carrier, new site, balancing and tilt: only the monthly load is predicted.
+    // Added carrier, new site, balancing, offload and tilt: only the monthly load is predicted.
     const learned = result.learnedError !== undefined;
     const side = (label, kpi) => `
         <div>
@@ -948,13 +948,14 @@ function renderSimulationResult(container, canvasId, result) {
         ${result.learnedError == null ? `<div class="action-unproven">${learned ? 'Not validated: no real tilt change was available to check it.' : 'Simulator estimate, not validated on real changes.'}</div>` : ''}
         <div class="action-comparison">${side('Before', before)}<div class="action-arrow">→</div>${side('After', after)}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
+        ${result.warning ? `<div class="action-warning">${escapeHtml(result.warning)}</div>` : ''}
         ${learned ? '' : `<div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>`}
         ${result.newlyCongested.length ? `<div class="action-warning">Overloads ${result.newlyCongested.map(escapeHtml).join(', ')}</div>` : ''}
         ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? 'Other bands of the sector' : 'Neighbors affected'}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}%</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
         ${learned
             ? result.learnedError === null
                 ? '<div class="action-note">Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.</div>'
-                : `<div class="action-note">Learned from real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points in testing. Throughput and congested days are not predicted.</div>`
+                : `<div class="action-note">Tested on real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points. ${result.action === 'neighbour_offload' ? 'This is the average over all hours, not the busy hour. The load added to the neighbors, throughput' : 'Throughput'} and congested days are not predicted.</div>`
             : `<div class="action-chart-wrap"><canvas id="${canvasId}"></canvas></div>
         <div class="action-note">Load and throughput are for ${escapeHtml(state.timeIndex[state.currentTimeIndex]?.timestamp || '')}.</div>`}
     `);
@@ -1096,8 +1097,8 @@ function buildActionParamsUI(actionId) {
     container.dataset.action = actionId;
     const param = V3_SIM_PARAMS[actionId];
     const scale = param?.unit === '%' ? 100 : 1;
-    // The balancing model needs the share of users moved; it has no automatic setting.
-    const required = actionId === 'interband_balancing';
+    // These need the share of users that leaves the cell; they have no automatic setting.
+    const required = ['interband_balancing', 'neighbour_offload'].includes(actionId);
     const capex = ['add_band', 'add_sector', 'new_site'].includes(actionId);
     container.innerHTML = sanitizeRichHtml(`
         <div class="action-info-box">
@@ -1121,7 +1122,7 @@ const PARAM_LABELS = Object.freeze({
     uptilt_facing: 'Uptilt of the facing cell',
     tilt_power: 'Power change',
     interband_balancing: 'Users moved',
-    neighbour_offload: 'Load moved',
+    neighbour_offload: 'Users leaving',
     add_sector: 'Load taken by the new sector',
     new_site: 'Load taken by the new site',
 });
@@ -1130,8 +1131,11 @@ function collectActionParams(actionId) {
     const param = V3_SIM_PARAMS[actionId];
     const raw = document.getElementById('param-value')?.value?.trim();
     if (!param || !raw || !Number.isFinite(Number(raw))) return {};
-    const value = Number(raw) / (param.unit === '%' ? 100 : 1);
-    return { [param.key]: Math.max(param.min, Math.min(param.max, value)) };
+    const scale = param.unit === '%' ? 100 : 1;
+    const value = Math.max(param.min, Math.min(param.max, Number(raw) / scale));
+    // Show the value simulated when the one typed was out of range.
+    document.getElementById('param-value').value = String(Number((value * scale).toFixed(2)));
+    return { [param.key]: value };
 }
 
 function runSimulation(cellName, actionId) {

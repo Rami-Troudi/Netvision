@@ -75,6 +75,13 @@ it("marks a tilt estimate as never tested", () => {
   expect(shown.verdict).toBe("Monthly average load falls by 2.0 points.");
 });
 
+it("passes on the warning of an offload result in English", () => {
+  const res = { method: "learned" as const, action_id: "neighbour_offload", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: 2, notes: [], is_synthetic: false };
+  expect(consoleLearnedResult({ ...res, warning: "Peu de cas réels au-dessus de 80 % de PRB : ce résultat est moins sûr." }).warning).toBe("Few real cases above 80% load: this result is less certain.");
+  expect(consoleLearnedResult({ ...res, warning: null }).warning).toBeUndefined();
+  expect(toEnglish("Pas de prédiction : cette action n’a été testée que pour 10 à 60 % des utilisateurs.")).toBe("No prediction: this action was only tested with 10% to 60% of the users leaving.");
+});
+
 it("translates the reasons for giving no OPEX prediction", () => {
   expect(toEnglish("Pas de prédiction : l’effet de cette action n’est pas validé.")).toBe("No prediction: the effect of this action is not validated.");
   expect(toEnglish("Pas de prédiction : aucun cas réel aussi petit : déplacez au moins 33 % des utilisateurs.")).toBe("No prediction: no real case that small to learn from: move at least 33% of the users.");

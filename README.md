@@ -9,10 +9,11 @@ In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neigh
 OPEX actions show only what real data supports, see `apps/api/smart_capex_api/opex_model.py`:
 
 - Load rebalancing between the bands of a 4G sector is predicted by a LightGBM model learned from real shifts of users between bands. You enter the share of the cell's users to move. Shifts smaller than the real cases are refused.
+- Neighbor offload in 4G and 5G gives the new load of the cell that users leave. You enter the share of users leaving. 4G uses a LightGBM model with linear trees learned from cells that lost users for good; 5G uses load in proportion to users, with no fitted value. The load added to the neighbors is not predicted, and a warning is shown above 80 % PRB, where real cases are rare.
 - Tilt adjustment in 4G is one average effect per degree, seen between sectors with different tilts. It is always shown as not validated.
-- Power, uptilt of the facing site, neighbor offload and every OPEX action in 5G show no number.
+- Power, uptilt of the facing site and every other OPEX action in 5G show no number.
 
-These models are confidential too and are read from the same private folder, which then also holds `sectors.csv` and an `opex` entry in `model.json`.
+These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `sectors_5g.csv` and an `opex` entry in `model.json`.
 
 This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
 

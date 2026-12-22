@@ -1,23 +1,32 @@
-"""What measured data supports for the OPEX actions of a 4G cell.
+"""What measured data supports for the OPEX actions of a cell.
 
 * Balancing between the bands of a sector: gradient boosted decision trees
   (LightGBM, Ke et al., NeurIPS 2017) trained on real, lasting shifts of users
   between bands. They turn the share of users moved into a change of the monthly
   average PRB, and were tested on areas left out of the training.
+* Offload to the neighbours: you give the share of the cell's users that leaves,
+  the model gives the new load of that cell. In 4G, gradient boosted trees with
+  linear leaves (Shi, Li and Li, IJCAI 2019) trained on cells that lost users for
+  good. In 5G, load in proportion to users, after the load equation of Siomina and
+  Yuan (arXiv 1201.4116), which has no fitted value. Both were tested on areas left
+  out. The load added to the neighbours could not be predicted and is not given.
 * Downtilt: one average effect per degree, seen when comparing sectors that have
   different tilts. No dated tilt change was available to check it, so it is an
   estimate and is always returned as not validated.
-* Power, uptilt of the facing cell, neighbour offload, and every action in 5G:
-  nothing was validated, so no number is given.
+* Power, uptilt of the facing cell, and every other action in 5G: nothing was
+  validated, so no number is given.
 
 The trees, the effect per degree and the KPIs are confidential. They are read
 from the same private folder as the CAPEX model (``CAPEX_MODEL_DIR``):
 
     model.json     "opex": features, files and test error of the balancing
-                   model, and the effect per degree of tilt
+                   model, the effect per degree of tilt, and for each technology
+                   of "neighbour_offload" the test error and the largest share of
+                   users tested, with features and files in 4G
     <name>.txt     LightGBM model
     sectors.csv    cell_key, prb0, usr0, cqi0, bw, li: monthly averages of every
                    4G cell, its bandwidth and its layer number in training
+    sectors_5g.csv cell_key, prb0: average PRB of the 5G cells over 21 days, all hours
 """
 
 from __future__ import annotations
@@ -41,11 +50,18 @@ MIN_PRB = 20.0
 """The balancing model was trained and tested on cells above this load."""
 MIN_SECTOR_SHARE = 0.12
 """Smallest real shift in training, as a share of the sector's users."""
+OFFLOAD_MIN_PRB = {"4G": 20.0, "5G": 10.0}
+OFFLOAD_MIN_SHARE = 0.10
+"""Smallest loss of users in the real cases, as a share of the cell's users."""
+FEW_CASES_PRB = 80.0
+"""Almost no real case started above this load."""
 
 
 def evidence(action_id: str, technology: str) -> str:
     """How far an OPEX action is backed by data: validated, estimate or none."""
     if technology == "4G" and action_id == "interband_balancing":
+        return "validated"
+    if technology in OFFLOAD_MIN_PRB and action_id == "neighbour_offload":
         return "validated"
     if technology == "4G" and action_id == "downtilt":
         return "estimate"
@@ -65,12 +81,16 @@ class OpexModel:
         self._boosters = [lgb.Booster(model_file=str(folder / f)) for f in shift["files"]]
         self._error = float(shift["test_error_points"])
         self._per_degree = float(opex["downtilt"]["points_per_degree"])
+        # A folder made before the offload method has no entry for it.
+        self._offload = opex.get("neighbour_offload", {})
+        self._offload_boosters = [
+            lgb.Booster(model_file=str(folder / f))
+            for f in self._offload.get("4G", {}).get("files", [])
+        ]
         self.period = str(meta["period"])
-        with (folder / "sectors.csv").open(newline="", encoding="utf-8") as fh:
-            self._cells = {
-                row.pop("cell_key"): {k: float(v) if v else math.nan for k, v in row.items()}
-                for row in csv.DictReader(fh)
-            }
+        self._cells = _read_cells(folder / "sectors.csv")
+        nr = folder / "sectors_5g.csv"
+        self._cells_5g = _read_cells(nr) if nr.is_file() else {}
 
     def predict(
         self,
@@ -83,6 +103,8 @@ class OpexModel:
         cell = next(c for c in configs if c.cell_key == target)
         if evidence(action_id, cell.technology) == "none":
             raise PredictionUnavailable(NOT_VALIDATED)
+        if action_id == "neighbour_offload":
+            return self._neighbour_offload(cell, share)
         if target not in self._cells:
             raise PredictionUnavailable("cette cellule n’a pas les KPI mensuels nécessaires.")
         if action_id == "downtilt":
@@ -95,6 +117,49 @@ class OpexModel:
         cells = [CapexCell(cell.cell_key, "target", round(before, 1), round(after, 1))]
         notes = [f"downtilt de {degrees:g}°", f"KPI de départ : {self.period}"]
         return CapexPrediction("downtilt", cell.cell_key, cells, None, notes, validated=False)
+
+    def _neighbour_offload(self, cell: CellConfig, share: float | None) -> CapexPrediction:
+        method = self._offload.get(cell.technology)
+        if method is None:
+            raise PredictionUnavailable(NOT_INSTALLED)
+        kpi = (self._cells if cell.technology == "4G" else self._cells_5g).get(cell.cell_key)
+        if kpi is None:
+            raise PredictionUnavailable("cette cellule n’a pas les KPI mensuels nécessaires.")
+        if share is None:
+            raise PredictionUnavailable("indiquez la part des utilisateurs à déplacer.")
+        most = float(method["max_share"])
+        if not OFFLOAD_MIN_SHARE - 1e-9 <= share <= most + 1e-9:
+            raise PredictionUnavailable(
+                "cette action n’a été testée que pour "
+                f"{100 * OFFLOAD_MIN_SHARE:.0f} à {100 * most:.0f} % des utilisateurs."
+            )
+        before = kpi["prb0"]
+        if not before >= OFFLOAD_MIN_PRB[cell.technology]:
+            raise PredictionUnavailable("la charge de cette cellule est trop faible.")
+        if cell.technology == "5G":
+            change = -share * before
+        else:
+            # "one" is the change if load followed users exactly; the trees correct it.
+            x = {**kpi, "m": math.log(1 - share), "one": -share * before}
+            row = np.array([[x[f] for f in method["features"]]])
+            change = float(np.mean([b.predict(row) for b in self._offload_boosters]))
+        after = min(100.0, max(0.0, before + change))
+        return CapexPrediction(
+            "neighbour_offload",
+            cell.cell_key,
+            [CapexCell(cell.cell_key, "target", round(before, 1), round(after, 1))],
+            float(method["test_error_points"]),
+            [
+                f"{100 * share:.0f} % des utilisateurs quittent la cellule",
+                f"KPI de départ : {self.period}",
+            ],
+            warning=(
+                f"Peu de cas réels au-dessus de {FEW_CASES_PRB:.0f} % de PRB : "
+                "ce résultat est moins sûr."
+                if before > FEW_CASES_PRB
+                else None
+            ),
+        )
 
     def _balancing(
         self, configs: Sequence[CellConfig], cell: CellConfig, share: float | None
@@ -155,6 +220,14 @@ class OpexModel:
         if light:
             notes.append(f"{light} bande(s) sous {MIN_PRB:.0f} % de PRB sans prédiction")
         return CapexPrediction("interband_balancing", cell.cell_key, cells, self._error, notes)
+
+
+def _read_cells(path: Path) -> dict[str, dict[str, float]]:
+    with path.open(newline="", encoding="utf-8") as fh:
+        return {
+            row.pop("cell_key"): {k: float(v) if v else math.nan for k, v in row.items()}
+            for row in csv.DictReader(fh)
+        }
 
 
 @lru_cache(maxsize=2)

@@ -28,6 +28,8 @@ const RULES: Array<[RegExp, string]> = [
   [/^la charge de cette cellule est trop faible\.$/, "the load of this cell is too low."],
   [/^cette cellule porte trop peu d.utilisateurs\.$/, "this cell carries too few of the sector's users."],
   [/^aucun cas réel aussi petit : déplacez au moins (\d+) % des utilisateurs\.$/, "no real case that small to learn from: move at least $1% of the users."],
+  [/^cette action n.a été testée que pour (\d+) à (\d+) % des utilisateurs\.$/, "this action was only tested with $1% to $2% of the users leaving."],
+  [/^Peu de cas réels au-dessus de (\d+) % de PRB : ce résultat est moins sûr\.$/, "Few real cases above $1% load: this result is less certain."],
   [/^le modèle OPEX n.est pas installé sur ce serveur\.$/, "the OPEX model is not installed on this server."],
   [/^Aucune mesure pour ce jour\.$/, "No measurement for this day."],
   [/^Cellule inconnue\.$/, "Unknown cell."],
