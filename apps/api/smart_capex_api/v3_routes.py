@@ -23,6 +23,7 @@ from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, evidence, opex_model
 from .v3_engine import (
     ACTION_PRIORS,
     CHRONIC_MIN_DAYS,
+    NEIGHBOUR_MAX_SITES,
     P0_MIN_PRB,
     P0_MIN_SHARE,
     PRB_CONGESTED,
@@ -532,20 +533,44 @@ class SimulationRequest(BaseModel):
 
 
 async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
+    """Cells and days around one cell: every site within 9 km, and what the engine needs.
+
+    In remote areas the closest sites are further than that. Without them the engine
+    would find no neighbour here, and not the action it recommended on the whole network.
+    So the sites that can be neighbours are always read, with the one closest to each.
+    """
     rows = await pool.fetch(
         """
-        WITH t AS (SELECT geom FROM netvision_v3.cell_config
-                   WHERE dataset_revision = $1 AND cell_key = $2)
+        WITH sites AS MATERIALIZED (
+            SELECT DISTINCT ON (site_id) site_id, geom FROM netvision_v3.cell_config
+            WHERE dataset_revision = $1 ORDER BY site_id
+        ), own AS (
+            SELECT site_id, geom FROM netvision_v3.cell_config
+            WHERE dataset_revision = $1 AND cell_key = $2
+        ), others AS MATERIALIZED (
+            SELECT s.site_id, s.geom, ST_DistanceSphere(s.geom, own.geom) AS m
+            FROM sites s, own WHERE s.site_id <> own.site_id
+        ), near AS (
+            SELECT site_id, geom FROM others ORDER BY m, site_id LIMIT $4
+        ), kept AS (
+            SELECT site_id FROM own
+            UNION SELECT site_id FROM others WHERE m <= $3
+            UNION SELECT site_id FROM near
+            UNION SELECT c.site_id FROM near n CROSS JOIN LATERAL (
+                SELECT s.site_id FROM sites s WHERE s.site_id <> n.site_id
+                ORDER BY ST_DistanceSphere(s.geom, n.geom) LIMIT 1
+            ) c
+        )
         SELECT g.cell_key, g.site_id, g.sector, g.technology, g.band, g.azimuth_deg,
                g.tilt_deg, g.height_m, g.power_dbm, g.max_power_dbm, g.bandwidth_mhz,
                ST_X(g.geom) AS lon, ST_Y(g.geom) AS lat
-        FROM netvision_v3.cell_config g, t
-        WHERE g.dataset_revision = $1
-          AND ST_DWithin(g.geom::geography, t.geom::geography, $3)
+        FROM netvision_v3.cell_config g JOIN kept USING (site_id)
+        WHERE g.dataset_revision = $1 ORDER BY g.cell_key
         """,
         rev,
         cell_key,
         SIM_RADIUS_M,
+        NEIGHBOUR_MAX_SITES,
     )
     configs = [
         CellConfig(
