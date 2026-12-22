@@ -121,6 +121,8 @@ SCENARIOS = (
     "exclude_core",
 )
 SCENARIO_WEIGHTS = (18, 16, 10, 9, 8, 12, 10, 5, 7, 5)
+MIN_PLANTED_DAYS = 6
+"""A planted cell is congested on at least this many days, more than the chronic limit."""
 OPEX_4G = ("L800", "L1800", "L2100", "L2600")
 
 
@@ -138,7 +140,11 @@ def load_sites(path: Path, governorates: set[str] | None) -> list[dict]:
 
 def build(args: argparse.Namespace) -> None:
     rng = random.Random(args.seed)
+    if not SITES_CSV.is_file():
+        sys.exit(f"{SITES_CSV} is missing: run scripts/generate_national_network.py first")
     sites = load_sites(SITES_CSV, set(args.governorate) if args.governorate else None)
+    if not sites:
+        sys.exit("no site in the governorate codes given")
     start = dt.date.fromisoformat(args.start)
     days = [(start + dt.timedelta(days=i)).isoformat() for i in range(args.days)]
 
@@ -321,7 +327,7 @@ def build(args: argparse.Namespace) -> None:
 
         hot["_locked"] = True
         hot["_base"] = rng.uniform(86.0, 96.0)
-        hot["_cong_days"] = rng.randint(6, args.days)
+        hot["_cong_days"] = rng.randint(MIN_PLANTED_DAYS, args.days)
         hot["tilt_deg"] = _r(rng.uniform(3.5, 5.0), 1)
         hot["power_dbm"] = hot["max_power_dbm"]
         near = sindex.nearest_m.get(sid, 2000.0)
@@ -400,6 +406,8 @@ def build(args: argparse.Namespace) -> None:
     # 4. Daily busy-hour KPIs.
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Written last: a stopped run must not leave an old manifest next to new files.
+    (out_dir / "manifest.json").unlink(missing_ok=True)
     day_rows = 0
     weekday = [dt.date.fromisoformat(d).weekday() for d in days]
     with gzip.open(out_dir / "cell_day.csv.gz", "wt", newline="", encoding="utf-8") as fh:
@@ -507,7 +515,7 @@ def build(args: argparse.Namespace) -> None:
         w.writeheader()
         w.writerows(labels)
 
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(f"{days[0]} {len(days)}".encode())
     for name in ("cells.csv", "sites.csv", "labels.csv"):
         digest.update((out_dir / name).read_bytes())
     manifest = {
@@ -562,7 +570,10 @@ def main() -> None:
         action="append",
         help="restrict to a governorate code, e.g. TN51 (repeatable)",
     )
-    build(p.parse_args())
+    args = p.parse_args()
+    if args.days < MIN_PLANTED_DAYS:
+        p.error(f"--days must be at least {MIN_PLANTED_DAYS}")
+    build(args)
 
 
 if __name__ == "__main__":
