@@ -1,0 +1,44 @@
+// The engine writes its short reasons in French. The console shows them in
+// English; a text it does not know is shown unchanged.
+
+const RULES: Array<[RegExp, string]> = [
+  [/^(\d+) bande\(s\) sœur\(s\) sous (\d+) % PRB$/, "$1 other band(s) of this sector below $2% PRB"],
+  [/^(\d+) voisine\(s\) en recouvrement sous (\d+) % PRB$/, "$1 overlapping neighbor(s) below $2% PRB"],
+  [/^cellule en vis-à-vis inclinée ≥ (\d+)° et peu chargée$/, "Facing cell tilted ≥ $1° and lightly loaded"],
+  [/^TA p90 (\d+) m pour un site voisin à (\d+) m, tilt ([\d.-]+)°$/, "Users up to $1 m away (TA p90) while the nearest site is at $2 m; tilt $3°"],
+  [/^puissance ([\d.]+) dBm sur ([\d.]+) max$/, "Power at $1 dBm, maximum $2 dBm"],
+  [/^bande absente : (.+)$/, "Band missing on the site: $1"],
+  [/^(\d+) secteurs sur le site$/, "$1 sectors on the site"],
+  [/^bandes et secteurs déjà au maximum$/, "Bands and sectors already at their maximum"],
+  [/^Ajout de bande : 4G uniquement\.$/, "Adding a band applies to 4G only."],
+  [/^Toutes les bandes 4G sont déjà sur le site\.$/, "The site already has every 4G band."],
+  [/^Le site a déjà le nombre maximal de secteurs\.$/, "The site already has the maximum number of sectors."],
+  [/^Déjà à la puissance maximale\.$/, "Already at maximum power."],
+  [/^Aucune cellule d.appui disponible\.$/, "No helper cell is available."],
+  [/^prédiction disponible pour la 4G uniquement\.$/, "prediction available for 4G only."],
+  [/^cette cellule n.a pas les KPI mensuels nécessaires, ou sa charge est trop faible\.$/, "this cell lacks the monthly KPIs needed, or its load is too low."],
+  [/^aucun cas réel d.ajout de cette bande pour apprendre\.$/, "no real case of adding this band to learn from."],
+  [/^le nouveau site serait à plus de 1,5 km, où le gain n.est pas prouvé\.$/, "the new site would be more than 1.5 km away, where the gain is not proven."],
+  [/^la cellule n.est pas parmi les plus proches du site\.$/, "the cell is not among the closest to the new site."],
+  [/^le modèle CAPEX n.est pas installé sur ce serveur\.$/, "the CAPEX model is not installed on this server."],
+  [/^Aucune mesure pour ce jour\.$/, "No measurement for this day."],
+  [/^Cellule inconnue\.$/, "Unknown cell."],
+  [/^Action inconnue\.$/, "Unknown action."],
+  [/^Aucun jeu de données NetVision V3 n.est chargé\.$/, "No NetVision dataset is loaded."],
+];
+
+const PREFIXES: Array<[RegExp, string]> = [
+  [/^Action non applicable : /, "Action not applicable: "],
+  [/^Pas de prédiction : /, "No prediction: "],
+];
+
+export function toEnglish(text: string | null | undefined): string {
+  if (!text) return "";
+  for (const [prefix, english] of PREFIXES) {
+    if (prefix.test(text)) return english + toEnglish(text.replace(prefix, ""));
+  }
+  for (const [rule, english] of RULES) {
+    if (rule.test(text)) return text.replace(rule, english);
+  }
+  return text;
+}
