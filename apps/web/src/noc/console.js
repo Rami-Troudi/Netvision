@@ -932,13 +932,15 @@ const signedNumber = (value, decimals = 1) => `${value > 0 ? '+' : ''}${formatNu
 /** Before and after for one simulated action, shared by both simulator panels. */
 function renderSimulationResult(container, canvasId, result) {
     const { before, after } = result;
-    // Added carrier, new site, balancing, offload and tilt: only the monthly load is predicted.
+    // Added carrier, new site, balancing, offload and tilt: no congested days are predicted, and often only the load.
     const learned = result.learnedError !== undefined;
-    const side = (label, kpi) => `
+    const side = (label, kpi, users) => `
         <div>
             <div class="action-label">${label}</div>
             <div>Load: ${formatNumber(kpi.load)}%</div>
-            ${learned ? '</div>' : `<div>Throughput: ${formatThroughput(kpi.throughput)}</div>
+            ${learned ? `${kpi.throughput === null ? '' : `<div>Throughput: ${formatThroughput(kpi.throughput)}</div>`}
+            ${users === undefined ? '' : `<div>Active users: ${formatNumber(users, 1)}</div>`}
+        </div>` : `<div>Throughput: ${formatThroughput(kpi.throughput)}</div>
             <div>Congested days: ${kpi.days}</div>
         </div>`}`;
     const shown = result.affected.slice(0, 5);
@@ -946,16 +948,16 @@ function renderSimulationResult(container, canvasId, result) {
     container.innerHTML = sanitizeRichHtml(`
         ${result.chancePct === null ? '' : `<div class="action-mode-badge">Solved in ${result.chancePct}% of simulator runs</div>`}
         ${result.learnedError == null ? `<div class="action-unproven">${learned ? 'Not validated: no real tilt change was available to check it.' : 'Simulator estimate, not validated on real changes.'}</div>` : ''}
-        <div class="action-comparison">${side('Before', before)}<div class="action-arrow">→</div>${side('After', after)}</div>
+        <div class="action-comparison">${side('Before', before, result.activeUsers?.[0])}<div class="action-arrow">→</div>${side('After', after, result.activeUsers?.[1])}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
-        ${result.warning ? `<div class="action-warning">${escapeHtml(result.warning)}</div>` : ''}
+        ${(result.warnings || []).map((w) => `<div class="action-warning">${escapeHtml(w)}</div>`).join('')}
         ${learned ? '' : `<div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>`}
         ${result.newlyCongested.length ? `<div class="action-warning">Overloads ${result.newlyCongested.map(escapeHtml).join(', ')}</div>` : ''}
         ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? 'Other bands of the sector' : 'Neighbors affected'}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}%</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
         ${learned
             ? result.learnedError === null
                 ? '<div class="action-note">Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.</div>'
-                : `<div class="action-note">Tested on real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points. ${result.action === 'neighbour_offload' ? 'This is the average over all hours, not the busy hour. The load added to the neighbors, throughput' : 'Throughput'} and congested days are not predicted.</div>`
+                : `<div class="action-note">Tested on real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points. ${result.loadName === 'Busy-hour load' ? 'These are averages over the 4 busiest hours.' : 'The load is an average over all hours, not the busy hour.'} ${result.action === 'interband_balancing' ? 'The users go to the other bands in proportion to those they already have. ' : ''}Not predicted: ${[result.action === 'neighbour_offload' && 'load added to the neighbors', before.throughput === null && 'throughput', 'congested days'].filter(Boolean).join(', ')}.</div>`
             : `<div class="action-chart-wrap"><canvas id="${canvasId}"></canvas></div>
         <div class="action-note">Load and throughput are for ${escapeHtml(state.timeIndex[state.currentTimeIndex]?.timestamp || '')}.</div>`}
     `);

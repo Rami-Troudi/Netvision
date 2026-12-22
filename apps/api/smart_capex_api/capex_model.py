@@ -60,7 +60,13 @@ class CapexPrediction:
     """Mean absolute PRB error in the test on unseen areas; None when never tested."""
     notes: list[str] = field(default_factory=list)
     validated: bool = True
-    warning: str | None = None
+    warnings: list[str] = field(default_factory=list)
+    """Why this result deserves extra care."""
+    busy_hour: bool = False
+    """The PRB is the mean of the busiest hours, not an average over all hours."""
+    throughput_kbps: tuple[float, float] | None = None
+    active_users: tuple[float, float] | None = None
+    """Of the target, before and after; None when not predicted."""
 
 
 class CapexModel:

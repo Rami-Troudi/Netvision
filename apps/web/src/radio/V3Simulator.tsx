@@ -140,7 +140,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
         <div className="v3-sim-result" data-testid="v3-learned-result">
           <table className="v3-sim-table">
             <thead>
-              <tr><th>Cellule</th><th>PRB moyen du mois</th></tr>
+              <tr><th>Cellule</th><th>{learned.busy_hour ? "PRB des 4 heures les plus chargées" : "PRB moyen, toutes heures"}</th></tr>
             </thead>
             <tbody>
               {learned.cells.slice(0, 10).map((c) => (
@@ -151,13 +151,19 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
               ))}
             </tbody>
           </table>
-          {learned.warning && <p className="radio-footnote v3-sim-warn" role="alert">{learned.warning}</p>}
-          {learned.action_id === "neighbour_offload" && <p className="radio-footnote">PRB moyen sur toutes les heures, pas à l’heure chargée. La charge reçue par les voisines n’est pas prédite.</p>}
+          {learned.throughput_kbps && learned.active_users && (
+            <p className="radio-footnote">
+              Débit {formatNumber(learned.throughput_kbps[0] / 1000, 1)} → {formatNumber(learned.throughput_kbps[1] / 1000, 1)} Mbps ·
+              utilisateurs actifs {formatNumber(learned.active_users[0], 1)} → {formatNumber(learned.active_users[1], 1)}
+            </p>
+          )}
+          {(learned.warnings ?? []).map((w) => <p key={w} className="radio-footnote v3-sim-warn" role="alert">{w}</p>)}
+          {learned.action_id === "neighbour_offload" && <p className="radio-footnote">La charge reçue par les voisines n’est pas prédite.</p>}
           <p className="radio-footnote">
             {learned.validated === false
               ? "Estimation non validée : effet moyen par degré observé entre secteurs, sans changement de tilt réel pour le vérifier. "
               : `Méthode testée sur des cas réels avant/après, erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test. `}
-            Le modèle ne prédit ni le débit, ni les jours congestionnés, ni la chance de résoudre.
+            Le modèle ne prédit ni {learned.throughput_kbps ? "" : "le débit, ni "}les jours congestionnés, ni la chance de résoudre.
             {learned.notes.length ? ` ${learned.notes.join(" · ")}.` : ""}
           </p>
         </div>

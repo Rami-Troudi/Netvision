@@ -32,38 +32,56 @@ def network():
     return _network()
 
 
-def _bundle(folder, cells, sister_prb=40.0, nr_prb=60.0):
-    """A tiny model on made-up numbers: PRB changes by 50 points per sector share moved."""
+def _bundle(folder, cells, target_prb=90.0, sister_prb=40.0, nr_prb=60.0, active_users=4.0):
+    """A tiny model on made-up numbers: PRB changes by half of what users alone would give."""
     rng = np.random.default_rng(0)
-    x = np.c_[rng.uniform(-0.6, 0.6, 2000), rng.uniform(20, 95, 2000)]
-    params = {"verbose": -1, "num_threads": 1, "min_data_in_leaf": 5}
-    booster = lgb.train(params, lgb.Dataset(x, 50 * x[:, 0]), 100)
-    booster.save_model(str(folder / "shift.txt"))
-    s, prb0 = rng.uniform(0.1, 0.6, 2000), rng.uniform(20, 95, 2000)
-    y = np.c_[-s * prb0, np.log(1 - s), prb0]
-    leave = lgb.train({**params, "linear_tree": True}, lgb.Dataset(y, 0.5 * y[:, 0]), 100)
-    leave.save_model(str(folder / "leave.txt"))
+    ratio, prb0 = rng.uniform(0.3, 2.5, 3000), rng.uniform(10, 99, 3000)
+    p = np.clip(prb0 / 100, 0.001, 0.995)
+    active = p / (1 - p) * ratio
+    one = np.minimum(prb0 * ratio, 100) - prb0
+    x = np.c_[one, np.log(ratio), prb0, 100 * active / (1 + active) - prb0]
+    more = np.c_[x, rng.uniform(5, 10, 3000), rng.uniform(-2, 3, 3000)]
+    params = {"verbose": -1, "num_threads": 1, "min_data_in_leaf": 20, "linear_tree": True}
+    lgb.train(params, lgb.Dataset(x, 0.5 * one), 100).save_model(str(folder / "prb.txt"))
+    for name, slope in (("throughput", -1.0), ("active", 1.0)):
+        y = slope * np.log(ratio)
+        lgb.train(params, lgb.Dataset(more, y), 100).save_model(str(folder / f"{name}.txt"))
+    four = ["one", "rrc_d", "prb0", "ps"]
+    six = [*four, "lt0", "la0"]
     opex = {
-        "interband_balancing": {
-            "features": ["ds", "prb0"], "files": ["shift.txt"], "test_error_points": 3.0,
+        "busy_hour_4g": {
+            "prb": {"features": four, "files": ["prb.txt"]},
+            "ln_throughput": {"features": six, "files": ["throughput.txt"]},
+            "ln_active": {"features": six, "files": ["active.txt"]},
+            "neighbour_offload": {
+                "min_prb0": 20, "min_share": 0.1, "max_share": 0.7,
+                "test_error_points": 1.0, "test_error_points_over_80": 2.0,
+            },
+            "interband_balancing": {
+                "min_prb0": 20, "max_loss": 0.7, "max_gain_factor": 2.0,
+                "test_error_points_giving": 3.0, "test_error_points_giving_over_80": 4.0,
+            },
         },
         "downtilt": {"points_per_degree": 1.5},
-        "neighbour_offload": {
-            "4G": {"features": ["one", "m", "prb0"], "files": ["leave.txt"],
-                   "test_error_points": 2.0, "max_share": 0.6},
-            "5G": {"test_error_points": 1.0, "max_share": 0.5},
-        },
+        "neighbour_offload": {"5G": {"test_error_points": 5.0, "max_share": 0.5}},
     }  # fmt: skip
     (folder / "model.json").write_text(json.dumps({"period": "test", "actions": {}, "opex": opex}))
-    with (folder / "sectors.csv").open("w", newline="") as fh:
-        out = csv.writer(fh)
-        out.writerow(["cell_key", "prb0", "usr0", "cqi0", "bw", "li"])
-        for c in cells:
-            wide = c.band == "L1800"
-            prb, users = (90.0, 60.0) if wide else (sister_prb, 40.0)
-            out.writerow([c.cell_key, prb, users, "", c.bandwidth_mhz, int(not wide)])
-    with (folder / "sectors_5g.csv").open("w", newline="") as fh:
-        csv.writer(fh).writerows([["cell_key", "prb0"], *([c.cell_key, nr_prb] for c in cells)])
+    head = ["prb0", "usr0", "act0", "thr0"]
+    own, bands = [["cell_key", *head]], [["cell_key", "sector_key", *head]]
+    month, nr = [["cell_key", "prb0"]], [["cell_key", "prb0"]]
+    for c in cells:
+        wide = c.band == "L1800"
+        kpi = [target_prb if wide else sister_prb, 60.0 if wide else 40.0, active_users, 1000.0]
+        own.append([c.cell_key, *kpi])
+        bands.append([c.cell_key, f"{c.site_id}-{c.sector}", *kpi])
+        month.append([c.cell_key, 70.0])
+        nr.append([c.cell_key, nr_prb])
+    files = {
+        "busy_cells_4g": own, "busy_bands_4g": bands, "sectors": month, "sectors_5g": nr,
+    }  # fmt: skip
+    for name, rows in files.items():
+        with (folder / f"{name}.csv").open("w", newline="") as fh:
+            csv.writer(fh).writerows(rows)
     return str(folder)
 
 
@@ -72,84 +90,117 @@ def _run(network, folder, action, **kw):
     return _run_simulation(cells, days, TARGET, SimulationRequest(action_id=action, **kw), folder)
 
 
-def test_balancing_moves_users_to_the_other_bands_of_the_sector(network, tmp_path) -> None:
-    res = _run(network, _bundle(tmp_path, network[0]), "interband_balancing", share=0.5)
-    assert res["validated"] and res["error_points"] == 3.0
-    assert [(c["cell_key"], c["role"]) for c in res["cells"]] == [
-        (TARGET, "target"), (SISTER, "helper"),
-    ]  # fmt: skip
-    # Half of 60 % of the sector's users moves: 0.3 of the sector, or 15 points here.
-    assert res["cells"][0]["prb_after"] == pytest.approx(75.0, abs=1.5)
-    assert res["cells"][1]["prb_after"] == pytest.approx(55.0, abs=1.5)
-    assert "ensemble" not in res and "target_congested_after" not in res
-
-
-def test_balancing_refuses_what_the_real_cases_do_not_cover(network, tmp_path) -> None:
-    folder = _bundle(tmp_path, network[0])
-    with pytest.raises(HTTPException, match="part des utilisateurs"):
-        _run(network, folder, "interband_balancing")
-    with pytest.raises(HTTPException, match="au moins 20 %"):
-        _run(network, folder, "interband_balancing", share=0.19)
-    assert _run(network, folder, "interband_balancing", share=0.20)["cells"]
-
-
-def test_balancing_gives_no_number_for_a_nearly_empty_band(network, tmp_path) -> None:
-    folder = _bundle(tmp_path, network[0], sister_prb=10.0)
-    res = _run(network, folder, "interband_balancing", share=0.5)
-    assert [c["cell_key"] for c in res["cells"]] == [TARGET]
-    assert any("sans prédiction" in n for n in res["notes"])
-
-
 def _as_5g(network):
     cells, days = network
     return [replace(c, technology="5G") for c in cells], days
 
 
+def test_balancing_moves_users_to_the_other_bands_of_the_sector(network, tmp_path) -> None:
+    res = _run(network, _bundle(tmp_path, network[0]), "interband_balancing", share=0.4)
+    assert res["validated"] and res["busy_hour"]
+    assert [(c["cell_key"], c["role"]) for c in res["cells"]] == [
+        (TARGET, "target"), (SISTER, "helper"),
+    ]  # fmt: skip
+    assert res["cells"][0]["prb_after"] == pytest.approx(72.0, abs=1.5)  # 90 - 0.5 * 36
+    # 24 users join the 40 of the other band: 60 % more users, 12 points here.
+    assert res["cells"][1]["prb_after"] == pytest.approx(52.0, abs=1.5)
+    assert "ensemble" not in res and "target_congested_after" not in res
+
+
+@pytest.mark.parametrize(
+    ("sister_prb", "share", "reason"),
+    [(85.0, 0.4, "déjà au-dessus de 80 %"), (10.0, 0.4, "comparable")],
+)
+def test_balancing_gives_no_number_for_a_full_or_untested_band(
+    network, tmp_path, sister_prb, share, reason
+) -> None:
+    folder = _bundle(tmp_path, network[0], sister_prb=sister_prb)
+    res = _run(network, folder, "interband_balancing", share=share)
+    assert [c["cell_key"] for c in res["cells"]] == [TARGET]
+    assert any(reason in w for w in res["warnings"])
+
+
+def test_balancing_refuses_to_flood_the_other_bands(network, tmp_path) -> None:
+    folder = _bundle(tmp_path, network[0])
+    with pytest.raises(HTTPException, match="trop d’utilisateurs"):
+        _run(network, folder, "interband_balancing", share=0.7)  # 42 users join 40
+
+
+def test_throughput_and_active_users_are_given_for_offload_only(network, tmp_path) -> None:
+    folder = _bundle(tmp_path, network[0])
+    res = _run(network, folder, "neighbour_offload", share=0.5)
+    assert res["throughput_kbps"] == pytest.approx((1000, 2000), rel=0.05)
+    assert res["active_users"] == pytest.approx((4.0, 2.0), rel=0.05)
+    res = _run(network, folder, "interband_balancing", share=0.5)
+    assert res["throughput_kbps"] is None and res["active_users"] is None
+    idle = tmp_path / "idle"
+    idle.mkdir()
+    folder = _bundle(idle, network[0], active_users=0.05)
+    res = _run(network, folder, "neighbour_offload", share=0.5)
+    assert res["cells"] and res["throughput_kbps"] is None
+
+
+def test_the_error_shown_is_the_one_measured_for_that_action_and_load(network, tmp_path) -> None:
+    for prb, errors in ((90.0, (2.0, 4.0)), (60.0, (1.0, 3.0))):
+        folder = tmp_path / str(prb)
+        folder.mkdir()
+        _bundle(folder, network[0], target_prb=prb)
+        for action, error in zip(("neighbour_offload", "interband_balancing"), errors, strict=True):
+            res = _run(network, str(folder), action, share=0.3)
+            assert res["error_points"] == error
+            assert bool(res["warnings"]) == (prb > 80)
+
+
 def test_offload_predicts_the_giving_cell_only(network, tmp_path) -> None:
-    res = _run(network, _bundle(tmp_path, network[0]), "neighbour_offload", share=0.3)
-    assert res["validated"] and res["error_points"] == 2.0
+    res = _run(network, _bundle(tmp_path, network[0]), "neighbour_offload", share=0.4)
     assert [(c["cell_key"], c["role"]) for c in res["cells"]] == [(TARGET, "target")]
-    assert res["cells"][0]["prb_after"] == pytest.approx(76.5, abs=1.0)
-    assert "80 %" in res["warning"]  # this cell starts at 90 %
+    assert res["busy_hour"] and res["cells"][0]["prb_after"] == pytest.approx(72.0, abs=1.5)
 
 
-def test_offload_in_5g_moves_load_in_proportion_to_users(network, tmp_path) -> None:
+def test_offload_in_5g_moves_average_load_in_proportion_to_users(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
     res = _run(_as_5g(network), folder, "neighbour_offload", share=0.25)
     assert res["cells"] == [
         {"cell_key": TARGET, "role": "target", "prb_before": 60.0, "prb_after": 45.0}
     ]
-    assert res["error_points"] == 1.0 and res["warning"] is None
+    assert res["error_points"] == 5.0 and not res["warnings"] and not res["busy_hour"]
 
 
-def test_offload_refuses_what_the_real_cases_do_not_cover(network, tmp_path) -> None:
-    folder = _bundle(tmp_path, network[0], nr_prb=9.0)
-    with pytest.raises(HTTPException, match="part des utilisateurs"):
-        _run(network, folder, "neighbour_offload")
-    for share in (0.09, 0.61):
-        with pytest.raises(HTTPException, match="10 à 60 %"):
-            _run(network, folder, "neighbour_offload", share=share)
-    with pytest.raises(HTTPException, match="trop faible"):
-        _run(_as_5g(network), folder, "neighbour_offload", share=0.3)
+def test_moves_that_the_real_cases_do_not_cover_are_refused(network, tmp_path) -> None:
+    folder = _bundle(tmp_path, network[0], target_prb=19.0, nr_prb=9.0)
+    nr = _as_5g(network)
+    for net, action, most in (
+        (network, "neighbour_offload", 70), (network, "interband_balancing", 70),
+        (nr, "neighbour_offload", 50),
+    ):  # fmt: skip
+        with pytest.raises(HTTPException, match="part des utilisateurs"):
+            _run(net, folder, action)
+        for share in (0.09, most / 100 + 0.01):
+            with pytest.raises(HTTPException, match=f"10 à {most} %"):
+                _run(net, folder, action, share=share)
+        with pytest.raises(HTTPException, match="trop faible"):
+            _run(net, folder, action, share=0.3)
 
 
-def test_offload_needs_a_model_folder_that_holds_it(network, tmp_path) -> None:
+def test_a_folder_without_these_methods_gives_no_number(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
     meta = json.loads((tmp_path / "model.json").read_text())
-    del meta["opex"]["neighbour_offload"]
+    del meta["opex"]["neighbour_offload"], meta["opex"]["busy_hour_4g"]
     (tmp_path / "model.json").write_text(json.dumps(meta))
     (tmp_path / "sectors_5g.csv").unlink()
+    (tmp_path / "busy_cells_4g.csv").unlink()
     for net in (network, _as_5g(network)):
         for where in (folder, ""):
             with pytest.raises(HTTPException, match="pas installé"):
                 _run(net, where, "neighbour_offload", share=0.3)
+    assert _run(network, folder, "downtilt", tilt_delta_deg=2)["cells"]
 
 
 def test_downtilt_is_an_estimate_never_presented_as_validated(network, tmp_path) -> None:
     res = _run(network, _bundle(tmp_path, network[0]), "downtilt", tilt_delta_deg=4)
     assert res["validated"] is False and res["error_points"] is None
     assert [c["cell_key"] for c in res["cells"]] == [TARGET]
-    assert (res["cells"][0]["prb_before"], res["cells"][0]["prb_after"]) == (90.0, 84.0)
+    assert (res["cells"][0]["prb_before"], res["cells"][0]["prb_after"]) == (70.0, 64.0)
 
 
 def test_other_opex_actions_give_no_number(network, tmp_path) -> None:

@@ -75,16 +75,23 @@ it("marks a tilt estimate as never tested", () => {
   expect(shown.verdict).toBe("Monthly average load falls by 2.0 points.");
 });
 
-it("passes on the warning of an offload result in English", () => {
-  const res = { method: "learned" as const, action_id: "neighbour_offload", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: 2, notes: [], is_synthetic: false };
-  expect(consoleLearnedResult({ ...res, warning: "Peu de cas réels au-dessus de 80 % de PRB : ce résultat est moins sûr." }).warning).toBe("Few real cases above 80% load: this result is less certain.");
-  expect(consoleLearnedResult({ ...res, warning: null }).warning).toBeUndefined();
+it("says which load a result is about, and passes on its warnings in English", () => {
+  const res = { method: "learned" as const, action_id: "interband_balancing", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: 2, notes: [], is_synthetic: false };
+  const busy = consoleLearnedResult({ ...res, busy_hour: true, warnings: ["Au-dessus de 80 % de PRB, l’erreur est plus grande.", "1 bande(s) du secteur déjà au-dessus de 80 % de PRB : peu de place pour ces utilisateurs, effet non prédit."] });
+  expect(busy.verdict).toBe("Busy-hour load falls by 20.0 points.");
+  expect(busy.after.throughput).toBeNull();
+  const offload = consoleLearnedResult({ ...res, action_id: "neighbour_offload", busy_hour: true, throughput_kbps: [2000, 4500], active_users: [6, 2] });
+  expect([offload.before.throughput, offload.after.throughput, offload.activeUsers]).toEqual([2000, 4500, [6, 2]]);
+  expect(busy.warnings).toEqual(["Above 80% load, the error is larger.", "1 other band(s) of this sector already above 80% load: little room for these users, effect not predicted."]);
+  const nr = consoleLearnedResult({ ...res, action_id: "neighbour_offload", warnings: ["Peu de cas réels au-dessus de 80 % de PRB : ce résultat est moins sûr."] });
+  expect(nr.verdict).toBe("Average load falls by 20.0 points.");
+  expect(nr.warnings).toEqual(["Few real cases above 80% load: this result is less certain."]);
   expect(toEnglish("Pas de prédiction : cette action n’a été testée que pour 10 à 60 % des utilisateurs.")).toBe("No prediction: this action was only tested with 10% to 60% of the users leaving.");
 });
 
 it("translates the reasons for giving no OPEX prediction", () => {
   expect(toEnglish("Pas de prédiction : l’effet de cette action n’est pas validé.")).toBe("No prediction: the effect of this action is not validated.");
-  expect(toEnglish("Pas de prédiction : aucun cas réel aussi petit : déplacez au moins 33 % des utilisateurs.")).toBe("No prediction: no real case that small to learn from: move at least 33% of the users.");
+  expect(toEnglish("Pas de prédiction : cette cellule n’a pas les KPI nécessaires.")).toBe("No prediction: this cell lacks the KPIs needed.");
 });
 
 describe("data worker", () => {

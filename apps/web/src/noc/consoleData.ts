@@ -206,29 +206,36 @@ export interface ConsoleSimResult {
   affected: Array<{ name: string; delta: number; before: number; after: number }>;
   newlyCongested: string[];
   verdict: string;
-  /** Monthly average load only: the model's test error, or null for an estimate never tested. */
+  /** Learned results: the model's test error, or null for an estimate never tested. */
   learnedError?: number | null;
-  /** Why this number deserves extra care, if it does. */
-  warning?: string;
+  /** Why this result deserves extra care. */
+  warnings?: string[];
+  /** Which load a learned result is about. */
+  loadName?: string;
+  /** Active users before and after, when a learned result gives them. */
+  activeUsers?: [number, number];
 }
 
-/** Monthly average load of the target and the cells around it, learned from past cases. */
+/** Busy-hour or average load of the target and the cells around it, learned from past cases. */
 export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   const target = res.cells.find((c) => c.role === "target");
   if (!target) throw new Error("The prediction returned no result for this cell");
-  const side = (load: number) => ({ load, throughput: null, days: 0, lostUsers: 0 });
+  const side = (load: number, throughput?: number) => ({ load, throughput: throughput ?? null, days: 0, lostUsers: 0 });
   const delta = target.prb_after - target.prb_before;
+  const loadName = res.busy_hour ? "Busy-hour load" : res.action_id === "neighbour_offload" ? "Average load" : "Monthly average load";
   return {
     action: res.action_id,
-    before: side(target.prb_before),
-    after: side(target.prb_after),
+    before: side(target.prb_before, res.throughput_kbps?.[0]),
+    after: side(target.prb_after, res.throughput_kbps?.[1]),
     chancePct: null,
     netUsers: 0,
     affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before, before: c.prb_before, after: c.prb_after })),
     newlyCongested: [],
-    verdict: `${res.action_id === "neighbour_offload" ? "Average load" : "Monthly average load"} ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
+    verdict: `${loadName} ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
     learnedError: res.validated === false ? null : res.error_points,
-    ...(res.warning ? { warning: toEnglish(res.warning) } : {}),
+    warnings: (res.warnings ?? []).map(toEnglish),
+    loadName,
+    ...(res.active_users ? { activeUsers: res.active_users } : {}),
   };
 }
 

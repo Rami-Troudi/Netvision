@@ -8,12 +8,13 @@ In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neigh
 
 OPEX actions show only what real data supports, see `apps/api/smart_capex_api/opex_model.py`:
 
-- Load rebalancing between the bands of a 4G sector is predicted by a LightGBM model learned from real shifts of users between bands. You enter the share of the cell's users to move. Shifts smaller than the real cases are refused.
-- Neighbor offload in 4G and 5G gives the new load of the cell that users leave. You enter the share of users leaving. 4G uses a LightGBM model with linear trees learned from cells that lost users for good; 5G uses load in proportion to users, with no fitted value. The load added to the neighbors is not predicted, and a warning is shown above 80 % PRB, where real cases are rare.
+- Load rebalancing between the bands of a 4G sector, and neighbor offload in 4G, use one LightGBM model with linear trees learned from lasting shifts of users. You enter the share of the cell's users that leaves. It gives the new busy-hour PRB of that cell and, for rebalancing, of the other bands of the sector. For offload it also gives the throughput and active users of the cell. Shares outside the real cases are refused, and a receiving band already above 80 % PRB gets no number.
+- Neighbor offload in 5G uses average load in proportion to users, with no fitted value.
+- The load added to neighbor sites and the congested days are not predicted.
 - Tilt adjustment in 4G is one average effect per degree, seen between sectors with different tilts. It is always shown as not validated.
 - Power, uptilt of the facing site and every other OPEX action in 5G show no number.
 
-These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `sectors_5g.csv` and an `opex` entry in `model.json`.
+These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `busy_cells_4g.csv`, `busy_bands_4g.csv`, `sectors_5g.csv` and an `opex` entry in `model.json`.
 
 This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
 
