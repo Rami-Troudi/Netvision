@@ -135,7 +135,7 @@ export interface ActionInfo {
 /** The console's action names for the engine's actions. */
 export const ACTIONS: Record<string, ActionInfo> = {
   downtilt: { name: "Tilt Adjustment", timeline: "court_terme", effect: "Tilt the antenna down to shrink its footprint and reduce interference" },
-  tilt_power: { name: "Tilt and Power Adjustment", timeline: "court_terme", effect: "Change the transmit power within the cell's configured maximum" },
+  tilt_power: { name: "Power Adjustment", timeline: "court_terme", effect: "Change the transmit power within the cell's configured maximum" },
   uptilt_facing: { name: "Uptilt Facing Site", timeline: "court_terme", effect: "Raise the facing cell so it takes over edge users" },
   interband_balancing: { name: "Load Rebalancing", timeline: "court_terme", effect: "Move load to the other bands of the same sector" },
   neighbour_offload: { name: "Neighbor Offload", timeline: "court_terme", effect: "Move load to less loaded neighbor cells" },
