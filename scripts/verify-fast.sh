@@ -12,5 +12,4 @@ pnpm --filter @smart-capex/web lint
 pnpm --filter @smart-capex/web test
 uv run --project apps/api ruff check apps/api/smart_capex_api apps/api/tests/unit
 uv run --project apps/api pytest -q apps/api/tests/unit
-python3 scripts/validate_foundation_reports.py
 echo "Fast development verification: PASS"

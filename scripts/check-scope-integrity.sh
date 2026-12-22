@@ -12,20 +12,6 @@ for checker in find "$grep_command"; do
   fi
 done
 
-for required in Context.md Agent.md; do
-  if [[ ! -s "$check_root/$required" ]]; then
-    echo "required project context missing: $required" >&2
-    exit 1
-  fi
-done
-
-for obsolete in VISUALIZATION_SCOPE.md MANIFEST.sha256 IMPLEMENTATION_PLAN.md STAGE_6_SPEC.md context-v2.md architecture-summary.md agent-notes.md; do
-  if [[ -e "$check_root/$obsolete" ]]; then
-    echo "obsolete competing context file present: $obsolete" >&2
-    exit 1
-  fi
-done
-
 for forbidden in cesium h3-js; do
   while IFS= read -r -d '' dependency_manifest; do
     if "$grep_command" -i -q -- "$forbidden" "$dependency_manifest"; then

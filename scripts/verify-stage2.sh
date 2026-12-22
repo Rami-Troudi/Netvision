@@ -75,7 +75,7 @@ if [[ "$full_validation" == "1" ]]; then
     stage1_compose exec -T postgres psql -U "$postgres_user" -d "$postgres_db" -Atc \
       "SELECT indexname FROM pg_indexes WHERE schemaname='stage2'" | grep -qx admin_unit_geom_gix
 
-    uv run --project apps/api pytest -q apps/api/tests/integration/test_admin_units.py
+    uv run --project apps/api pytest -q apps/api/tests/integration/test_admin.py
     pnpm --filter @smart-capex/web test:e2e --grep 'administrative|admin'
   fi
 fi
