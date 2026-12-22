@@ -8,7 +8,7 @@ In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neigh
 
 OPEX actions show only what real data supports, see `apps/api/smart_capex_api/opex_model.py`:
 
-- Load rebalancing between the bands of a 4G sector, and neighbor offload in 4G, use one LightGBM model with linear trees learned from lasting shifts of users. You enter the share of the cell's users that leaves. It gives the new busy-hour PRB of that cell and, for rebalancing, of the other bands of the sector. For offload it also gives the throughput and active users of the cell. Shares outside the real cases are refused, and a receiving band already above 80 % PRB gets no number.
+- Load rebalancing between the bands of a 4G sector, and neighbor offload in 4G, use one LightGBM model with linear trees learned from lasting shifts of users. You enter the share of the cell's users that leaves. It gives the new busy-hour PRB of that cell and, for rebalancing, of the other bands of the sector. For offload it also gives the throughput and active users of the cell. Shares outside the real cases are refused, and a receiving band gets no number when it is already above 80 % PRB or when the effect is too small to predict.
 - Neighbor offload in 5G uses average load in proportion to users, with no fitted value.
 - The load added to neighbor sites and the congested days are not predicted.
 - Tilt adjustment in 4G is one average effect per degree, seen between sectors with different tilts. It is always shown as not validated.

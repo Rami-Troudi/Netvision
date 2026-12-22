@@ -30,6 +30,8 @@ const RULES: Array<[RegExp, string]> = [
   [/^Au-dessus de (\d+) % de PRB, l.erreur est plus grande\.$/, "Above $1% load, the error is larger."],
   [/^(\d+) bande\(s\) du secteur déjà au-dessus de (\d+) % de PRB : peu de place pour ces utilisateurs, effet non prédit\.$/, "$1 other band(s) of this sector already above $2% load: little room for these users, effect not predicted."],
   [/^(\d+) bande\(s\) du secteur sans prédiction : aucun cas réel comparable\.$/, "$1 other band(s) of this sector not predicted: no comparable real case."],
+  [/^(\d+) bande\(s\) du secteur avec trop peu d.utilisateurs en plus : effet trop faible pour être prédit\.$/, "$1 other band(s) of this sector gain too few users: effect too small to predict."],
+  [/^(\d+) bande\(s\) du secteur : effet trop faible pour être prédit\.$/, "$1 other band(s) of this sector: effect too small to predict."],
   [/^les autres bandes recevraient trop d.utilisateurs, aucun cas réel comparable\.$/, "the other bands would receive too many users, with no comparable real case."],
   [/^aucune autre bande du secteur n.a les KPI nécessaires\.$/, "no other band of this sector has the KPIs needed."],
   [/^cette cellule n.a pas les KPI nécessaires\.$/, "this cell lacks the KPIs needed."],

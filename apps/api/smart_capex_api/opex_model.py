@@ -61,6 +61,8 @@ MIN_SHARE_5G = 0.10
 """Smallest load and loss of users in the real 5G cases."""
 HIGH_PRB = 80.0
 LARGER_ERROR = f"Au-dessus de {HIGH_PRB:.0f} % de PRB, l’erreur est plus grande."
+MIN_GAIN = 1.1
+"""Smallest growth in users of a receiving band in the real cases, unless the folder says."""
 MIN_ACTIVE = 0.05
 """Below this many active users, throughput and active users have no prediction."""
 
@@ -244,11 +246,25 @@ class OpexModel:
             warnings.append(
                 f"{light} bande(s) du secteur sans prédiction : aucun cas réel comparable."
             )
-        helpers = [
-            _cell(k, "helper", v["prb0"], self._busy_change("prb", v, gain))
-            for k, v in bands.items()
-            if limits["min_prb0"] <= v["prb0"] <= HIGH_PRB
-        ]
+        known = {k: v for k, v in bands.items() if limits["min_prb0"] <= v["prb0"] <= HIGH_PRB}
+        helpers = []
+        if gain < limits.get("min_gain_factor", MIN_GAIN):
+            if known:
+                warnings.append(
+                    f"{len(known)} bande(s) du secteur avec trop peu d’utilisateurs en plus : "
+                    "effet trop faible pour être prédit."
+                )
+        else:
+            changes = {k: self._busy_change("prb", v, gain) for k, v in known.items()}
+            # Less load with more users is noise, not an effect: no number, and no correction.
+            helpers = [
+                _cell(k, "helper", known[k]["prb0"], d) for k, d in changes.items() if d >= 0
+            ]
+            if len(helpers) < len(known):
+                warnings.append(
+                    f"{len(known) - len(helpers)} bande(s) du secteur : "
+                    "effet trop faible pour être prédit."
+                )
         helpers.sort(key=lambda c: c.prb_before - c.prb_after)
         change = self._busy_change("prb", kpi, 1 - share)
         return CapexPrediction(

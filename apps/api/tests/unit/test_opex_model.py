@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 from test_v3_sim import _network
 
-from smart_capex_api.opex_model import OPEX_ACTIONS
+from smart_capex_api.opex_model import OPEX_ACTIONS, OpexModel
 from smart_capex_api.v3_routes import (
     SimulationRequest,
     _action_list,
@@ -118,6 +118,32 @@ def test_balancing_gives_no_number_for_a_full_or_untested_band(
     res = _run(network, folder, "interband_balancing", share=share)
     assert [c["cell_key"] for c in res["cells"]] == [TARGET]
     assert any(reason in w for w in res["warnings"])
+
+
+@pytest.mark.parametrize("in_folder", [True, False])
+def test_a_band_that_gains_too_few_users_gets_no_number(network, tmp_path, in_folder) -> None:
+    folder = _bundle(tmp_path, network[0])
+    least = 1.3 if in_folder else 1.1
+    if in_folder:
+        meta = json.loads((tmp_path / "model.json").read_text())
+        meta["opex"]["busy_hour_4g"]["interband_balancing"]["min_gain_factor"] = least
+        (tmp_path / "model.json").write_text(json.dumps(meta))
+    model = OpexModel(tmp_path)
+    model._busy_bands[TARGET]["usr0"] = 20.0  # the other band has 40: it grows by half of the share
+    few = model.predict(network[0], TARGET, "interband_balancing", 0.15)
+    assert [c.cell_key for c in few.cells] == [TARGET]
+    assert any("trop peu d’utilisateurs" in w for w in few.warnings)
+    some = model.predict(network[0], TARGET, "interband_balancing", 0.3)
+    assert len(some.cells) == (1 if in_folder else 2)
+    assert _run(network, folder, "interband_balancing", share=0.4)["cells"][1:]
+
+
+def test_a_receiving_band_never_shows_less_load(network, tmp_path, monkeypatch) -> None:
+    folder = _bundle(tmp_path, network[0])
+    monkeypatch.setattr(OpexModel, "_busy_change", lambda self, output, kpi, ratio: -0.4)
+    res = _run(network, folder, "interband_balancing", share=0.4)
+    assert [c["cell_key"] for c in res["cells"]] == [TARGET]
+    assert any("trop faible pour être prédit" in w for w in res["warnings"])
 
 
 def test_balancing_refuses_to_flood_the_other_bands(network, tmp_path) -> None:
