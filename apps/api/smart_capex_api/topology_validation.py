@@ -278,11 +278,13 @@ def check_c12_override_validity(override_records: Sequence[Mapping[str, Any]],
     }
 
 
-def run_all_checks(kpi_records: Sequence[Mapping[str, Any]],
-                   inventory_snapshots: Sequence[Mapping[str, Any]],
-                   mappings: Sequence[Mapping[str, Any]],
-                   kpi_cells: Sequence[Mapping[str, Any]],
-                   override_records: Sequence[Mapping[str, Any]] = None) -> TopologyValidationReport:
+def run_all_checks(
+    kpi_records: Sequence[Mapping[str, Any]],
+    inventory_snapshots: Sequence[Mapping[str, Any]],
+    mappings: Sequence[Mapping[str, Any]],
+    kpi_cells: Sequence[Mapping[str, Any]],
+    override_records: Sequence[Mapping[str, Any]] | None = None,
+) -> TopologyValidationReport:
     """Run all topology validation checks."""
 
     if override_records is None:
