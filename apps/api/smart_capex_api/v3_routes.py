@@ -5,17 +5,20 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
 from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
-from .infrastructure import database_pool
+from .infrastructure import shared_pool
 from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, evidence, opex_model
 from .v3_engine import (
     ACTION_PRIORS,
@@ -45,19 +48,53 @@ from .v3_sim import (
     run_ensemble,
 )
 
-router = APIRouter(prefix="/api/v1/v3", tags=["netvision-v3"])
+DATABASE_LOST = (
+    asyncpg.PostgresConnectionError,
+    asyncpg.OperatorInterventionError,  # shutting down, starting up
+    asyncpg.TooManyConnectionsError,
+    asyncpg.InterfaceError,
+    OSError,  # includes refused connections and timeouts
+)
+
+
+def _is_database_lost(exc: Exception) -> bool:
+    """Tell a lost database from a wrong query argument or a missing file."""
+    if isinstance(exc, asyncpg.DataError) or getattr(exc, "filename", None) is not None:
+        return False
+    return isinstance(exc, DATABASE_LOST)
+
+
+class V3Route(APIRoute):
+    """Answers 422 or 503 where bad input or a lost database would give a 500."""
+
+    def get_route_handler(self) -> Callable:
+        handler = super().get_route_handler()
+
+        async def safe(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                # The input can be NaN or half a character, which JSON cannot write back.
+                errors = [{k: v for k, v in e.items() if k != "input"} for e in exc.errors()]
+                raise RequestValidationError(errors) from exc
+            except asyncpg.CharacterNotInRepertoireError as exc:
+                raise HTTPException(status_code=422, detail="Caractère non valide.") from exc
+            except Exception as exc:
+                if _is_database_lost(exc):
+                    raise ServiceFailure("postgres", "database connection lost") from exc
+                raise
+
+        return safe
+
+
+router = APIRouter(prefix="/api/v1/v3", tags=["netvision-v3"], route_class=V3Route)
 
 UNAVAILABLE = "Aucun jeu de données NetVision V3 n'est chargé."
 AREA_SNAP_DEG = 0.02
 
 
 async def _pool(request: Request) -> asyncpg.Pool:
-    if request.app.state.pool is None:
-        try:
-            request.app.state.pool = await database_pool(request.app.state.settings)
-        except Exception as exc:
-            raise ServiceFailure("postgres", "authoritative database unavailable") from exc
-    return request.app.state.pool
+    return await shared_pool(request.app.state)
 
 
 async def _active(pool: asyncpg.Pool) -> asyncpg.Record:
@@ -311,7 +348,7 @@ async def v3_recommendations(
     include_excluded: bool = Query(default=False),
     excluded_only: bool = Query(default=False),
     limit: int = Query(default=200, ge=1, le=5000),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=10_000_000),
 ) -> dict[str, Any]:
     pool = await _pool(request)
     ds = await _active(pool)
@@ -336,7 +373,7 @@ async def v3_recommendations(
         add("s.governorate_code = ?", governorate)
     if q and q.strip():
         # Accent- and case-insensitive: "medina" finds "Médina".
-        args.append("%" + _fold(q.strip()).replace("%", r"\%").replace("_", r"\_") + "%")
+        args.append("%" + re.sub(r"([\\%_])", r"\\\1", _fold(q.strip())) + "%")
         n = f"${len(args)}"
         where.append(
             "("
@@ -373,7 +410,7 @@ async def v3_recommendations(
                r.advised_family, r.advised_days_after, r.advised_net_users_month,
                r.advised_p_solved, r.advised_newly_congested
         {base}
-        ORDER BY r.rank NULLS LAST, c.lost_users_month DESC
+        ORDER BY r.rank NULLS LAST, c.lost_users_month DESC, r.cell_key
         LIMIT {int(limit)} OFFSET {int(offset)}
         """,
         *args,

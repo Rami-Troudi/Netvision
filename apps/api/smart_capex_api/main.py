@@ -29,7 +29,7 @@ from .forecast_proxy import (
     validate_hours,
     validate_kpi,
 )
-from .infrastructure import cache_aside_json, database_pool
+from .infrastructure import cache_aside_json, database_pool, shared_pool
 from .materialize import MaterializationCoordinator
 from .models import (
     AdminFocusResponse,
@@ -412,12 +412,7 @@ async def live() -> HealthResponse:
 
 
 async def ensure_pool(request: Request) -> asyncpg.Pool:
-    if request.app.state.pool is None:
-        try:
-            request.app.state.pool = await database_pool(request.app.state.settings)
-        except Exception as exc:
-            raise ServiceFailure("postgres", "authoritative database unavailable") from exc
-    return request.app.state.pool
+    return await shared_pool(request.app.state)
 
 
 @app.get("/health/ready", response_model=HealthResponse, status_code=200)
