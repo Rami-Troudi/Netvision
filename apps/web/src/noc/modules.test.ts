@@ -19,6 +19,8 @@ describe("engine reasons", () => {
     ["TA p90 1200 m pour un site voisin à 600 m, tilt 2.0°", "Users up to 1200 m away (TA p90) while the nearest site is at 600 m; tilt 2.0°"],
     ["bande absente : L800, L2100", "Band missing on the site: L800, L2100"],
     ["Action non applicable : Déjà à la puissance maximale.", "Action not applicable: Already at maximum power."],
+    ["Pas de prédiction : le modèle CAPEX de ce serveur est incomplet ou endommagé.", "No prediction: the CAPEX model on this server is incomplete or damaged."],
+    ["Aucune mesure pour cette cellule.", "No measurement for this cell."],
     ["Pas de prédiction : le modèle CAPEX n’est pas installé sur ce serveur.", "No prediction: the CAPEX model is not installed on this server."],
     ["Aucune cellule d’appui disponible.", "No helper cell is available."],
   ])("translates %s", (french, english) => expect(toEnglish(french)).toBe(english));

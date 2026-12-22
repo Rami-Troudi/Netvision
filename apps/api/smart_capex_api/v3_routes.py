@@ -592,7 +592,8 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
 
 
 def _candidates(configs, days, cell_key: str):
-    """The target's config, a simulator for its cluster and the engine's candidate actions."""
+    """The target's config, a simulator for its cluster, the engine's candidate actions,
+    their order, and whether the engine recommends an action for this cell at all."""
     by_key = {c.cell_key: c for c in configs}
     cfg = by_key[cell_key]
     sites = SiteIndex.build(configs)
@@ -610,11 +611,12 @@ def _candidates(configs, days, cell_key: str):
         cong.congested_days = tuple(d.day for d in series)
         cong.mean_prb_congested = max((d.prb or 0 for d in series), default=0)
     found = candidate_actions(cfg, cong, by_key, by_site, days_by_cell, sites)
-    return cfg, sim, {c.action_id: c for c in found}, choose_action(found)
+    ranked = cong.chronic and cong.exclusion is None
+    return cfg, sim, {c.action_id: c for c in found}, choose_action(found), ranked
 
 
 def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[dict[str, Any]]:
-    cfg, sim, candidates, (best, rest) = _candidates(configs, days, cell_key)
+    cfg, sim, candidates, (best, rest), ranked = _candidates(configs, days, cell_key)
     site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
     ordered = [c.action_id for c in ([best] if best else []) + list(rest)]
     ordered += [a for a in SIM_ACTIONS if a not in ordered]
@@ -634,7 +636,7 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
                 "family": ACTION_PRIORS[action_id][0],
                 "label": ACTION_PRIORS[action_id][2],
                 "suggested": cand is not None,
-                "recommended": best is not None and action_id == best.action_id,
+                "recommended": ranked and best is not None and action_id == best.action_id,
                 "applicable": blocked is None,
                 "reason": blocked or (cand.reason if cand else None),
                 "helpers": helpers,
@@ -644,7 +646,7 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
                 "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
             }
         )
-    winner = advised_action(outcomes)
+    winner = advised_action(outcomes) if ranked else None
     # Only flag a winner that solves the cell cleanly; when every action falls
     # short or saturates a neighbour, no action is put forward.
     if winner is not None and not advise_qualifies(outcomes[winner]):
@@ -661,7 +663,7 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
 def _run_simulation(
     configs, days, cell_key: str, body: SimulationRequest, model_dir: str = ""
 ) -> dict[str, Any]:
-    cfg, sim, candidates, _ = _candidates(configs, days, cell_key)
+    cfg, sim, candidates, _, ranked = _candidates(configs, days, cell_key)
     cand = candidates.get(body.action_id)
     site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
     blocked = action_blocker(cfg, site_cells, body.action_id, cand.helpers if cand else None)
@@ -687,7 +689,13 @@ def _run_simulation(
     if body.share is not None:
         spec.share = body.share
     result = sim.simulate(cell_key, spec)
-    ensemble = run_ensemble(sim, cell_key, spec, runs=body.ensemble) if body.ensemble else None
+    if not result.days:
+        raise HTTPException(status_code=422, detail="Aucune mesure pour cette cellule.")
+    # A chance of solving only means something for a cell that has the problem.
+    chronic = result.target_congested_before >= CHRONIC_MIN_DAYS
+    ensemble = (
+        run_ensemble(sim, cell_key, spec, runs=body.ensemble) if body.ensemble and chronic else None
+    )
     payload = asdict(result)
     payload["ensemble"] = asdict(ensemble) if ensemble else None
     payload["coefficient_ranges"] = COEFFICIENT_RANGES

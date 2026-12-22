@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+import math
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -14,9 +15,10 @@ def _num(value: str | None) -> float | None:
     if value is None or value == "":
         return None
     try:
-        return float(value)
+        number = float(value)
     except ValueError:
         return None
+    return number if math.isfinite(number) else None  # NaN is a missing value too
 
 
 def iter_cells(path: Path) -> Iterator[CellConfig]:

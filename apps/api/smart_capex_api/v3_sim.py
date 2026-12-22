@@ -282,6 +282,8 @@ class Simulator:
         rho0: dict[str, float] = {}
         for k, n in nodes.items():
             row = None if n.virtual else self.days_by_cell.get(k, {}).get(day)
+            if row is not None and row.prb is None:
+                row = None
             obs[k] = row
             if row is not None and row.prb is not None:
                 rho0[k] = max(RHO_MIN, min(0.995, row.prb / 100.0))
@@ -475,7 +477,10 @@ class Simulator:
             h = helpers[0]
             nodes[h].interference_scale = 10 ** (co["tilt_interference_db"] * tilt / 10.0)
 
-        series_days = sorted(self.days_by_cell.get(target, {}))
+        # Same days as the congestion rule: those with a measured load.
+        series_days = sorted(
+            day for day, d in self.days_by_cell.get(target, {}).items() if d.prb is not None
+        )
         before: dict[str, list[float | None]] = {k: [] for k in nodes}
         after: dict[str, list[float | None]] = {k: [] for k in nodes}
         thp_b: dict[str, list[float | None]] = {k: [] for k in nodes}
@@ -486,6 +491,7 @@ class Simulator:
         max_it = 0
         max_res = 0.0
         share_used: list[float] = []
+        moved_to: dict[str, float] = {}
 
         for day in series_days:
             obs, rho0, coupling_base, noise, sinr0, base = self._calibrate(
@@ -505,7 +511,7 @@ class Simulator:
             if rho0[target] >= 0.8:
                 demand[target] *= co["latent_demand"]
             t0 = demand[target]
-            moved_to: dict[str, float] = {}
+            moved_to = {}
             if spec.action_id in ("interband_balancing", "neighbour_offload") and helpers:
                 headroom = {
                     h: max(0.0, HELPER_CEILING - rho0[h]) * bw[h] * _se(sinr0[h]) for h in helpers
@@ -569,8 +575,9 @@ class Simulator:
 
             for k in nodes:
                 row = obs[k]
-                b = rho0[k] * 100.0 if not nodes[k].virtual else None
-                a = rho1[k] * 100.0
+                # A cell not measured that day has an assumed load: used, but not shown.
+                b = rho0[k] * 100.0 if row is not None else None
+                a = rho1[k] * 100.0 if row is not None or nodes[k].virtual else None
                 before[k].append(b)
                 after[k].append(a)
                 se_b = _se(sinr0[k])

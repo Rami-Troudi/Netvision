@@ -96,3 +96,45 @@ def test_learned_actions_are_not_ranked_by_the_simulator() -> None:
     actions = _action_list(cells, days, TARGET, compare=True)
     assert all(a["outcome"] is None for a in actions if a["action_id"] in LEARNED_ACTIONS)
     assert not any(a["best_simulated"] for a in actions if a["action_id"] in LEARNED_ACTIONS)
+
+
+def _damage_meta(folder, change) -> None:
+    meta = json.loads((folder / "model.json").read_text())
+    change(meta)
+    (folder / "model.json").write_text(json.dumps(meta))
+
+
+def _no_trees(meta) -> None:
+    meta["actions"]["add_band"]["files"].clear()
+
+
+def _short(meta) -> None:
+    meta["actions"]["add_band"]["features"].pop()
+
+
+DAMAGE = {
+    "empty model.json": lambda f: (f / "model.json").write_text(""),
+    "model.json is a list": lambda f: (f / "model.json").write_text("[]"),
+    "binary model.json": lambda f: (f / "model.json").write_bytes(b"\xff\xfe\x00"),
+    "no action": lambda f: _damage_meta(f, lambda m: m["actions"].clear()),
+    "no trees listed": lambda f: _damage_meta(f, _no_trees),
+    "wrong features": lambda f: _damage_meta(f, _short),
+    "missing trees": lambda f: (f / "add_band.txt").unlink(),
+    "damaged trees": lambda f: (f / "add_band.txt").write_text("not a model"),
+    "missing cells": lambda f: (f / "cells.csv").unlink(),
+    "cells without keys": lambda f: (f / "cells.csv").write_text("name,prb0\nA,1\n"),
+    "text in cells": lambda f: (f / "cells.csv").write_text(f"cell_key,prb0\n{TARGET},high\n"),
+    "no load in cells": lambda f: (f / "cells.csv").write_text(f"cell_key,prb0,x\n{TARGET},,1\n"),
+    "NaN in cells": lambda f: (f / "cells.csv").write_text(f"cell_key,prb0\n{TARGET},nan\n"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("damage", DAMAGE)
+def test_damaged_folder_gives_a_reason_not_a_crash(tmp_path, damage) -> None:
+    cells, days = _network()
+    folder = _bundle(tmp_path, cells)
+    DAMAGE[damage](tmp_path)
+    with pytest.raises(HTTPException) as err:
+        _run_simulation(cells, days, TARGET, SimulationRequest(action_id="add_band"), folder)
+    assert err.value.status_code == 422
+    assert "Pas de prédiction" in err.value.detail and folder not in err.value.detail

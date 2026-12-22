@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -30,6 +31,8 @@ import numpy as np
 
 from .v3_engine import BANDS_4G, CellConfig, SiteIndex, angle_diff, bearing_deg, distance_m
 
+logger = logging.getLogger(__name__)
+
 LEARNED_ACTIONS = ("add_band", "new_site")
 TRAINED_BANDS = {"L800": ("new_h", 10.0), "L1800": ("new_f", 20.0), "L2100": ("new_l", 15.0)}
 """Bands seen as added carriers in training: feature flag and usual bandwidth (MHz)."""
@@ -37,6 +40,7 @@ NEW_SITE_BANDS = ("L800", "L1800", "L2100")
 NEW_SITE_MAX_M = 1_500.0
 """The gain was only proven for neighbours closer than this."""
 NEAREST_SITES = 6
+UNREADABLE = "le modèle CAPEX de ce serveur est incomplet ou endommagé."
 
 
 class PredictionUnavailable(Exception):
@@ -82,23 +86,35 @@ class CapexModel:
             )
             for action, m in meta["actions"].items()
         }
+        if not all(boosters for _, boosters, _ in self._models.values()):
+            raise ValueError("an action has no model file")
         self.period = str(meta["period"])
         with (folder / "cells.csv").open(newline="", encoding="utf-8") as fh:
-            self._cells = {
-                row.pop("cell_key"): {k: float(v) for k, v in row.items() if v != ""}
+            cells = {
+                row.pop("cell_key"): {
+                    k: x for k, v in row.items() if v and math.isfinite(x := float(v))
+                }
                 for row in csv.DictReader(fh)
             }
+        self._cells = {key: kpi for key, kpi in cells.items() if "prb0" in kpi}
 
     def _predict(
         self, action_id: str, rows: Sequence[tuple[CellConfig, Mapping[str, float]]], target: str
     ) -> tuple[list[CapexCell], float]:
-        features, boosters, error = self._models[action_id]
+        try:
+            features, boosters, error = self._models[action_id]
+        except KeyError as exc:
+            raise PredictionUnavailable(UNREADABLE) from exc
         # -1 stands for a missing value, as in training.
         x = np.array(
             [[{**self._cells[c.cell_key], **extra}.get(f, -1.0) for f in features]
              for c, extra in rows]
         )  # fmt: skip
-        change = np.mean([b.predict(x) for b in boosters], axis=0)
+        try:
+            change = np.mean([b.predict(x) for b in boosters], axis=0)
+        except Exception as exc:  # trees and feature list of two different models
+            logger.exception("CAPEX model cannot predict %s", action_id)
+            raise PredictionUnavailable(UNREADABLE) from exc
         cells = []
         for (c, _), d in zip(rows, change, strict=True):
             before = self._cells[c.cell_key]["prb0"]
@@ -179,4 +195,8 @@ def capex_model(folder: str) -> CapexModel:
     """The model of a private folder, read once. Raises when none is installed."""
     if not folder or not (Path(folder) / "model.json").is_file():
         raise PredictionUnavailable("le modèle CAPEX n’est pas installé sur ce serveur.")
-    return _load(folder)
+    try:
+        return _load(folder)
+    except Exception as exc:  # the folder is filled by hand: anything can be wrong in it
+        logger.exception("CAPEX model folder cannot be read")
+        raise PredictionUnavailable(UNREADABLE) from exc
