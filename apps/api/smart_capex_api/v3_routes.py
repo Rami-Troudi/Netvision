@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
@@ -47,6 +48,7 @@ from .v3_sim import (
 router = APIRouter(prefix="/api/v1/v3", tags=["netvision-v3"])
 
 UNAVAILABLE = "Aucun jeu de données NetVision V3 n'est chargé."
+AREA_SNAP_DEG = 0.02
 
 
 async def _pool(request: Request) -> asyncpg.Pool:
@@ -90,6 +92,17 @@ def _fold_sql(column: str) -> str:
 
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "private, no-store"
+
+
+def _area_payload(
+    rows: Sequence[Mapping[str, Any]], units: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """Codes per site (governorate, delegation, imada) and the units they name."""
+    return {
+        "available": bool(rows),
+        "sites": {r["site_id"]: [r["governorate"], r["delegation"], r["imada"]] for r in rows},
+        "units": [[u["code"], u["name_fr"], u["admin_level"], u["parent_code"]] for u in units],
+    }
 
 
 def _rules() -> dict[str, Any]:
@@ -199,6 +212,41 @@ async def v3_console_cells(request: Request, response: Response) -> dict[str, An
         "cells": {name: [r[name] for r in rows] for name in columns},
         "sites": {r["site_id"]: [r[1], r[2], r[3]] for r in sites},
     }
+
+
+@router.get("/console/areas")
+async def v3_console_areas(request: Request, response: Response) -> dict[str, Any]:
+    """Imada, delegation and governorate of every site, from the boundary layer.
+
+    A site just outside every polygon (coast, simplified borders) takes the
+    nearest imada within about 2 km. ``available`` is false without boundaries.
+    """
+    pool = await _pool(request)
+    ds = await _active(pool)
+    try:
+        rows = await pool.fetch(
+            """
+            SELECT s.site_id, i.code AS imada, d.code AS delegation, d.parent_code AS governorate
+            FROM netvision_v3.site s
+            CROSS JOIN LATERAL (
+                SELECT code, parent_code, geom FROM stage2.admin_unit
+                WHERE admin_level = 'imada' AND geom IS NOT NULL
+                ORDER BY geom <-> s.geom LIMIT 1
+            ) i
+            JOIN stage2.admin_unit d ON d.code = i.parent_code
+            WHERE s.dataset_revision = $1 AND ST_DWithin(i.geom, s.geom, $2)
+            """,
+            ds["dataset_revision"],
+            AREA_SNAP_DEG,
+        )
+        units = await pool.fetch(
+            "SELECT code, name_fr, admin_level, parent_code FROM stage2.admin_unit "
+            "WHERE geom IS NOT NULL ORDER BY name_fr, code"
+        )
+    except (asyncpg.UndefinedTableError, asyncpg.InvalidSchemaNameError):
+        rows, units = [], []
+    _no_store(response)
+    return {"dataset_revision": ds["dataset_revision"], **_area_payload(rows, units)}
 
 
 @router.get("/console/days")
