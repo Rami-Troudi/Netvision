@@ -91,7 +91,30 @@ it("says which load a result is about, and passes on its warnings in English", (
   expect(toEnglish("Pas de prédiction : cette action n’a été testée que pour 10 à 60 % des utilisateurs.")).toBe("No prediction: this action was only tested with 10% to 60% of the users leaving.");
 });
 
+it("claims a measured error only when the server has one, and names synthetic KPIs", () => {
+  const res = { method: "learned" as const, action_id: "neighbour_offload", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: null, validated: false, busy_hour: true, notes: [], is_synthetic: true };
+  const bare = consoleLearnedResult(res);
+  expect(bare.unproven).toBe("Load in proportion to users. The measured error is not installed on this server.");
+  expect(bare.note).toBe("Not predicted: load added to the neighbors, throughput, congested days.");
+  expect([bare.learnedError, bare.synthetic]).toEqual([null, true]);
+  const tested = consoleLearnedResult({ ...res, action_id: "interband_balancing", error_points: 2, validated: true });
+  expect(tested.unproven).toBeUndefined();
+  expect(tested.note).toBe("Tested on real before/after cases, with an average error of 2.0 load points. The users go to the other bands in proportion to their active users. Not predicted: throughput, congested days.");
+  const average = "L’erreur a été mesurée sur des charges moyennes, pas à l’heure de pointe utilisée ici.";
+  const nr = consoleLearnedResult({ ...res, error_points: 2, validated: true, warnings: [average] });
+  expect(nr.warnings).toEqual(["The error was measured on average loads, not on the busy hour used here."]);
+  const real = consoleLearnedResult({ ...res, error_points: 2, validated: true, is_synthetic: false, throughput_kbps: [2000, 3000] });
+  expect(real.note).toBe("Tested on real before/after cases, with an average error of 2.0 load points. These are averages over the 4 busiest hours. Not predicted: load added to the neighbors, congested days.");
+  expect(consoleLearnedResult({ ...res, action_id: "downtilt" }).unproven).toContain("no real tilt change");
+});
+
 it("translates the reasons for giving no OPEX prediction", () => {
+  expect(toEnglish("Pas de prédiction : le modèle OPEX entraîné n’est pas installé sur ce serveur.")).toBe("No prediction: the trained OPEX model is not installed on this server.");
+  expect(toEnglish("Pas de prédiction : le modèle CAPEX de ce serveur est incomplet ou illisible.")).toBe("No prediction: the CAPEX model on this server is incomplete or unreadable.");
+  expect(toEnglish("Pas de prédiction : la part acceptée ici va de 10 à 70 % des utilisateurs.")).toBe("No prediction: the share accepted here is 10% to 70% of the users.");
+  expect(toEnglish("L’effet par degré a été observé sur des charges moyennes, il est appliqué ici à l’heure de pointe.")).toBe("The effect per degree was seen on average loads; it is applied here to the busy hour.");
+  expect(toEnglish("L’erreur a été mesurée sur les 4 heures les plus chargées, pas sur une heure de pointe par jour comme ici.")).toBe("The error was measured on the 4 busiest hours, not on one busy hour a day as here.");
+  expect(toEnglish("1 bande(s) du secteur sans KPI : aucun utilisateur ne leur est attribué.")).toBe("1 other band(s) of this sector without KPIs: no users are given to them.");
   expect(toEnglish("Pas de prédiction : l’effet de cette action n’est pas validé.")).toBe("No prediction: the effect of this action is not validated.");
   expect(toEnglish("Pas de prédiction : cette cellule n’a pas les KPI nécessaires.")).toBe("No prediction: this cell lacks the KPIs needed.");
 });

@@ -140,7 +140,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
         <div className="v3-sim-result" data-testid="v3-learned-result">
           <table className="v3-sim-table">
             <thead>
-              <tr><th>Cellule</th><th>{learned.busy_hour ? "PRB des 4 heures les plus chargées" : "PRB moyen, toutes heures"}</th></tr>
+              <tr><th>Cellule</th><th>{!learned.busy_hour ? "PRB moyen, toutes heures" : learned.is_synthetic ? "PRB moyen à l’heure de pointe" : "PRB des 4 heures les plus chargées"}</th></tr>
             </thead>
             <tbody>
               {learned.cells.slice(0, 10).map((c) => (
@@ -161,7 +161,9 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
           {learned.action_id === "neighbour_offload" && <p className="radio-footnote">La charge reçue par les voisines n’est pas prédite.</p>}
           <p className="radio-footnote">
             {learned.validated === false
-              ? "Estimation non validée : effet moyen par degré observé entre secteurs, sans changement de tilt réel pour le vérifier. "
+              ? learned.action_id === "downtilt"
+                ? "Estimation non validée : effet moyen par degré observé entre secteurs, sans changement de tilt réel pour le vérifier. "
+                : "Charge en proportion des utilisateurs. L’erreur mesurée n’est pas installée sur ce serveur. "
               : `Méthode testée sur des cas réels avant/après, erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test. `}
             Le modèle ne prédit ni {learned.throughput_kbps ? "" : "le débit, ni "}les jours congestionnés, ni la chance de résoudre.
             {learned.notes.length ? ` ${learned.notes.join(" · ")}.` : ""}
