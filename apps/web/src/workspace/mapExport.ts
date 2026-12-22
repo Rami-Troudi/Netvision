@@ -12,6 +12,40 @@ export interface MapExportMetadata {
 
 export const CONFIDENTIAL_EXPORT_LABEL = "ORANGE — CONFIDENTIEL · diffusion interne uniquement";
 
+/** Fixed texts of the image; the French ones are the default. */
+export interface MapExportLabels {
+  product: string;
+  locale: string;
+  layers: string;
+  noLayer: string;
+  filters: string;
+  noFilter: string;
+  confidential: string;
+  watermark: string;
+}
+
+const FRENCH_EXPORT_LABELS: MapExportLabels = {
+  product: "Smart CapEx Tunisie",
+  locale: "fr-TN",
+  layers: "Couches",
+  noLayer: "Plan",
+  filters: "Filtres",
+  noFilter: "Aucun",
+  confidential: CONFIDENTIAL_EXPORT_LABEL,
+  watermark: "ORANGE — CONFIDENTIEL",
+};
+
+export const ENGLISH_EXPORT_LABELS: MapExportLabels = {
+  product: "NetVision",
+  locale: "en-GB",
+  layers: "Layers",
+  noLayer: "Plan",
+  filters: "Filters",
+  noFilter: "None",
+  confidential: "ORANGE CONFIDENTIAL, internal use only",
+  watermark: "ORANGE CONFIDENTIAL",
+};
+
 /**
  * Mirrors the inspector rule: a site is treated as Orange inventory unless it is
  * explicitly flagged synthetic. Unknown provenance is handled as confidential.
@@ -24,7 +58,7 @@ export function exportFilename(confidential: boolean): string {
   return confidential ? "smart-capex-carte-CONFIDENTIEL-ORANGE.png" : "smart-capex-carte.png";
 }
 
-export async function captureMapPng(map: Map, metadata: MapExportMetadata): Promise<Blob> {
+export async function captureMapPng(map: Map, metadata: MapExportMetadata, labels: MapExportLabels = FRENCH_EXPORT_LABELS): Promise<Blob> {
   await new Promise<void>((resolve, reject) => {
     const timeout = window.setTimeout(() => reject(new Error("Le rendu d’export a expiré")), 3000);
     map.once("render", () => { window.clearTimeout(timeout); resolve(); });
@@ -49,10 +83,10 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
   context.fillText(metadata.title, 26 * scale, 36 * scale);
   context.fillStyle = "#64748b";
   context.font = `${11 * scale}px system-ui, sans-serif`;
-  context.fillText(`Smart CapEx Tunisie · ${new Date().toLocaleDateString("fr-TN")}`, 26 * scale, 60 * scale);
+  context.fillText(`${labels.product} · ${new Date().toLocaleDateString(labels.locale)}`, 26 * scale, 60 * scale);
   if (metadata.confidential) {
     context.font = `700 ${12 * scale}px system-ui, sans-serif`;
-    const label = CONFIDENTIAL_EXPORT_LABEL;
+    const label = labels.confidential;
     const paddingX = 12 * scale;
     const badgeWidth = context.measureText(label).width + paddingX * 2;
     const badgeHeight = 28 * scale;
@@ -72,7 +106,7 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
     context.rotate(-Math.PI / 8);
     for (let y = -source.height; y < source.height * 2; y += step / 2) {
       for (let x = -source.width; x < source.width * 2; x += step * 1.6) {
-        context.fillText("ORANGE — CONFIDENTIEL", x, y);
+        context.fillText(labels.watermark, x, y);
       }
     }
     context.restore();
@@ -82,12 +116,12 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
   context.fillRect(0, footerY, output.width, footer);
   context.fillStyle = "#334155";
   context.font = `600 ${10 * scale}px system-ui, sans-serif`;
-  context.fillText(`Couches : ${metadata.activeLayers.join(" · ") || "Plan"}`, 18 * scale, footerY + 24 * scale);
+  context.fillText(`${labels.layers} : ${metadata.activeLayers.join(" · ") || labels.noLayer}`, 18 * scale, footerY + 24 * scale);
   context.font = `${9 * scale}px system-ui, sans-serif`;
   context.fillStyle = "#64748b";
-  context.fillText(`Filtres : ${metadata.filters.join(" · ") || "Aucun"}`, 18 * scale, footerY + 43 * scale);
+  context.fillText(`${labels.filters} : ${metadata.filters.join(" · ") || labels.noFilter}`, 18 * scale, footerY + 43 * scale);
   context.fillText(
-    metadata.confidential ? `${metadata.provenance} · ${CONFIDENTIAL_EXPORT_LABEL}` : metadata.provenance,
+    metadata.confidential ? `${metadata.provenance} · ${labels.confidential}` : metadata.provenance,
     18 * scale,
     footerY + 62 * scale,
   );
