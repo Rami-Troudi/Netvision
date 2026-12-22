@@ -120,6 +120,9 @@ async def load(data: Path, database_url: str, advise: bool = False) -> dict:
     configs = read_cells(data / "cells.csv")
     days = read_cell_days(data / "cell_day.csv.gz")
     tech = {c.cell_key: c.technology for c in configs}
+    if not any(d.cell_key in tech and d.prb is not None for d in days):
+        # It would replace the active network with an empty map.
+        sys.exit(f"no measured cell in {data}: nothing was loaded")
     congestion, recs = recommend(configs, days)
     sim = Simulator(configs, days)
     sims = {}
