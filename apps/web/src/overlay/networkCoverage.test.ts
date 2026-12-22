@@ -160,12 +160,10 @@ describe("national-scale 3,000-site performance & spatial index validation", () 
     expect(stats.candidateSites).toBeLessThan(200);
     expect(stats.candidateSites).toBeGreaterThan(5);
 
-    // Structural proof: pixels updated must be orders of magnitude below 512 x 512 x 3000 (7.86 x 10^8)
-    const oldArchitectureLoopOps = 512 * 512 * 3000;
-    expect(stats.pixelsUpdated).toBeLessThan(oldArchitectureLoopOps / 100);
-
-    // Execution must be fast (< 100ms in unit test runner)
-    expect(stats.durationMs).toBeLessThan(100);
+    // What keeps the render fast, counted instead of timed: a wall-clock limit fails on a
+    // busy machine. Looping every pixel over every site would be 512 x 512 x 3000 updates.
+    expect(stats.pixelsUpdated).toBeGreaterThan(0);
+    expect(stats.pixelsUpdated).toBeLessThan(512 * 512);
   });
 
   it("supports mode switching between network and sites without error", () => {
