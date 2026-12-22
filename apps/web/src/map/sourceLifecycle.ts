@@ -8,6 +8,8 @@ import { isBasemapSource } from "./basemap";
 import { rasterOverlayId } from "./rasterLayers";
 import { ROAD_SOURCE_IDS } from "./roads";
 
+export const MASK_UNAVAILABLE_MESSAGE = "Contour national non disponible sur ce serveur ; la carte reste utilisable";
+
 type SetState<T> = React.Dispatch<React.SetStateAction<T>>;
 
 export interface SourceLifecycleContext {
@@ -73,9 +75,8 @@ export function registerSourceLifecycle(map: Map, ctx: SourceLifecycleContext): 
       recordTelemetry("roads.error", { error: event.error?.message ?? "tile failure" });
     }
     if (sourceId === "tunisia-mask") {
-      ctx.setMaskState("failed");
-      ctx.setMapState("failed");
-      ctx.setMessage("Le masque national tunisien n’a pas pu être chargé");
+      ctx.setMaskState("unavailable");
+      ctx.setMessage(MASK_UNAVAILABLE_MESSAGE);
     }
     const level = sourceId.replace("stage2-", "") as AdminLevel;
     if (adminLevels.includes(level)) {
@@ -128,7 +129,8 @@ export function registerSourceLifecycle(map: Map, ctx: SourceLifecycleContext): 
       const insIndex = order.indexOf("anchor-ins-thematic");
       const correctlyOrdered = maskIndex >= 0 && insIndex > maskIndex && (satelliteIndex < 0 || satelliteIndex < maskIndex);
       if (correctlyOrdered) {
-        ctx.setMaskState("ready");
+        // MapLibre also calls a source that failed to load "loaded".
+        ctx.setMaskState((current) => current === "unavailable" ? current : "ready");
       } else {
         ctx.setMaskState("failed");
         ctx.setMapState("failed");
