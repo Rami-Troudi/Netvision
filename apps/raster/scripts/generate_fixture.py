@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import os
+import shutil
 from pathlib import Path
 
 import asyncpg
@@ -46,8 +47,13 @@ def build_cog() -> str:
     return hashlib.sha256(OUTPUT.read_bytes()).hexdigest()
 
 
-async def main() -> None:
-    checksum = build_cog()
+def store_fixture() -> None:
+    local_store = os.environ.get("RASTER_LOCAL_STORE")
+    if local_store:
+        target = Path(local_store) / BUCKET / KEY
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(OUTPUT, target)
+        return
     client = boto3.client(
         "s3",
         endpoint_url=os.environ["S3_ENDPOINT_URL"],
@@ -60,6 +66,11 @@ async def main() -> None:
     response = client.get_object(Bucket=BUCKET, Key=KEY, Range="bytes=0-31")
     if len(response["Body"].read()) != 32:
         raise RuntimeError("object-storage range read failed")
+
+
+async def main() -> None:
+    checksum = build_cog()
+    store_fixture()
 
     connection = await asyncpg.connect(os.environ["DATABASE_URL"])
     try:
@@ -75,7 +86,7 @@ async def main() -> None:
         )
     finally:
         await connection.close()
-    print(f"fixture uploaded: s3://{BUCKET}/{KEY} sha256={checksum}")
+    print(f"fixture stored: s3://{BUCKET}/{KEY} sha256={checksum}")
 
 
 if __name__ == "__main__":

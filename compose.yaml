@@ -8,6 +8,8 @@ x-api-environment: &api-environment
   S3_SECRET_KEY: ${S3_SECRET_KEY:-stage1_local_secret}
   S3_BUCKET: ${S3_BUCKET:-smart-capex-stage1}
   S3_REGION: ${S3_REGION:-us-east-1}
+  # Raster files are read from this folder. Set it empty to use an S3 server.
+  RASTER_LOCAL_STORE: ${RASTER_LOCAL_STORE-/object-store}
   API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:43173,http://localhost:5173}
   BUILD_SHA: ${BUILD_SHA:-development}
   OPERATIONAL_SITE_DETAILS_KEY: ${OPERATIONAL_SITE_DETAILS_KEY:-}
@@ -57,7 +59,10 @@ services:
     networks: [data]
     restart: unless-stopped
 
+  # Optional S3 server: `--profile minio` with RASTER_LOCAL_STORE empty. MinIO no longer
+  # publishes this image, so it only works where the image was pulled before.
   minio:
+    profiles: [minio]
     image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
     command: ["server", "/data"]
     environment:
@@ -74,6 +79,7 @@ services:
     restart: unless-stopped
 
   minio-init:
+    profiles: [minio]
     image: quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -94,11 +100,14 @@ services:
       <<: *api-environment
       RASTER_OBJECT_KEY: fixtures/stage1-quadrants-v1.tif
     command: ["uv", "run", "--no-sync", "python", "scripts/generate_fixture.py"]
+    volumes:
+      - ${STAGE7_BUNDLE_ROOT:-.}/objects:/object-store
     depends_on:
       migrate:
         condition: service_completed_successfully
       minio-init:
         condition: service_completed_successfully
+        required: false
     networks: [data]
     restart: "no"
 
@@ -148,6 +157,30 @@ services:
     networks: [data, edge]
     restart: unless-stopped
 
+  # Run once by hand: generates the synthetic V3 network and loads it.
+  demo-network:
+    profiles: [demo]
+    build:
+      context: ./apps/api
+    environment:
+      <<: *api-environment
+      PYTHONPATH: /app
+    volumes:
+      - ./scripts:/repo/scripts:ro
+      - ./data:/repo/data:ro
+      - ./apps/web/src/assets:/repo/apps/web/src/assets:ro
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        uv run --no-sync python /repo/scripts/generate_v3_synthetic.py --out /tmp/v3
+        uv run --no-sync python /repo/scripts/load_v3_dataset.py --data /tmp/v3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data]
+    restart: "no"
+
   martin:
     image: ghcr.io/maplibre/martin:1.13.0
     environment:
@@ -180,6 +213,7 @@ services:
     volumes:
       - ${STAGE7_BUNDLE_ROOT:-.}/data/stage4/phase2:/stage4-data
       - ./data/stage4/phase2/scripts:/stage4-data/scripts:ro
+      - ${STAGE7_BUNDLE_ROOT:-.}/objects:/object-store
       - prepared-cache:/var/cache/smart-capex-prepared
     ports:
       - "127.0.0.1:8001:8001"
@@ -266,6 +300,9 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_USERS_DEFAULT_THEME: light
+      # Read-only: nobody can sign in with Grafana's default admin password.
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
     volumes:
       - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro

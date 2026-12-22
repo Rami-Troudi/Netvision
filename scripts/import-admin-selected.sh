@@ -19,5 +19,10 @@ if [ "${STAGE7_DATA_REQUIRED:-0}" = "1" ]; then
   exit 1
 fi
 
-echo "admin-init: Stage 7 reference absent; importing the tracked provisional baseline"
+if [ ! -f "${STAGE2_DATA_DIR:-/stage2-data}/governorates.geojson" ]; then
+  echo "admin-init: no administrative boundaries supplied; the map starts without them"
+  exit 0
+fi
+
+echo "admin-init: Stage 7 reference absent; importing the provisional baseline"
 exec uv run --no-sync python -m smart_capex_api.import_admin

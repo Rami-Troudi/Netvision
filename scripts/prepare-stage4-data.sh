@@ -16,6 +16,8 @@ if [[ -f "$ROOT_DIR/.env" ]]; then
   source "$ROOT_DIR/.env"
   set +a
 fi
+# These steps write raster files to MinIO, so the stack must read them from there.
+export COMPOSE_PROFILES="${COMPOSE_PROFILES:-minio}" RASTER_LOCAL_STORE=
 BUNDLE_ROOT="${requested_bundle_root:-${STAGE7_BUNDLE_ROOT:-$ROOT_DIR}}"
 PROFILE="${requested_profile:-${STAGE7_PROFILE:-public}}"
 [[ "$PROFILE" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || { echo "prepare-stage4-data: invalid STAGE7_PROFILE slug" >&2; exit 2; }

@@ -11,9 +11,14 @@ server {
   gzip_comp_level 5;
   gzip_types application/javascript application/json application/wasm application/x-protobuf image/svg+xml text/css text/plain;
 
+  server_tokens off;
+
+  # Locations below add their own headers and keep these ones.
+  add_header_inherit merge;
   add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options SAMEORIGIN always;
   add_header Referrer-Policy no-referrer always;
-  add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: ${BASEMAP_CSP_ORIGIN}; connect-src 'self' data: blob: ${BASEMAP_CSP_ORIGIN}; worker-src 'self' blob:; child-src blob:" always;
+  add_header Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: ${BASEMAP_CSP_ORIGIN}; connect-src 'self' data: blob: ${BASEMAP_CSP_ORIGIN}; worker-src 'self' blob:; child-src blob:" always;
 
   location /api/ {
     set $api_upstream api:8000;
@@ -24,15 +29,6 @@ server {
     set $api_upstream api:8000;
     proxy_pass http://$api_upstream;
     add_header Cache-Control "no-store" always;
-  }
-
-  # Same-origin OTLP/HTTP endpoint for optional browser exporters. The default
-  # client sends privacy-bounded events through the API ingestion route.
-  location /otel/ {
-    set $otel_upstream otel-collector:4318;
-    rewrite ^/otel/(.*)$ /$1 break;
-    proxy_pass http://$otel_upstream;
-    proxy_set_header Content-Type $content_type;
   }
 
   # Operational tiles are revision-addressed by the API. Keep the query string
@@ -51,7 +47,7 @@ server {
     proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
     add_header Content-Type application/x-protobuf always;
     add_header X-Cache $upstream_cache_status always;
-    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Cache-Control "public, max-age=31536000, immutable";
   }
 
   location ~ ^/tiles/vector/(.+)$ {
@@ -63,13 +59,13 @@ server {
     # serving a zero-byte protobuf as a misleading 200 response. A missing
     # marker is not empty: it falls through to Martin, whose status is retained.
     if (-f /var/cache/smart-capex-prepared/admin-mvt/$tile_path.pbf.empty) {
-      add_header Cache-Control "public, max-age=31536000, immutable" always;
+      add_header Cache-Control "public, max-age=31536000, immutable";
       return 204;
     }
 
     try_files /$tile_path.pbf @martin_proxy;
     add_header Content-Type application/x-protobuf always;
-    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Cache-Control "public, max-age=31536000, immutable";
   }
 
   location @martin_proxy {
@@ -85,7 +81,7 @@ server {
     proxy_cache_background_update on;
     proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
     add_header X-Cache $upstream_cache_status always;
-    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Cache-Control "public, max-age=31536000, immutable";
   }
 
   location /tiles/raster/ {
@@ -99,7 +95,7 @@ server {
     proxy_cache_background_update on;
     proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
     add_header X-Cache $upstream_cache_status always;
-    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Cache-Control "public, max-age=31536000, immutable";
   }
 
   # Fixed, non-generic edge route. Do not accept client-supplied upstream URLs.
@@ -113,7 +109,7 @@ server {
     }
 
     proxy_set_header Host ibasemaps-api.arcgis.com;
-    proxy_set_header User-Agent "Smart-CapEx-Stage3/0.3 (+https://github.com/Rami-Troudi/smart-capex-map-2)";
+    proxy_set_header User-Agent "NetVision";
     proxy_set_header Accept "image/avif,image/webp,image/jpeg,image/*,*/*;q=0.8";
     proxy_ssl_server_name on;
     proxy_ssl_name ibasemaps-api.arcgis.com;
@@ -129,29 +125,23 @@ server {
     proxy_hide_header Access-Control-Allow-Origin;
     add_header Cache-Control "private, no-store" always;
     add_header X-Cache $upstream_cache_status always;
-    add_header X-Content-Type-Options nosniff always;
   }
 
 
   location /assets/ {
-    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Cache-Control "public, max-age=31536000, immutable";
   }
 
   # Runtime configuration and the application entry document must always be
   # revalidated so a deployment cannot strand browsers on stale service URLs or
   # an obsolete asset manifest. Fingerprinted files under /assets remain immutable.
   location = /config.js {
-    add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy no-referrer always;
     add_header Cache-Control "no-store, no-cache, must-revalidate" always;
     add_header Pragma "no-cache" always;
     add_header Expires "0" always;
   }
 
   location = /index.html {
-    add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy no-referrer always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${BASEMAP_CSP_ORIGIN}; connect-src 'self' data: blob: ${BASEMAP_CSP_ORIGIN}; worker-src 'self' blob:; child-src blob:" always;
     add_header Cache-Control "no-store, no-cache, must-revalidate" always;
     add_header Pragma "no-cache" always;
     add_header Expires "0" always;

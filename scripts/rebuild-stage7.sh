@@ -6,6 +6,8 @@ set -Eeuo pipefail
 # checksum-gated and safe to rerun. Docker volumes are never removed.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+# These steps write raster files to MinIO, so the stack must read them from there.
+export COMPOSE_PROFILES="${COMPOSE_PROFILES:-minio}" RASTER_LOCAL_STORE="${RASTER_LOCAL_STORE-}"
 PROFILE="${STAGE7_PROFILE:-public}"
 BUNDLE_ROOT="${STAGE7_BUNDLE_ROOT:-$ROOT_DIR}"
 DRY_RUN=0
