@@ -495,6 +495,11 @@ class SimulationRequest(BaseModel):
 
 
 async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
+    """The cells around the target, their site index, and the days of the cells that matter.
+
+    Only the target's site and its neighbour sites can help or be affected. In a city the
+    radius holds thousands of other cells, and reading their days took most of the time.
+    """
     rows = await pool.fetch(
         """
         WITH t AS (SELECT geom FROM netvision_v3.cell_config
@@ -528,7 +533,12 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
         )
         for r in rows
     ]
-    keys = [c.cell_key for c in configs]
+    site_id = next((c.site_id for c in configs if c.cell_key == cell_key), None)
+    if site_id is None:
+        raise HTTPException(status_code=404, detail="Cellule inconnue.")
+    sites = await asyncio.to_thread(SiteIndex.build, configs)
+    near = {site_id, *(s for s, _ in sites.neighbours[site_id])}
+    keys = [c.cell_key for c in configs if c.site_id in near]
     day_rows = await pool.fetch(
         "SELECT cell_key, day, prb, throughput_kbps, users, traffic_gb, cqi, ta_p90_m, "
         "s1_success, rrc_success FROM netvision_v3.cell_day_kpi "
@@ -551,14 +561,14 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
         )
         for r in day_rows
     ]
-    return configs, days
+    return configs, days, sites
 
 
-def _candidates(configs, days, cell_key: str):
+def _candidates(configs, days, cell_key: str, sites: SiteIndex | None = None):
     """The target's config, a simulator for its cluster and the engine's candidate actions."""
     by_key = {c.cell_key: c for c in configs}
     cfg = by_key[cell_key]
-    sites = SiteIndex.build(configs)
+    sites = sites or SiteIndex.build(configs)
     sim = Simulator(configs, days, sites)
     series = sorted((d for d in days if d.cell_key == cell_key), key=lambda d: d.day)
     cong = classify_cell(cfg.technology, series)
@@ -576,8 +586,10 @@ def _candidates(configs, days, cell_key: str):
     return cfg, sim, {c.action_id: c for c in found}, choose_action(found)
 
 
-def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[dict[str, Any]]:
-    cfg, sim, candidates, (best, rest) = _candidates(configs, days, cell_key)
+def _action_list(
+    configs, days, cell_key: str, compare: bool = False, sites: SiteIndex | None = None
+) -> list[dict[str, Any]]:
+    cfg, sim, candidates, (best, rest) = _candidates(configs, days, cell_key, sites)
     site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
     ordered = [c.action_id for c in ([best] if best else []) + list(rest)]
     ordered += [a for a in SIM_ACTIONS if a not in ordered]
@@ -622,9 +634,14 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
 
 
 def _run_simulation(
-    configs, days, cell_key: str, body: SimulationRequest, model_dir: str = ""
+    configs,
+    days,
+    cell_key: str,
+    body: SimulationRequest,
+    model_dir: str = "",
+    sites: SiteIndex | None = None,
 ) -> dict[str, Any]:
-    cfg, sim, candidates, _ = _candidates(configs, days, cell_key)
+    cfg, sim, candidates, _ = _candidates(configs, days, cell_key, sites)
     cand = candidates.get(body.action_id)
     site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
     blocked = action_blocker(cfg, site_cells, body.action_id, cand.helpers if cand else None)
@@ -672,10 +689,8 @@ async def v3_cell_actions(
     """
     pool = await _pool(request)
     ds = await _active(pool)
-    configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
-    if not any(c.cell_key == cell_key for c in configs):
-        raise HTTPException(status_code=404, detail="Cellule inconnue.")
-    actions = await asyncio.to_thread(_action_list, configs, days, cell_key, compare)
+    configs, days, sites = await _local_network(pool, ds["dataset_revision"], cell_key)
+    actions = await asyncio.to_thread(_action_list, configs, days, cell_key, compare, sites)
     _no_store(response)
     return {"dataset_revision": ds["dataset_revision"], "cell_key": cell_key, "actions": actions}
 
@@ -688,11 +703,11 @@ async def v3_simulate(
         raise HTTPException(status_code=422, detail="Action inconnue.")
     pool = await _pool(request)
     ds = await _active(pool)
-    configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
-    if not any(c.cell_key == cell_key for c in configs):
-        raise HTTPException(status_code=404, detail="Cellule inconnue.")
+    configs, days, sites = await _local_network(pool, ds["dataset_revision"], cell_key)
     model_dir = request.app.state.settings.capex_model_dir
-    payload = await asyncio.to_thread(_run_simulation, configs, days, cell_key, body, model_dir)
+    payload = await asyncio.to_thread(
+        _run_simulation, configs, days, cell_key, body, model_dir, sites
+    )
     _no_store(response)
     return {
         "dataset_revision": ds["dataset_revision"],

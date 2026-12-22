@@ -203,3 +203,33 @@ def test_search_folding_matches_sql_translation() -> None:
     assert _fold("Ariana Médina") == "ariana medina"
     assert _fold("BÉJA Nord") == "beja nord"
     assert "translate(lower(coalesce(s.site_name, ''))" in _fold_sql("s.site_name")
+
+
+def test_local_network_reads_the_days_of_the_neighbour_sites_only() -> None:
+    import asyncio
+    from datetime import date
+
+    from smart_capex_api.v3_routes import SimulationRequest, _local_network, _run_simulation
+
+    cells, days = _network()
+    far = _site("Z", 10.0, 36.07, 0.0)
+    cells += far
+    days += [
+        CellDay(c.cell_key, d, 50.0, 5_000.0, 3.0, 15.0, 10.0, 300.0) for c in far for d in DAYS
+    ]
+
+    class Pool:
+        async def fetch(self, sql: str, _rev: str, wanted, *_args):
+            if "cell_config" in sql:
+                return [{**vars(c), "lon": c.longitude, "lat": c.latitude} for c in cells]
+            return [
+                {**vars(d), "day": date.fromisoformat(d.day)} for d in days if d.cell_key in wanted
+            ]
+
+    configs, read, sites = asyncio.run(_local_network(Pool(), "rev", "A-S1-L1800"))  # type: ignore[arg-type]
+    assert configs == cells
+    assert {d.cell_key[0] for d in read} == {"A", "B"}
+    body = SimulationRequest(action_id="add_sector", ensemble=2)
+    assert _run_simulation(configs, read, "A-S1-L1800", body, sites=sites) == _run_simulation(
+        cells, days, "A-S1-L1800", body
+    )
