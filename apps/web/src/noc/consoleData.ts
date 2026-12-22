@@ -174,16 +174,17 @@ export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "r
     const days = congestion?.days_congested ?? 0;
     return { cards: [], message: days > 0 ? `No action needed: congested on only ${days} of ${congestion?.days_observed} days.` : "No action needed: this cell is not congested." };
   }
+  // The rule-based gains of OPEX actions are hidden: real data did not confirm them.
   const card = (a: Pick<V3Alternative, "action_id" | "recovery_rate" | "feasibility" | "recovered_users_month" | "recovered_gb_month"> & { family: string | null; reason: string | null }): RecommendationCard => ({
     actionId: a.action_id,
     title: ACTIONS[a.action_id]?.name ?? a.action_id,
     timeline: ACTIONS[a.action_id]?.timeline ?? "court_terme",
     family: a.family ?? "",
     reason: toEnglish(a.reason),
-    recoveryPct: pct(a.recovery_rate),
-    gainUe: a.recovered_users_month,
-    gainGb: a.recovered_gb_month,
-    feasibilityPct: pct(a.feasibility),
+    recoveryPct: a.family === "OPEX" ? null : pct(a.recovery_rate),
+    gainUe: a.family === "OPEX" ? null : a.recovered_users_month,
+    gainGb: a.family === "OPEX" ? null : a.recovered_gb_month,
+    feasibilityPct: a.family === "OPEX" ? null : pct(a.feasibility),
     daysBefore: null,
     daysAfter: null,
     spills: 0,
@@ -205,11 +206,11 @@ export interface ConsoleSimResult {
   affected: Array<{ name: string; delta: number; before: number; after: number }>;
   newlyCongested: string[];
   verdict: string;
-  /** Learned CAPEX result: monthly average load only, with the model's test error. */
-  learnedError?: number;
+  /** Monthly average load only: the model's test error, or null for an estimate never tested. */
+  learnedError?: number | null;
 }
 
-/** Monthly average load of the target and its neighbors, learned from past cases. */
+/** Monthly average load of the target and the cells around it, learned from past cases. */
 export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   const target = res.cells.find((c) => c.role === "target");
   if (!target) throw new Error("The prediction returned no result for this cell");
@@ -224,7 +225,7 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
     affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before, before: c.prb_before, after: c.prb_after })),
     newlyCongested: [],
     verdict: `Monthly average load ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
-    learnedError: res.error_points,
+    learnedError: res.validated === false ? null : res.error_points,
   };
 }
 

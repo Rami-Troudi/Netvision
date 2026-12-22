@@ -56,9 +56,10 @@ class CapexPrediction:
     action_id: str
     target: str
     cells: list[CapexCell]
-    error_points: float
-    """Mean absolute PRB error of this model in its test on unseen areas."""
+    error_points: float | None
+    """Mean absolute PRB error in the test on unseen areas; None when never tested."""
     notes: list[str] = field(default_factory=list)
+    validated: bool = True
 
 
 class CapexModel:

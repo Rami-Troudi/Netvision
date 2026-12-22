@@ -22,6 +22,8 @@ export interface NvAction {
   applicable: boolean;
   reason: string | null;
   helpers: string[];
+  /** How far real data backs an OPEX action; null for CAPEX. */
+  evidence?: "validated" | "estimate" | "none" | null;
 }
 
 export async function fetchCellActions(apiUrl: string, cellKey: string, signal?: AbortSignal, compare = true): Promise<NvAction[]> {

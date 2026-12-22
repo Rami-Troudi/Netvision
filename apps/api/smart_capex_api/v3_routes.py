@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import database_pool
+from .opex_model import OPEX_ACTIONS, evidence, opex_model
 from .v3_engine import (
     ACTION_PRIORS,
     CHRONIC_MIN_DAYS,
@@ -34,7 +35,6 @@ from .v3_engine import (
 )
 from .v3_sim import (
     COEFFICIENT_RANGES,
-    HELPER_ACTIONS,
     SIM_ACTIONS,
     ActionOutcome,
     Simulator,
@@ -383,8 +383,17 @@ async def v3_recommendations(
         "dataset_revision": ds["dataset_revision"],
         "is_synthetic": ds["is_synthetic"],
         "total": total,
-        "items": [dict(r) for r in rows],
+        "items": [_supported(dict(r)) for r in rows],
     }
+
+
+def _supported(rec: dict[str, Any]) -> dict[str, Any]:
+    """Drop the simulated results of OPEX actions: real data did not confirm them."""
+    if rec.get("family") == "OPEX":
+        rec.update({k: None for k in rec if k.startswith("sim_")})
+    if rec.get("advised_family") == "OPEX":
+        rec.update({k: None for k in rec if k.startswith("advised_")})
+    return rec
 
 
 @router.get("/cells/{cell_key}")
@@ -452,7 +461,7 @@ async def v3_cell(request: Request, response: Response, cell_key: str) -> dict[s
         helpers = [dict(r) for r in helper_rows]
     recommendation = None
     if rec is not None:
-        recommendation = dict(rec)
+        recommendation = _supported(dict(rec))
         recommendation.pop("dataset_revision", None)
         alts = recommendation.get("alternatives")
         recommendation["alternatives"] = json.loads(alts) if isinstance(alts, str) else alts
@@ -578,8 +587,9 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
         cand = candidates.get(action_id)
         helpers = list(cand.helpers) if cand else []
         blocked = action_blocker(cfg, site_cells, action_id, helpers if cand else None)
-        # The learned CAPEX actions predict PRB only, so they have no days or chance to compare.
-        if compare and blocked is None and action_id not in LEARNED_ACTIONS:
+        # The learned CAPEX actions predict PRB only, and the simulator's OPEX effects are not
+        # validated: neither has days or a chance to compare.
+        if compare and blocked is None and action_id not in (*LEARNED_ACTIONS, *OPEX_ACTIONS):
             outcomes[action_id] = compare_action(sim, cell_key, action_id, helpers)
         out.append(
             {
@@ -591,6 +601,9 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
                 "applicable": blocked is None,
                 "reason": blocked or (cand.reason if cand else None),
                 "helpers": helpers,
+                "evidence": (
+                    evidence(action_id, cfg.technology) if action_id in OPEX_ACTIONS else None
+                ),
                 "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
             }
         )
@@ -601,7 +614,7 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
         winner = None
     # Never put a later CAPEX rung forward while an earlier, uncompared one applies.
     usable = {i["action_id"] for i in out if i["applicable"]}
-    if winner == "add_sector" and "add_band" in usable:
+    if winner == "add_sector" and usable & {"add_band", *OPEX_ACTIONS}:
         winner = None
     for item in out:
         item["best_simulated"] = item["action_id"] == winner
@@ -623,13 +636,15 @@ def _run_simulation(
         except PredictionUnavailable as exc:
             raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
         return {"method": "learned", **asdict(predicted)}
-    helpers = cand.helpers if (cand and body.action_id in HELPER_ACTIONS) else ()
-    spec = sim.default_spec(cell_key, body.action_id, helpers)
-    if body.tilt_delta_deg is not None:
-        spec.tilt_delta_deg = body.tilt_delta_deg
-    if body.power_delta_db is not None:
-        # Power cannot go above the cell's configured maximum.
-        spec.power_delta_db = min(body.power_delta_db, cfg.max_power_dbm - cfg.power_dbm)
+    if body.action_id in OPEX_ACTIONS:
+        try:
+            predicted = opex_model(model_dir).predict(
+                configs, cell_key, body.action_id, body.share, body.tilt_delta_deg
+            )
+        except PredictionUnavailable as exc:
+            raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
+        return {"method": "learned", **asdict(predicted)}
+    spec = sim.default_spec(cell_key, body.action_id)
     if body.share is not None:
         spec.share = body.share
     result = sim.simulate(cell_key, spec)

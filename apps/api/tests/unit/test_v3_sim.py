@@ -153,19 +153,18 @@ def test_action_list_orders_suggested_first_and_blocks_missing_helpers() -> None
 
 def test_compare_simulates_applicable_actions_and_flags_one_best() -> None:
     from smart_capex_api.capex_model import LEARNED_ACTIONS
+    from smart_capex_api.opex_model import OPEX_ACTIONS
     from smart_capex_api.v3_routes import _action_list
     from smart_capex_api.v3_sim import advised_action as _best
 
     cells, days = _network()
     actions = _action_list(cells, days, "A-S1-L1800", compare=True)
-    applicable = [a for a in actions if a["applicable"] and a["action_id"] not in LEARNED_ACTIONS]
-    assert all(a["outcome"] is not None for a in applicable)
+    simulated = [a for a in actions if a["action_id"] not in (*LEARNED_ACTIONS, *OPEX_ACTIONS)]
+    assert all(a["outcome"] is not None for a in simulated if a["applicable"])
+    assert all(a["outcome"] is None for a in actions if a not in simulated)
     assert all(a["outcome"] is None for a in actions if not a["applicable"])
-    assert sum(a["best_simulated"] for a in actions) <= 1
-    for a in actions:
-        if a["best_simulated"]:  # only a clean winner is put forward
-            assert not a["outcome"]["newly_congested"]
-            assert a["outcome"]["p_solved"] >= 0.5
+    # OPEX actions apply here but are not compared, so no CAPEX action is put forward.
+    assert not any(a["best_simulated"] for a in actions)
     assert sum(a["recommended"] for a in actions) == 1
 
     from smart_capex_api.v3_sim import ActionOutcome

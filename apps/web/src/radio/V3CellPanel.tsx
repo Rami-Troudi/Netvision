@@ -66,10 +66,10 @@ export function V3CellPanel({ apiUrl, cellKey, detail, loading, onClose, onSelec
                 <li>
                   <div className="radio-reco-head">
                     <strong>{rec.label}</strong>
-                    <span className={`radio-badge ${(rec.family ?? "").toLowerCase()}`}>{rec.recovery_rate === null ? "consultatif" : `↑${Math.round(rec.recovery_rate * 100)} %`}</span>
+                    <span className={`radio-badge ${(rec.family ?? "").toLowerCase()}`}>{rec.family === "OPEX" ? "OPEX" : rec.recovery_rate === null ? "consultatif" : `↑${Math.round(rec.recovery_rate * 100)} %`}</span>
                   </div>
                   <p>{rec.reason}</p>
-                  <p className="radio-reco-gain"><Gain users={rec.recovered_users_month} gb={rec.recovered_gb_month} /> · rang #{rec.rank ?? "—"}</p>
+                  <p className="radio-reco-gain">{rec.family !== "OPEX" && <><Gain users={rec.recovered_users_month} gb={rec.recovered_gb_month} /> · </>}rang #{rec.rank ?? "—"}</p>
                   {rec.sim_target_days_after != null && (
                     <p className="radio-reco-gain">
                       Simulé : {rec.sim_target_days_before} → {rec.sim_target_days_after} jours congestionnés · {formatNumber(rec.sim_net_users_month ?? null, 1)} UE nets / mois
@@ -104,7 +104,7 @@ export function V3CellPanel({ apiUrl, cellKey, detail, loading, onClose, onSelec
                         <strong>{a.label}</strong>
                         <span className={`radio-badge ${a.family.toLowerCase()}`}>{a.family}</span>
                       </div>
-                      <p>{a.reason} · <Gain users={a.recovered_users_month} gb={a.recovered_gb_month} /></p>
+                      <p>{a.reason}{a.family !== "OPEX" && <> · <Gain users={a.recovered_users_month} gb={a.recovered_gb_month} /></>}</p>
                     </li>
                   ))}
                 </ol>

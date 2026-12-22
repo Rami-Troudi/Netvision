@@ -4,6 +4,7 @@ import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
 import { ACTIONS, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, timelineLabel, type Rules } from "./consoleData";
 import { applyCsvMapping, buildSiteHierarchy, classifyRow, parseTimestamp } from "./dataWorker";
 import { consoleMarkup } from "./markup";
+import { toEnglish } from "./translate";
 
 const rules: Rules = { prb_congested: 80, users_high: 2.5, throughput_low_kbps: { "4G": 3000, "5G": 10000 } };
 
@@ -29,7 +30,17 @@ describe("recommendationCards", () => {
   it("lists the recommendation first, then the alternatives", () => {
     const { cards } = recommendationCards({ congestion, recommendation: rec });
     expect(cards.map((c) => c.title)).toEqual(["Tilt Adjustment", "Carrier Extension"]);
-    expect(cards[0]).toMatchObject({ recoveryPct: 30, daysBefore: 20, daysAfter: 2, spills: 1 });
+    expect(cards[1]).toMatchObject({ recoveryPct: 60, gainUe: 8, gainGb: 12, feasibilityPct: 100 });
+  });
+
+  it("shows no gain for an OPEX action, as real data did not confirm it", () => {
+    const { cards } = recommendationCards({ congestion, recommendation: rec });
+    expect(cards[0]).toMatchObject({ recoveryPct: null, gainUe: null, gainGb: null, feasibilityPct: null });
+  });
+
+  it("keeps the simulated days of a CAPEX action", () => {
+    const capex = { ...rec, action_id: "add_sector", family: "CAPEX" } as V3CellDetail["recommendation"];
+    expect(recommendationCards({ congestion, recommendation: capex }).cards[0]).toMatchObject({ recoveryPct: 30, daysBefore: 20, daysAfter: 2, spills: 1 });
   });
 
   it("explains why a cell has no action", () => {
@@ -56,6 +67,17 @@ it("shows a learned CAPEX result as monthly load only", () => {
   expect(shown.chancePct).toBeNull();
   expect(shown.affected).toEqual([{ name: "B", delta: -3, before: 40, after: 37 }]);
   expect(shown.verdict).toBe("Monthly average load falls by 11.5 points.");
+});
+
+it("marks a tilt estimate as never tested", () => {
+  const shown = consoleLearnedResult({ method: "learned", action_id: "downtilt", target: "A", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: 58 }], error_points: null, validated: false, notes: [], is_synthetic: false });
+  expect(shown.learnedError).toBeNull();
+  expect(shown.verdict).toBe("Monthly average load falls by 2.0 points.");
+});
+
+it("translates the reasons for giving no OPEX prediction", () => {
+  expect(toEnglish("Pas de prédiction : l’effet de cette action n’est pas validé.")).toBe("No prediction: the effect of this action is not validated.");
+  expect(toEnglish("Pas de prédiction : aucun cas réel aussi petit : déplacez au moins 33 % des utilisateurs.")).toBe("No prediction: no real case that small to learn from: move at least 33% of the users.");
 });
 
 describe("data worker", () => {

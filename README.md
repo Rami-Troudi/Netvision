@@ -4,7 +4,15 @@ NetVision is a GIS and radio network console for Tunisia. It combines a territor
 
 The NetVision console is at `/netvision`: the original "NOC Live Operations Console" layout in a light Orange design, with daily playback, recommendations, an action simulator, site planning, filters, analytics, exports and CSV import. Its map has Plan, Satellite and Territory basemaps, governorate, delegation and imada drill-down that scopes the left panel, context layers (congestion by area, INS indicators, rasters, population, roads, buildings, relief), distance and area measurement, cell selection by rectangle, polygon or radius, saved views, image export, a right-click menu and a 3D view. A priority worklist ranks the cells by users and GB recovered, a selected cell shows its daily history, and a simulation shows the affected neighbors on the map. OPEX simulation results have not been validated on real changes. Layers the server has not published are named in the Layers panel and not offered. It reads the V3 engine through `/api/v1/v3` and its code is in `apps/web/src/noc/`. The territorial map stays at `/`.
 
-In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neighbours closer than 1.5 km) are predicted by a LightGBM model learned from measured before/after cases, see `apps/api/smart_capex_api/capex_model.py`. It gives the change in monthly average PRB only. The trained model and its cell KPIs are confidential and are not in this repository: put them in the private folder named by `CAPEX_MODEL_DIR` (default `data/local/capex_model`). Without them these two actions show no prediction. All other actions still use the analytical simulator, which has not been validated on real changes.
+In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neighbours closer than 1.5 km) are predicted by a LightGBM model learned from measured before/after cases, see `apps/api/smart_capex_api/capex_model.py`. It gives the change in monthly average PRB only. The trained model and its cell KPIs are confidential and are not in this repository: put them in the private folder named by `CAPEX_MODEL_DIR` (default `data/local/capex_model`). Without them these two actions show no prediction. "Add sector" still uses the analytical simulator, which has not been validated on real changes.
+
+OPEX actions show only what real data supports, see `apps/api/smart_capex_api/opex_model.py`:
+
+- Load rebalancing between the bands of a 4G sector is predicted by a LightGBM model learned from real shifts of users between bands. You enter the share of the cell's users to move. Shifts smaller than the real cases are refused.
+- Tilt adjustment in 4G is one average effect per degree, seen between sectors with different tilts. It is always shown as not validated.
+- Power, uptilt of the facing site, neighbor offload and every OPEX action in 5G show no number.
+
+These models are confidential too and are read from the same private folder, which then also holds `sectors.csv` and an `opex` entry in `model.json`.
 
 This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
 

@@ -318,16 +318,18 @@ export interface V3SimResult {
 }
 
 /**
- * Added 4G carrier and new site: the change of the monthly average PRB learned
- * from past cases. It gives no congested days, throughput or chance of solving.
+ * Added 4G carrier, new site, balancing between bands and downtilt: the change of
+ * the monthly average PRB. It gives no congested days, throughput or chance of solving.
  */
 export interface V3LearnedResult {
   method: "learned";
   action_id: string;
   target: string;
-  cells: Array<{ cell_key: string; role: "target" | "neighbour"; prb_before: number; prb_after: number }>;
-  /** Average PRB error of the model in its test on unseen areas, in points. */
-  error_points: number;
+  cells: Array<{ cell_key: string; role: "target" | "neighbour" | "helper"; prb_before: number; prb_after: number }>;
+  /** Average PRB error of the model in its test on unseen areas, in points; null when never tested. */
+  error_points: number | null;
+  /** False for an estimate that no real change has confirmed (downtilt). */
+  validated?: boolean;
   notes: string[];
   is_synthetic: boolean;
 }
@@ -338,7 +340,7 @@ export function isLearned(res: V3SimResult | V3LearnedResult): res is V3LearnedR
 
 /** Which parameter each action exposes in the simulator, with its range and default. */
 export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; auto?: boolean; fallback: number } | null> = {
-  interband_balancing: { key: "share", label: "Charge déplacée", min: 0.05, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.2 },
+  interband_balancing: { key: "share", label: "Utilisateurs déplacés", min: 0.05, max: 0.9, step: 0.05, unit: "%", fallback: 0.4 },
   neighbour_offload: { key: "share", label: "Charge déplacée", min: 0.05, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.2 },
   uptilt_facing: { key: "tilt_delta_deg", label: "Uptilt de la cellule en face", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },
   downtilt: { key: "tilt_delta_deg", label: "Downtilt", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },

@@ -931,7 +931,7 @@ const signedNumber = (value, decimals = 1) => `${value > 0 ? '+' : ''}${formatNu
 /** Before and after for one simulated action, shared by both simulator panels. */
 function renderSimulationResult(container, canvasId, result) {
     const { before, after } = result;
-    // Added carrier and new site: only the monthly load is predicted.
+    // Added carrier, new site, balancing and tilt: only the monthly load is predicted.
     const learned = result.learnedError !== undefined;
     const side = (label, kpi) => `
         <div>
@@ -944,14 +944,16 @@ function renderSimulationResult(container, canvasId, result) {
     const more = result.affected.length - shown.length;
     container.innerHTML = sanitizeRichHtml(`
         ${result.chancePct === null ? '' : `<div class="action-mode-badge">Solved in ${result.chancePct}% of simulator runs</div>`}
-        ${learned ? '' : '<div class="action-unproven">Simulator estimate, not validated on real changes.</div>'}
+        ${result.learnedError == null ? `<div class="action-unproven">${learned ? 'Not validated: no real tilt change was available to check it.' : 'Simulator estimate, not validated on real changes.'}</div>` : ''}
         <div class="action-comparison">${side('Before', before)}<div class="action-arrow">→</div>${side('After', after)}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
         ${learned ? '' : `<div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>`}
         ${result.newlyCongested.length ? `<div class="action-warning">Overloads ${result.newlyCongested.map(escapeHtml).join(', ')}</div>` : ''}
-        ${shown.length ? `<div class="action-affected"><strong>Neighbors affected</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}%</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
+        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? 'Other bands of the sector' : 'Neighbors affected'}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}%</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
         ${learned
-            ? `<div class="action-note">Learned from real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points in testing. Throughput and congested days are not predicted.</div>`
+            ? result.learnedError === null
+                ? '<div class="action-note">Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.</div>'
+                : `<div class="action-note">Learned from real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points in testing. Throughput and congested days are not predicted.</div>`
             : `<div class="action-chart-wrap"><canvas id="${canvasId}"></canvas></div>
         <div class="action-note">Load and throughput are for ${escapeHtml(state.timeIndex[state.currentTimeIndex]?.timestamp || '')}.</div>`}
     `);
@@ -978,7 +980,9 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId, ca
             state.workbench?.simulated(cellName, `${ACTIONS[actionId]?.name || actionId} on ${cellName}`, result);
         }
     } catch (err) {
-        if (current()) resultEl.innerHTML = `<div class="action-error">Simulation failed: ${escapeHtml(err.message)}</div>`;
+        // "No prediction" is an answer, not a failure.
+        const message = /^No prediction: /.test(err.message) ? err.message : `Simulation failed: ${err.message}`;
+        if (current()) resultEl.innerHTML = `<div class="action-error">${escapeHtml(message)}</div>`;
     } finally {
         runBtn.disabled = false;
     }
@@ -1048,7 +1052,8 @@ async function loadCellActions(cellName) {
             if (!option.value) return;
             option.dataset.label ||= option.textContent;
             const blocked = cellActions.get(option.value)?.applicable === false;
-            option.textContent = blocked ? `${option.dataset.label} (not possible here)` : option.dataset.label;
+            const unproven = ['estimate', 'none'].includes(cellActions.get(option.value)?.evidence);
+            option.textContent = option.dataset.label + (blocked ? ' (not possible here)' : unproven ? ' (not validated)' : '');
         });
         const selected = document.getElementById('action-select')?.value || '';
         buildActionParamsUI(selected);
@@ -1090,6 +1095,8 @@ function buildActionParamsUI(actionId) {
     container.dataset.action = actionId;
     const param = V3_SIM_PARAMS[actionId];
     const scale = param?.unit === '%' ? 100 : 1;
+    // The balancing model needs the share of users moved; it has no automatic setting.
+    const required = actionId === 'interband_balancing';
     const capex = ['add_band', 'add_sector', 'new_site'].includes(actionId);
     container.innerHTML = sanitizeRichHtml(`
         <div class="action-info-box">
@@ -1100,19 +1107,19 @@ function buildActionParamsUI(actionId) {
         ${blocked ? `<div class="action-warning">${escapeHtml(blocked)}</div>` : ''}
         ${param && !blocked ? `
             <label class="action-label" for="param-value">${PARAM_LABELS[actionId]} (${param.unit === '°' ? 'degrees' : param.unit})</label>
-            <input type="number" id="param-value" class="action-input" placeholder="Automatic"
+            <input type="number" id="param-value" class="action-input" placeholder="${required ? '' : 'Automatic'}"
                 min="${param.min * scale}" max="${param.max * scale}" step="${param.step * scale}">
-            <div class="action-hint">Leave empty for the automatic setting. Range ${param.min * scale} to ${param.max * scale}.</div>` : ''}
+            <div class="action-hint">${required ? 'Share of the connected users that leaves this cell.' : 'Leave empty for the automatic setting.'} Range ${param.min * scale} to ${param.max * scale}.</div>` : ''}
     `);
     const input = document.getElementById('param-value');
-    if (input && typed) input.value = typed;
+    if (input && (typed || required)) input.value = typed || String(param.fallback * scale);
 }
 
 const PARAM_LABELS = Object.freeze({
     downtilt: 'Downtilt',
     uptilt_facing: 'Uptilt of the facing cell',
     tilt_power: 'Power change',
-    interband_balancing: 'Load moved',
+    interband_balancing: 'Users moved',
     neighbour_offload: 'Load moved',
     add_sector: 'Load taken by the new sector',
     new_site: 'Load taken by the new site',
