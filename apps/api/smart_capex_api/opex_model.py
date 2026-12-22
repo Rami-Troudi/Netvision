@@ -36,6 +36,7 @@ from .v3_engine import ACTION_PRIORS, CellConfig
 
 OPEX_ACTIONS = tuple(a for a, prior in ACTION_PRIORS.items() if prior[0] == "OPEX")
 NOT_INSTALLED = "le modèle OPEX n’est pas installé sur ce serveur."
+NOT_VALIDATED = "l’effet de cette action n’est pas validé."
 MIN_PRB = 20.0
 """The balancing model was trained and tested on cells above this load."""
 MIN_SECTOR_SHARE = 0.12
@@ -81,7 +82,7 @@ class OpexModel:
     ) -> CapexPrediction:
         cell = next(c for c in configs if c.cell_key == target)
         if evidence(action_id, cell.technology) == "none":
-            raise PredictionUnavailable("l’effet de cette action n’est pas validé.")
+            raise PredictionUnavailable(NOT_VALIDATED)
         if target not in self._cells:
             raise PredictionUnavailable("cette cellule n’a pas les KPI mensuels nécessaires.")
         if action_id == "downtilt":

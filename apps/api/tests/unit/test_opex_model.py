@@ -134,3 +134,8 @@ def test_stored_simulations_of_opex_actions_are_not_returned() -> None:
     assert out["rank"] == 1
     out = _supported({**rec, "family": "CAPEX", "advised_family": "OPEX"})
     assert out["sim_target_days_after"] == 0 and out["advised_days_after"] is None
+
+
+def test_an_unvalidated_action_says_so_even_without_a_model(network) -> None:
+    with pytest.raises(HTTPException, match="pas validé"):
+        _run(network, "", "neighbour_offload")

@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import database_pool
-from .opex_model import OPEX_ACTIONS, evidence, opex_model
+from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, evidence, opex_model
 from .v3_engine import (
     ACTION_PRIORS,
     CHRONIC_MIN_DAYS,
@@ -638,6 +638,8 @@ def _run_simulation(
         return {"method": "learned", **asdict(predicted)}
     if body.action_id in OPEX_ACTIONS:
         try:
+            if evidence(body.action_id, cfg.technology) == "none":  # with or without a model
+                raise PredictionUnavailable(NOT_VALIDATED)
             predicted = opex_model(model_dir).predict(
                 configs, cell_key, body.action_id, body.share, body.tilt_delta_deg
             )
