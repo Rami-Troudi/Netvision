@@ -3520,7 +3520,7 @@ async function loadUnifiedTimeSliceInternal(index, options = {}) {
         if (signal.aborted || requestId !== activeSliceRequestId) return;
 
         const slider = document.getElementById('time-slider');
-        if (slider) slider.value = index;
+        if (slider) slider.value = unifiedTimeline.currentIndex;
         updateUnifiedTimelineControlsState();
         state.workbench?.dataChanged();
     } finally {
@@ -3571,6 +3571,9 @@ async function loadHistoricalSliceInternal(timeEntry, localIndex, requestContext
     } catch (err) {
         if (err?.name === 'AbortError') return;
         console.error('Failed to load historical slice:', err);
+        // The day shown did not change: keep the timeline on it, so that the same step tries again.
+        if (state.currentStats) unifiedTimeline.currentIndex = state.currentTimeIndex;
+        stopUnifiedPlayback();
         showNotification(`Could not load ${timeEntry.timestamp}: ${err.message}`, 'error');
     }
 }
@@ -4477,7 +4480,6 @@ function setupEventHandlers() {
     document.getElementById('btn-export')?.addEventListener('click', () => toggleModal('export-modal', true));
     document.getElementById('export-close')?.addEventListener('click', () => toggleModal('export-modal', false));
 
-    document.getElementById('btn-refresh')?.addEventListener('click', () => window.location.reload());
 
     const actionSelect = document.getElementById('action-select');
     actionSelect?.addEventListener('change', () => {
@@ -4592,6 +4594,8 @@ async function init() {
     hasInitialized = true;
     installIcons(document.body);
     installAccordion(document.getElementById('sidebar-right'));
+    // Before the data: it is the way out when the data cannot be loaded.
+    document.getElementById('btn-refresh')?.addEventListener('click', () => window.location.reload());
     try {
         setLoading(true, 'Loading cells...');
         
