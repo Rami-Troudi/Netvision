@@ -279,6 +279,8 @@ export class ConsoleData {
   private baseline: Record<string, BaselineCell> = {};
   private rules: Rules | null = null;
   private readonly days = new Map<string, Record<string, Observation>>();
+  /** The latest day, asked with the network because the console opens on it. */
+  private latest: { day: string; data: Promise<DayColumns> } | null = null;
   private readonly details = new Map<string, Promise<V3CellDetail>>();
   synthetic = false;
   recommendations = new Map<string, V3Recommendation>();
@@ -292,10 +294,21 @@ export class ConsoleData {
     return this.rules;
   }
 
+  private fetchDay(day: string, signal?: AbortSignal) {
+    return getJson<DayColumns>(`${this.base}/console/days/${day}`, signal);
+  }
+
   async loadNetwork() {
     const [net, timeline, summary, recs] = await Promise.all([
       getJson<{ is_synthetic: boolean; cells: CellColumns; sites: Record<string, Array<string | null>> }>(`${this.base}/console/cells`),
-      getJson<{ days: Array<Omit<DayStats, "congestion_rate"> & { day: string }> }>(`${this.base}/console/days`),
+      getJson<{ days: Array<Omit<DayStats, "congestion_rate"> & { day: string }> }>(`${this.base}/console/days`).then((res) => {
+        const day = res.days.at(-1)?.day;
+        if (day) {
+          this.latest = { day, data: this.fetchDay(day) };
+          this.latest.data.catch(() => undefined); // reported by loadDay
+        }
+        return res;
+      }),
       getJson<V3Summary>(`${this.base}/summary`),
       getJson<{ items: V3Recommendation[] }>(`${this.base}/recommendations?include_excluded=true&limit=5000`),
     ]);
@@ -338,7 +351,9 @@ export class ConsoleData {
     if (known) return known;
     const rules = this.rules;
     if (!rules) throw new Error("The network is not loaded yet");
-    const d = await getJson<DayColumns>(`${this.base}/console/days/${day}`, signal);
+    const early = this.latest?.day === day ? this.latest.data : null;
+    this.latest = null;
+    const d = await (early ?? this.fetchDay(day, signal));
     const out: Record<string, Observation> = {};
     this.keys.forEach((key, i) => {
       if (d.prb[i] == null) return;

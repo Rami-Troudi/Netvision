@@ -11,7 +11,7 @@ import { getRuntimeConfig } from '../config';
 import { verifySatellitePreflight } from '../map/satellite';
 import { installIcons } from './icons';
 import { parseTimestampValue } from './timestampParsing';
-import { buildFeatureUpdateMapFromPayload } from './featureUpdateContract';
+import { buildSiteHierarchy, dayProperties } from './cellModel';
 import { summarize } from './network';
 import { addNetworkLayers, cellFeatures, sectorFeatures, selectionFeatures, setNetworkShapes, siteFeatures } from './networkLayers';
 import { dialogClosed, dialogOpened, installAccordion, openPanel, trapFocus } from './panels';
@@ -275,10 +275,6 @@ function sanitizeRichHtml(html) {
     return template.innerHTML;
 }
 
-
-
-
-
 function formatTimestampFromDate(date) {
     const d = date instanceof Date ? date : new Date(date);
     const day = String(d.getDate()).padStart(2, '0');
@@ -349,23 +345,6 @@ async function callDataWorker(action, payload = {}, timeoutMs = 30000) {
         dataWorkerBridge.pending.set(id, { resolve, reject, timer });
         worker.postMessage({ id, action, payload });
     });
-}
-
-
-
-
-
-
-
-
-
-
-async function buildSiteHierarchy() {
-    const hierarchy = await callDataWorker('buildSiteHierarchy', state.baseline, 60000);
-    if (!hierarchy || typeof hierarchy !== 'object') {
-        throw new Error('Worker returned invalid site hierarchy payload');
-    }
-    state.siteHierarchy = hierarchy;
 }
 
 function getLivePointProperties(mapFeature) {
@@ -525,76 +504,16 @@ function syncSectorRadius(observations = {}) {
     });
 }
 
-function buildFeatureUpdateMap(featureUpdates = []) {
-    return buildFeatureUpdateMapFromPayload(featureUpdates);
+/** Puts the observations of the day shown on every cell. */
+function updateFeaturesForTime(observations = {}) {
+    state.pointFeatures.forEach((point, i) => {
+        const day = dayProperties(observations[point.properties.cell_name], CONFIG.CQI_THRESHOLD, CONFIG.COLORS);
+        Object.assign(point.properties, day);
+        const { status, color, load, cqi, has_low_cqi, congested, severity, issue_type, dynamic_radius_supported } = day;
+        Object.assign(state.sectorFeatures[i].properties, { status, color, load, cqi, has_low_cqi, congested, severity, issue_type, dynamic_radius_supported });
+    });
+    syncSectorRadius(observations);
 }
-
-function applyWorkerFeatureUpdates(featureUpdates = []) {
-    const updatesByCellName = buildFeatureUpdateMap(featureUpdates);
-    const featuresCount = Math.min(state.pointFeatures.length, state.sectorFeatures.length);
-    for (let i = 0; i < featuresCount; i++) {
-        const pointFeature = state.pointFeatures[i];
-        const sectorFeature = state.sectorFeatures[i];
-        const cellName = String(pointFeature?.properties?.cell_name || sectorFeature?.properties?.cell_name || '').trim();
-        const update = cellName ? updatesByCellName.get(cellName) : null;
-        if (!pointFeature || !sectorFeature || !update) continue;
-
-        pointFeature.properties.status = update.status;
-        pointFeature.properties.color = update.color;
-        pointFeature.properties.opacity = update.opacity;
-        pointFeature.properties.load = update.load;
-        pointFeature.properties.congested = update.congested;
-        pointFeature.properties.issue_type = update.issue_type;
-        pointFeature.properties.root_cause = update.root_cause;
-        pointFeature.properties.severity = update.severity;
-        pointFeature.properties.health_score = update.health_score;
-        pointFeature.properties.throughput = update.throughput;
-        pointFeature.properties.cqi = update.cqi;
-        pointFeature.properties.has_low_cqi = update.has_low_cqi;
-        pointFeature.properties.active_users = update.active_users;
-        pointFeature.properties.rrc_users = update.rrc_users;
-        pointFeature.properties.traffic = update.traffic;
-        pointFeature.properties.traffic_loss_ue = update.traffic_loss_ue ?? 0;
-        pointFeature.properties.traffic_loss_gb = update.traffic_loss_gb ?? 0;
-        pointFeature.properties.ta = update.ta;
-        pointFeature.properties.dynamic_radius_supported = update.dynamic_radius_supported !== false;
-        pointFeature.properties.signal_power = update.signal_power;
-
-        sectorFeature.properties.status = update.status;
-        sectorFeature.properties.color = update.color;
-        sectorFeature.properties.opacity = update.sector_opacity;
-        sectorFeature.properties.load = update.load;
-        sectorFeature.properties.cqi = update.cqi;
-        sectorFeature.properties.has_low_cqi = update.has_low_cqi;
-        sectorFeature.properties.congested = update.congested;
-        sectorFeature.properties.severity = update.severity;
-        sectorFeature.properties.issue_type = update.issue_type;
-        sectorFeature.properties.dynamic_radius_supported = update.dynamic_radius_supported !== false;
-    }
-    syncSectorRadius(state.currentObservations);
-}
-
-async function updateFeaturesForTime(observations = {}) {
-    const cellNames = state.pointFeatures.map((feature) => feature?.properties?.cell_name || '');
-    const updates = await callDataWorker(
-        'buildFeatureUpdates',
-        {
-            cellNames,
-            observations,
-            cqiThreshold: CONFIG.CQI_THRESHOLD,
-            colors: CONFIG.COLORS,
-        },
-        45000
-    );
-
-    const isArrayPayload = Array.isArray(updates);
-    const isObjectPayload = updates !== null && typeof updates === 'object';
-    if (!isArrayPayload && !isObjectPayload) {
-        throw new Error('Worker returned invalid feature update payload');
-    }
-    applyWorkerFeatureUpdates(updates);
-}
-
 
 // --- Site Info Panel ---
 function showSiteInfoPanel(siteName, focusCell = null) {
@@ -2853,7 +2772,7 @@ async function restoreLiveDatasetSession() {
     state.currentStats = deepClone(snapshot.currentStats || null);
     state.globalStats = deepClone(snapshot.globalStats || null);
 
-    await buildSiteHierarchy();
+    state.siteHierarchy = buildSiteHierarchy(state.baseline);
 
     const frequencyBands = Array.from(new Set(
         Object.values(state.baseline || {})
@@ -3019,7 +2938,7 @@ async function applyImportedDataset(datasetPayload, options = {}) {
         frequency_bands: frequencyBands,
     };
 
-    await buildSiteHierarchy();
+    state.siteHierarchy = buildSiteHierarchy(state.baseline);
     if (state.selectedSite && !state.siteHierarchy[state.selectedSite]) {
         state.selectedSite = null;
     }
@@ -3541,7 +3460,7 @@ async function loadHistoricalSliceInternal(timeEntry, localIndex, requestContext
         state.currentObservations = customSlice.observations || {};
         state.currentStats = customSlice.stats || null;
 
-        await updateFeaturesForTime(state.currentObservations);
+        updateFeaturesForTime(state.currentObservations);
         applyFilters();
         updateTimeSliderUI();
         updateStatsUI(customSlice.stats || {});
@@ -3559,7 +3478,7 @@ async function loadHistoricalSliceInternal(timeEntry, localIndex, requestContext
         state.currentObservations = sliceData.observations;
         state.currentStats = sliceData.stats;
 
-        await updateFeaturesForTime(sliceData.observations);
+        updateFeaturesForTime(sliceData.observations);
         applyFilters();
 
         updateTimeSliderUI();
@@ -3772,8 +3691,6 @@ function updateStatsUI(stats) {
 }
 
 // --- Network Impact Summary ---
-const _summaryCharts = { actionDist: null, severity: null };
-
 function updateNetworkSummary(features) {
     const totalCells = features.length;
     const congestedCount = features.filter((f) => f.properties.congested).length;
@@ -3805,8 +3722,7 @@ function updateNetworkSummary(features) {
     // Action Distribution Doughnut
     const distCtx = document.getElementById('chart-action-distribution');
     if (distCtx) {
-        if (_summaryCharts.actionDist) _summaryCharts.actionDist.destroy();
-        _summaryCharts.actionDist = new Chart(distCtx, {
+        upsertChart('actionDist', distCtx, {
             type: 'doughnut',
             data: {
                 labels: actionRows.map(([id]) => ACTIONS[id].name),
@@ -3832,8 +3748,7 @@ function updateNetworkSummary(features) {
     // Congestion Severity Bar
     const sevCtx = document.getElementById('chart-congestion-severity');
     if (sevCtx) {
-        if (_summaryCharts.severity) _summaryCharts.severity.destroy();
-        _summaryCharts.severity = new Chart(sevCtx, {
+        upsertChart('summarySeverity', sevCtx, {
             type: 'bar',
             data: {
                 labels: ['Critical', 'High', 'Medium'],
@@ -3919,7 +3834,7 @@ function updateAlertsUI(features) {
 
 
 
-function upsertAnalyticsChart(chartKey, ctx, config) {
+function upsertChart(chartKey, ctx, config) {
     const existing = state.charts[chartKey];
     if (existing) {
         existing.config.type = config.type;
@@ -3965,7 +3880,7 @@ function updateAnalyticsCharts(features) {
         issueCounts[type] = (issueCounts[type] || 0) + 1;
     });
 
-    upsertAnalyticsChart('issues', issueCtx, {
+    upsertChart('issues', issueCtx, {
         type: 'doughnut',
         data: {
             labels: Object.keys(issueCounts),
@@ -3993,7 +3908,7 @@ function updateAnalyticsCharts(features) {
         else severityBuckets['High (70-100)']++;
     });
 
-    upsertAnalyticsChart('severity', sevCtx, {
+    upsertChart('severity', sevCtx, {
         type: 'bar',
         data: {
             labels: Object.keys(severityBuckets),
@@ -4021,7 +3936,7 @@ function updateAnalyticsCharts(features) {
         bandCounts[b] = (bandCounts[b] || 0) + 1;
     });
 
-    upsertAnalyticsChart('bands', bandCtx, {
+    upsertChart('bands', bandCtx, {
         type: 'bar',
         data: {
             labels: Object.keys(bandCounts),
@@ -4053,7 +3968,7 @@ function updateAnalyticsCharts(features) {
         else loadBuckets['85-100%']++;
     });
 
-    upsertAnalyticsChart('load', loadCtx, {
+    upsertChart('load', loadCtx, {
         type: 'bar',
         data: {
             labels: Object.keys(loadBuckets),
@@ -4603,7 +4518,7 @@ async function init() {
         const badge = document.getElementById('data-badge');
         if (badge) badge.hidden = !api.synthetic;
 
-        await buildSiteHierarchy();
+        state.siteHierarchy = buildSiteHierarchy(state.baseline);
 
         populateFrequencyFilters(state.globalStats?.frequency_bands || []);
         const { pointFeatures, sectorFeatures } = buildFeaturesForTime();

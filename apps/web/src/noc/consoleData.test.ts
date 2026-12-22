@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
 import { ACTIONS, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, timelineLabel, type Rules } from "./consoleData";
-import { applyCsvMapping, buildSiteHierarchy, classifyRow, parseTimestamp } from "./dataWorker";
+import { buildSiteHierarchy, dayProperties } from "./cellModel";
+import { applyCsvMapping, classifyRow, parseTimestamp } from "./dataWorker";
 import { consoleMarkup } from "./markup";
 import { toEnglish } from "./translate";
 
@@ -20,6 +21,26 @@ describe("gradeCell", () => {
     const grade = gradeCell("4G", { load: 95, throughput: 1000, users: 9, cqi: 5, congested: false }, rules);
     expect(grade.severity).toBe(49);
     expect(grade.issue_type).toBe("Weak Radio Quality");
+  });
+});
+
+describe("dayProperties", () => {
+  const colors = { CONGESTED: "congested", HIGH_LOAD: "high", HEALTHY: "healthy", NO_DATA: "none", CQI_POOR: "poor" };
+
+  it("gives each cell the state and colour of the day", () => {
+    const seen = (obs: Parameters<typeof dayProperties>[0]) => {
+      const { status, color } = dayProperties(obs, 7, colors);
+      return [status, color];
+    };
+    expect(seen({ load: 90, cqi: 5, congested: true })).toEqual(["congested", "congested"]);
+    expect(seen({ load: 20, cqi: 5 })).toEqual(["poor-cqi", "poor"]);
+    expect(seen({ load: 75, cqi: 9 })).toEqual(["high-load", "high"]);
+    expect(seen({ load: 20, cqi: 9 })).toEqual(["normal", "healthy"]);
+    expect(seen(undefined)).toEqual(["no-data", "none"]);
+  });
+
+  it("clears what an earlier day left when a cell has no measure", () => {
+    expect(dayProperties(undefined, 7, colors)).toMatchObject({ load: null, congested: false, severity: 0, ta: null, dynamic_radius_supported: false });
   });
 });
 
