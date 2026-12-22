@@ -82,9 +82,9 @@ it("says which load a result is about, and passes on its warnings in English", (
   expect(busy.after.throughput).toBeNull();
   const offload = consoleLearnedResult({ ...res, action_id: "neighbour_offload", busy_hour: true, throughput_kbps: [2000, 4500], active_users: [6, 2] });
   expect([offload.before.throughput, offload.after.throughput, offload.activeUsers]).toEqual([2000, 4500, [6, 2]]);
-  expect(busy.warnings).toEqual(["Above 80% load, the error is larger.", "1 other band(s) of this sector already above 80% load: little room for these users, effect not predicted."]);
-  expect(toEnglish("2 bande(s) du secteur avec trop peu d’utilisateurs en plus : effet trop faible pour être prédit.")).toBe("2 other band(s) of this sector gain too few users: effect too small to predict.");
-  expect(toEnglish("1 bande(s) du secteur : effet trop faible pour être prédit.")).toBe("1 other band(s) of this sector: effect too small to predict.");
+  expect(busy.warnings).toEqual(["Above 80% load, the error is larger.", "1 other band of this sector already above 80% load: little room for these users, effect not predicted."]);
+  expect(toEnglish("2 bande(s) du secteur avec trop peu d’utilisateurs en plus : effet trop faible pour être prédit.")).toBe("2 other bands of this sector with too few extra users: effect too small to predict.");
+  expect(toEnglish("1 bande(s) du secteur : effet trop faible pour être prédit.")).toBe("1 other band of this sector: effect too small to predict.");
   const nr = consoleLearnedResult({ ...res, action_id: "neighbour_offload", warnings: ["Peu de cas réels au-dessus de 80 % de PRB : ce résultat est moins sûr."] });
   expect(nr.verdict).toBe("Average load falls by 20.0 points.");
   expect(nr.warnings).toEqual(["Few real cases above 80% load: this result is less certain."]);

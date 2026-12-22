@@ -35,9 +35,9 @@ export const consoleMarkup = `
 </header>
 
 <!-- Time Slider Bar - Unified Timeline -->
-<div class="time-slider-bar" id="time-slider-bar">
+<section class="time-slider-bar" id="time-slider-bar" aria-label="Timeline">
     <div class="time-slider-container">
-        <button class="time-nav-btn" id="time-prev" title="Previous (←)" aria-label="Previous">
+        <button class="time-nav-btn" id="time-prev" title="Previous day (←)" aria-label="Previous day">
             <span class="icon">chevron_left</span>
         </button>
 
@@ -53,21 +53,21 @@ export const consoleMarkup = `
             </div>
         </div>
 
-        <button class="time-nav-btn" id="time-next" title="Next (→)" aria-label="Next">
+        <button class="time-nav-btn" id="time-next" title="Next day (→)" aria-label="Next day">
             <span class="icon">chevron_right</span>
         </button>
 
-        <button class="time-play-btn" id="time-play" title="Play/Pause (Space)" aria-label="Play/Pause">
+        <button class="time-play-btn" id="time-play" title="Play or pause (Space)" aria-label="Play the days">
             <span class="icon">play_arrow</span>
         </button>
     </div>
-</div>
+</section>
 
 <!-- Main Content -->
 <div class="main-container">
     <!-- Left Sidebar - Stats -->
-    <aside class="sidebar sidebar-left" id="sidebar-left">
-        <button class="sidebar-toggle sidebar-toggle-left" id="toggle-left" title="Collapse or open this panel" aria-label="Collapse or open the left panel">
+    <aside class="sidebar sidebar-left" id="sidebar-left" aria-label="Network figures">
+        <button class="sidebar-toggle sidebar-toggle-left" id="toggle-left" title="Collapse or open this panel" aria-label="Left panel" aria-expanded="true" aria-controls="sidebar-left">
             <span class="icon">chevron_left</span>
         </button>
 
@@ -85,10 +85,10 @@ export const consoleMarkup = `
         </div>
 
         <div class="panel stats-panel">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">analytics</span>
                 Network Overview
-            </h3>
+            </h2>
             <div class="stats-grid">
                 <div class="stat-card" id="stat-total">
                     <div class="stat-icon">
@@ -131,21 +131,21 @@ export const consoleMarkup = `
             <!-- Health Score Gauge -->
             <div class="health-gauge" id="health-gauge">
                 <div class="gauge-container">
-                    <svg viewBox="0 0 120 70" class="gauge-svg">
+                    <svg viewBox="0 0 120 70" class="gauge-svg" aria-hidden="true">
                         <path class="gauge-bg" d="M 10 60 A 50 50 0 0 1 110 60"></path>
                         <path class="gauge-fill" id="gauge-fill" d="M 10 60 A 50 50 0 0 1 110 60"></path>
                     </svg>
                     <div class="gauge-value" id="gauge-value">--</div>
-                    <div class="gauge-label">Network Health</div>
+                    <div class="gauge-label">Network Health (0 to 100)</div>
                 </div>
             </div>
         </div>
 
         <div class="panel">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">speed</span>
                 Performance Metrics
-            </h3>
+            </h2>
             <div class="metric-row">
                 <span class="metric-label">Avg Network Load</span>
                 <span class="metric-value" id="metric-avg-load">--%</span>
@@ -158,7 +158,7 @@ export const consoleMarkup = `
                 <span class="metric-value" id="metric-avg-throughput">-- Mbps</span>
             </div>
             <div class="metric-row">
-                <span class="metric-label">Avg CQI</span>
+                <span class="metric-label">Avg CQI (radio, 0 to 15)</span>
                 <span class="metric-value" id="metric-avg-cqi">--</span>
             </div>
             <div class="metric-row">
@@ -168,10 +168,10 @@ export const consoleMarkup = `
         </div>
 
         <div class="panel" id="network-summary-panel">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">assessment</span>
                 Network Impact Summary
-            </h3>
+            </h2>
             <div class="summary-stats-grid">
                 <div class="summary-stat">
                     <div class="summary-stat-value" id="summary-congestion-rate">--%</div>
@@ -179,19 +179,19 @@ export const consoleMarkup = `
                 </div>
                 <div class="summary-stat">
                     <div class="summary-stat-value" id="summary-lost-ue">--</div>
-                    <div class="summary-stat-label">Potential Lost UE</div>
+                    <div class="summary-stat-label">Users lost / month</div>
                 </div>
                 <div class="summary-stat">
                     <div class="summary-stat-value" id="summary-lost-gb">--</div>
-                    <div class="summary-stat-label">Potential Lost GB</div>
+                    <div class="summary-stat-label">GB lost / month</div>
                 </div>
                 <div class="summary-stat">
                     <div class="summary-stat-value" id="summary-recoverable">--</div>
-                    <div class="summary-stat-label">Recoverable UE</div>
+                    <div class="summary-stat-label">Recoverable users / month</div>
                 </div>
                 <div class="summary-stat">
                     <div class="summary-stat-value" id="summary-recoverable-gb">--</div>
-                    <div class="summary-stat-label">Recoverable GB</div>
+                    <div class="summary-stat-label">Recoverable GB / month</div>
                 </div>
                 <div class="summary-stat">
                     <div class="summary-stat-value" id="summary-to-treat">--</div>
@@ -199,19 +199,19 @@ export const consoleMarkup = `
                 </div>
             </div>
             <div class="summary-chart">
-                <canvas id="chart-action-distribution"></canvas>
+                <canvas id="chart-action-distribution" role="img" aria-label="Recommended Actions"></canvas>
             </div>
             <div class="summary-chart">
-                <canvas id="chart-congestion-severity"></canvas>
+                <canvas id="chart-congestion-severity" role="img" aria-label="Congested Cells by Severity"></canvas>
             </div>
         </div>
 
         <div class="panel">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">warning</span>
                 Active Alerts
                 <span class="alert-badge" id="alert-count">0</span>
-            </h3>
+            </h2>
             <button type="button" class="btn-secondary worklist-open" id="btn-worklist"><span class="icon">list</span>Priority worklist</button>
             <div class="alerts-list" id="alerts-list">
                 <div class="alert-placeholder">Loading...</div>
@@ -229,28 +229,28 @@ export const consoleMarkup = `
             <div class="control-group">
                 <label class="control-label" for="basemap-select">Base Map</label>
                 <select id="basemap-select" class="control-select">
-                    <option value="streets">Plan</option>
+                    <option value="streets">Streets</option>
                     <option value="satellite">Satellite</option>
                     <option value="territory">Territory</option>
                 </select>
             </div>
             <div class="control-group">
                 <span class="control-label">View</span>
-                <div class="toggle-group">
-                    <button class="toggle-btn" data-view="3d">3D</button>
-                    <button class="toggle-btn active" data-view="2d">2D</button>
+                <div class="toggle-group" role="group" aria-label="View">
+                    <button class="toggle-btn" data-view="3d" aria-pressed="false">3D</button>
+                    <button class="toggle-btn active" data-view="2d" aria-pressed="true">2D</button>
                 </div>
             </div>
             <div class="control-group">
                 <span class="control-label">Visualization</span>
-                <div class="toggle-group">
-                    <button class="toggle-btn active" data-viz="sectors">Sectors</button>
-                    <button class="toggle-btn" data-viz="heatmap">Heatmap</button>
+                <div class="toggle-group" role="group" aria-label="Visualization">
+                    <button class="toggle-btn active" data-viz="sectors" aria-pressed="true">Sectors</button>
+                    <button class="toggle-btn" data-viz="heatmap" aria-pressed="false">Heatmap</button>
                 </div>
             </div>
             <div class="control-group tool-control">
                 <span class="control-label">Tools</span>
-                <div class="toggle-group">
+                <div class="toggle-group" role="group" aria-label="Tools">
                     <button type="button" class="toggle-btn tool-btn" id="tool-measure" title="Measure" aria-label="Measure"><span class="icon">straighten</span></button>
                     <button type="button" class="toggle-btn tool-btn" id="tool-select" title="Select cells" aria-label="Select cells"><span class="icon">select_area</span></button>
                     <button type="button" class="toggle-btn tool-btn" id="tool-views" title="Saved views" aria-label="Saved views"><span class="icon">bookmark</span></button>
@@ -278,22 +278,22 @@ export const consoleMarkup = `
         <div class="map-menu" id="map-menu" role="menu" aria-label="Map actions" hidden></div>
 
         <!-- Fullscreen Map Toggle -->
-        <button class="map-fullscreen-btn" id="btn-map-fullscreen" title="Fullscreen Map (M)" aria-label="Fullscreen Map">
+        <button class="map-fullscreen-btn" id="btn-map-fullscreen" title="Fullscreen map (M)" aria-label="Fullscreen map" aria-pressed="false">
             <span class="icon">open_in_full</span>
         </button>
 
         <!-- Legend -->
         <div class="legend" id="legend">
             <div class="legend-header">
-                <h4 class="legend-title">Network Status</h4>
-                <button class="legend-toggle" aria-label="Collapse or open the legend" id="legend-toggle">
+                <h2 class="legend-title">Network Status</h2>
+                <button class="legend-toggle" aria-label="Legend" aria-expanded="true" aria-controls="legend-content" id="legend-toggle">
                     <span class="icon">expand_less</span>
                 </button>
             </div>
             <div class="legend-content" id="legend-content">
                 <div id="context-legend"></div>
                 <div class="legend-section">
-                    <div class="legend-subtitle">PRB Load</div>
+                    <div class="legend-subtitle">PRB Load (capacity used)</div>
                     <div class="legend-gradient">
                         <div class="gradient-bar"></div>
                         <div class="gradient-labels">
@@ -331,7 +331,7 @@ export const consoleMarkup = `
                             <span>No Data</span>
                         </div>
                     </div>
-                    <div class="legend-note" id="legend-status-note">A site or sector takes the colour of its worst cell. Dashes: reach of the selected cell.</div>
+                    <div class="legend-note" id="legend-status-note">A site or sector takes the color of its worst cell. Dashes: reach of the selected cell.</div>
                 </div>
             </div>
         </div>
@@ -339,7 +339,7 @@ export const consoleMarkup = `
             <!-- Cell Info Panel (shown on hover/click) -->
         <div class="cell-info-panel hidden" id="cell-info-panel">
             <div class="cell-info-header">
-                <h4 id="cell-info-name">Cell Name</h4>
+                <h2 id="cell-info-name">Cell Name</h2>
                 <button class="cell-info-close" aria-label="Close" id="cell-info-close">
                     <span class="icon">close</span>
                 </button>
@@ -355,7 +355,7 @@ export const consoleMarkup = `
         </div>
 
         <!-- Loading Overlay -->
-        <div class="loading-overlay" id="loading-overlay">
+        <div class="loading-overlay" id="loading-overlay" role="status">
             <div class="loading-spinner"></div>
             <div class="loading-text">Loading Network Data...</div>
             <div class="loading-progress" id="loading-progress">0%</div>
@@ -363,27 +363,27 @@ export const consoleMarkup = `
     </main>
 
     <!-- Right Sidebar - Filters -->
-    <aside class="sidebar sidebar-right" id="sidebar-right">
-        <button class="sidebar-toggle sidebar-toggle-right" id="toggle-right" title="Collapse or open this panel" aria-label="Collapse or open the right panel">
+    <aside class="sidebar sidebar-right" id="sidebar-right" aria-label="Actions and filters">
+        <button class="sidebar-toggle sidebar-toggle-right" id="toggle-right" title="Collapse or open this panel" aria-label="Right panel" aria-expanded="true" aria-controls="sidebar-right">
             <span class="icon">chevron_right</span>
         </button>
 
         <div class="panel recommendation-panel" id="recommendation-panel" data-fold="open">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">lightbulb</span>
                 Recommendations
                 <span class="reco-badge" id="reco-count">0</span>
-            </h3>
+            </h2>
             <div class="reco-list" id="reco-list">
-                <div class="reco-placeholder">Select a cell to request optimization recommendations</div>
+                <div class="reco-placeholder">Select a cell to see its recommendations</div>
             </div>
         </div>
 
         <div class="panel action-panel" id="action-panel" data-fold="closed">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">engineering</span>
                 Action Simulator
-            </h3>
+            </h2>
             <div class="action-field">
                 <label for="action-select">Select action</label>
                 <select id="action-select">
@@ -400,7 +400,7 @@ export const consoleMarkup = `
                     </optgroup>
                     <optgroup label="Long-Term (CAPEX)">
                         <option value="add_sector">Add Sector</option>
-                        <option value="new_site">Add Capacitary Site</option>
+                        <option value="new_site">Add Capacity Site</option>
                     </optgroup>
                 </select>
             </div>
@@ -413,10 +413,10 @@ export const consoleMarkup = `
         </div>
 
         <div class="panel site-planning-panel" id="site-planning-panel" data-fold="closed">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">add_location_alt</span>
                 Site Planning
-            </h3>
+            </h2>
             <div class="action-field">
                 <span class="action-label">Selected cell</span>
                 <div class="site-planning-selected-cell" id="site-planning-selected-cell">Select a cell on the map to run site planning.</div>
@@ -429,12 +429,12 @@ export const consoleMarkup = `
         </div>
 
         <div class="panel" id="filter-panel" data-fold="closed">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">filter_alt</span>
                 Filters
-            </h3>
+            </h2>
 
-            <div class="filter-group">
+            <div class="filter-group" role="group" aria-label="Cell Status">
                 <span class="filter-label">Cell Status</span>
                 <div class="checkbox-group">
                     <label class="checkbox-item">
@@ -455,7 +455,7 @@ export const consoleMarkup = `
                     <label class="checkbox-item">
                         <input type="checkbox" data-filter="normal" checked>
                         <span class="checkmark success"></span>
-                        <span>Normal</span>
+                        <span>Healthy</span>
                     </label>
                     <label class="checkbox-item">
                         <input type="checkbox" data-filter="idle" checked>
@@ -470,14 +470,14 @@ export const consoleMarkup = `
                 </div>
             </div>
 
-            <div class="filter-group">
+            <div class="filter-group" role="group" aria-label="Issue Type">
                 <span class="filter-label">Issue Type</span>
                 <div class="checkbox-group" id="issue-type-filters">
                     <!-- Populated dynamically -->
                 </div>
             </div>
 
-            <div class="filter-group">
+            <div class="filter-group" role="group" aria-label="Frequency Band">
                 <span class="filter-label">Frequency Band</span>
                 <div class="checkbox-group" id="frequency-filters"></div>
             </div>
@@ -511,10 +511,10 @@ export const consoleMarkup = `
         </div>
 
         <div class="panel" id="search-panel" data-fold="open">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">search</span>
                 Search
-            </h3>
+            </h2>
             <div id="search-box">
             <div class="search-container">
                 <span class="icon search-icon">search</span>
@@ -528,10 +528,10 @@ export const consoleMarkup = `
         </div>
 
         <div class="panel" id="layers-panel" data-fold="closed">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">layers</span>
                 Layers
-            </h3>
+            </h2>
             <label class="checkbox-item">
                 <input type="checkbox" id="layer-sectors" checked>
                 <span class="checkmark"></span>
@@ -563,7 +563,7 @@ export const consoleMarkup = `
                 </select>
             </div>
             <div class="action-field layer-field">
-                <label for="context-surface">Colour the map by</label>
+                <label for="context-surface">Color the map by</label>
                 <select id="context-surface"><option value="">Nothing</option></select>
             </div>
             <div class="action-field layer-field" id="context-indicator-field" hidden>
@@ -600,10 +600,10 @@ export const consoleMarkup = `
         </div>
 
         <div class="panel shortcuts-panel" id="shortcuts-panel" data-fold="closed">
-            <h3 class="panel-title">
+            <h2 class="panel-title">
                 <span class="icon">keyboard</span>
                 Shortcuts
-            </h3>
+            </h2>
             <div class="shortcuts-grid">
                 <div><span class="kbd">F</span> Search</div>
                 <div><span class="kbd">M</span> Map Fullscreen</div>
@@ -618,6 +618,11 @@ export const consoleMarkup = `
                 <div><span class="kbd">Space</span> Play</div>
                 <div><span class="kbd">Esc</span> Close</div>
             </div>
+            <label class="checkbox-item">
+                <input type="checkbox" id="single-key-shortcuts" checked>
+                <span class="checkmark"></span>
+                <span>Use single-key shortcuts</span>
+            </label>
         </div>
     </aside>
 </div>
@@ -634,23 +639,23 @@ export const consoleMarkup = `
                 <span class="icon">close</span>
             </button>
         </div>
-        <div class="modal-body">
+        <div class="modal-body" tabindex="0" role="region" aria-label="Charts">
             <div class="analytics-grid">
                 <div class="analytics-card">
-                    <h4>Issue Distribution</h4>
-                    <canvas id="chart-issues"></canvas>
+                    <h3>Issue Distribution</h3>
+                    <div class="chart-box"><canvas id="chart-issues" role="img"></canvas></div>
                 </div>
                 <div class="analytics-card">
-                    <h4>Severity Distribution</h4>
-                    <canvas id="chart-severity"></canvas>
+                    <h3>Severity Distribution</h3>
+                    <div class="chart-box"><canvas id="chart-severity" role="img"></canvas></div>
                 </div>
                 <div class="analytics-card">
-                    <h4>Cells per Band</h4>
-                    <canvas id="chart-bands"></canvas>
+                    <h3>Cells per Band</h3>
+                    <div class="chart-box"><canvas id="chart-bands" role="img"></canvas></div>
                 </div>
                 <div class="analytics-card">
-                    <h4>Load Distribution</h4>
-                    <canvas id="chart-load"></canvas>
+                    <h3>Load Distribution</h3>
+                    <div class="chart-box"><canvas id="chart-load" role="img"></canvas></div>
                 </div>
             </div>
             <div class="analytics-summary" id="analytics-summary">
@@ -698,12 +703,12 @@ export const consoleMarkup = `
             </div>
             <div class="explore-charts">
                 <div class="explore-chart-card">
-                    <h4 id="explore-chart-title">Daily Analysis</h4>
-                    <canvas id="chart-explore-main"></canvas>
+                    <h3 id="explore-chart-title">Daily Analysis</h3>
+                    <div class="chart-box"><canvas id="chart-explore-main" role="img"></canvas></div>
                 </div>
                 <div class="explore-chart-card">
-                    <h4>Timeline</h4>
-                    <canvas id="chart-explore-timeline"></canvas>
+                    <h3>Timeline</h3>
+                    <div class="chart-box"><canvas id="chart-explore-timeline" role="img"></canvas></div>
                 </div>
             </div>
             <div class="explore-insights" id="explore-insights">
@@ -735,7 +740,7 @@ export const consoleMarkup = `
         <div class="worklist-count" id="worklist-count" role="status"></div>
         <div class="modal-body worklist-body">
             <table class="worklist">
-                <thead><tr><th class="num">Rank</th><th>Cell</th><th class="num">Load</th><th class="num">Congested days</th><th>Action</th><th>Type</th><th class="num">Lost UE</th><th class="num">UE recovered</th><th class="num">GB recovered</th></tr></thead>
+                <thead><tr><th class="num">Rank</th><th>Cell</th><th class="num">Load</th><th class="num">Congested days</th><th>Action</th><th>Type</th><th class="num">Users lost / month</th><th class="num">Users recovered / month</th><th class="num">GB recovered / month</th></tr></thead>
                 <tbody id="worklist-rows"></tbody>
             </table>
             <div class="worklist-more" id="worklist-more"></div>
@@ -872,18 +877,18 @@ export const consoleMarkup = `
             </div>
 
             <div class="import-section" id="import-mapping-section">
-                <h4>Field Mapping</h4>
+                <h3>Field Mapping</h3>
                 <p class="import-helper">Assign each CSV column using the dropdown in its header. Required fields are marked with *.</p>
                 <div class="import-mapping-grid" id="import-mapping-grid"></div>
             </div>
 
             <div class="import-section" id="import-preview-section">
-                <h4>Preview</h4>
+                <h3>Preview</h3>
                 <div class="import-preview-table" id="import-preview-table"></div>
             </div>
 
             <div class="import-section import-hidden" id="import-summary-section">
-                <h4>Pre-Import Summary</h4>
+                <h3>Pre-Import Summary</h3>
                 <div class="import-summary-content" id="import-summary-content"></div>
                 <div class="import-actions import-summary-actions">
                     <button class="btn-secondary" id="btn-import-back">
@@ -909,4 +914,7 @@ export const consoleMarkup = `
             </div>
         </div>
     </div>
-</div>`;
+</div>
+
+<!-- Short results read out by a screen reader -->
+<div class="sr-only" id="noc-live" role="status"></div>`;

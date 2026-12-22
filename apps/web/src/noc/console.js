@@ -14,7 +14,7 @@ import { parseTimestampValue } from './timestampParsing';
 import { buildFeatureUpdateMapFromPayload } from './featureUpdateContract';
 import { summarize } from './network';
 import { addNetworkLayers, cellFeatures, sectorFeatures, selectionFeatures, setNetworkShapes, siteFeatures } from './networkLayers';
-import { dialogClosed, dialogOpened, installAccordion, openPanel, trapFocus } from './panels';
+import { announce, dialogClosed, dialogOpened, installAccordion, openPanel, trapFocus } from './panels';
 import { createWorkbench } from './workbench';
 
 const runtime = getRuntimeConfig();
@@ -65,6 +65,27 @@ const CONFIG = {
     },
     CHART: { TEXT: '#000000', GRID: '#DDDDDD', BEFORE: '#999999', AFTER: '#FF7900', SERIES: '#085EBD' }
 };
+
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+if (reducedMotion) Chart.defaults.animation = false;
+
+/** A canvas says nothing to a screen reader: its label gives the title and the values. */
+const chartLabels = {
+    id: 'chartLabels',
+    afterUpdate({ canvas, data, options }) {
+        if (!canvas.id) return;
+        const card = canvas.closest('.analytics-card, .explore-chart-card')?.querySelector('h3')?.textContent;
+        const title = card || (options.plugins?.title?.display ? options.plugins.title.text : 'Before and after');
+        const number = (value) => Number(value ?? 0).toLocaleString('en-US', { maximumFractionDigits: 1 });
+        const parts = data.datasets.map((set) => {
+            const name = set.label ? `${set.label}: ` : '';
+            if (set.data.length <= 12) return name + data.labels.map((label, i) => `${label} ${number(set.data[i])}`).join(', ');
+            return `${name}${set.data.length} values from ${data.labels[0]} to ${data.labels.at(-1)}, between ${number(Math.min(...set.data))} and ${number(Math.max(...set.data))}`;
+        });
+        canvas.setAttribute('aria-label', `${title}. ${parts.join('. ')}.`);
+    },
+};
+Chart.register(chartLabels);
 
 const IMPORT_REALISM_POLICY = Object.freeze({
     strictScopeToReference: true,
@@ -623,9 +644,9 @@ function showSiteInfoPanel(siteName, focusCell = null) {
     } = computeSiteLiveStats(site);
 
     const statusEl = document.getElementById('cell-status');
-    let statusClass = 'normal', statusText = 'Normal';
+    let statusClass = 'normal', statusText = 'Healthy';
     if (congestedCells > 0) { statusClass = 'congested'; statusText = `${congestedCells} congested`; }
-    else if (lowCQI > 0) { statusClass = 'poor-cqi'; statusText = `${lowCQI} low CQI`; }
+    else if (lowCQI > 0) { statusClass = 'poor-cqi'; statusText = `${lowCQI} poor CQI`; }
     statusEl.className = `cell-status ${statusClass}`;
     statusEl.textContent = statusText;
     document.getElementById('cell-health').textContent = `Cells: ${totalCells}`;
@@ -647,7 +668,7 @@ function showSiteInfoPanel(siteName, focusCell = null) {
         const safeAntennaId = String(antennaId).replace(/[^a-zA-Z0-9_-]/g, '_');
         html += `
             <div class="antenna-block" data-antenna="${escapeHtml(antennaId)}">
-                <button type="button" class="antenna-header" aria-expanded="false" data-site-name="${escapeHtml(siteName)}" data-antenna-id="${escapeHtml(antennaId)}">
+                <button type="button" class="antenna-header" aria-expanded="false" data-site-name="${escapeHtml(siteName)}" data-antenna-id="${escapeHtml(antennaId)}" aria-controls="antenna-cells-${safeSiteId}-${safeAntennaId}">
                     <span class="icon">cell_tower</span>
                     <div class="antenna-title">
                         <div>${escapeHtml(antennaId.toUpperCase())} • ${escapeHtml(ant.band)}</div>
@@ -722,13 +743,13 @@ function refreshSiteInfoStats(siteName) {
     const statusEl = document.getElementById('cell-status');
     if (statusEl) {
         let statusClass = 'normal';
-        let statusText = 'Normal';
+        let statusText = 'Healthy';
         if (congestedCells > 0) {
             statusClass = 'congested';
             statusText = `${congestedCells} congested`;
         } else if (lowCQI > 0) {
             statusClass = 'poor-cqi';
-            statusText = `${lowCQI} low CQI`;
+            statusText = `${lowCQI} poor CQI`;
         }
         statusEl.className = `cell-status ${statusClass}`;
         statusEl.textContent = statusText;
@@ -782,7 +803,7 @@ async function renderRecommendationsPanel(cellName) {
         container.innerHTML = `<div class="reco-placeholder">${escapeHtml(text)}</div>`;
     };
 
-    if (!cellName) return showNote('Select a cell to request optimization recommendations');
+    if (!cellName) return showNote('Select a cell to see its recommendations');
     if (state.customDataset.active) return showNote(IMPORT_SESSION_NOTE);
     showNote('Loading recommendations…');
 
@@ -807,15 +828,15 @@ async function renderRecommendationsPanel(cellName) {
                             <div class="reco-badges">
                                 <span class="reco-priority-badge">#${idx + 1}</span>
                                 <span class="reco-timeline-badge ${timeline.className}">${timeline.label}</span>
-                                ${card.recoveryPct === null ? '' : `<span class="reco-recovery-badge">↑${card.recoveryPct}%</span>`}
+                                ${card.recoveryPct === null ? '' : `<span class="reco-recovery-badge">Recovers ${card.recoveryPct}%</span>`}
                             </div>
                         </div>
                     </div>
                     <div class="reco-body">${escapeHtml(card.reason)}</div>
                     <div class="reco-metrics">
                         ${card.daysBefore === null ? '' : metric('Congested days', `${card.daysBefore} → ${card.daysAfter}`)}
-                        ${metric('Current loss', `${formatNumber(payload.lossUe)} UE / ${formatNumber(payload.lossGb)} GB`)}
-                        ${card.gainUe === null ? '' : metric('Estimated gain', `${formatNumber(card.gainUe)} UE / ${formatNumber(card.gainGb)} GB`)}
+                        ${metric('Loss per month', `${formatNumber(payload.lossUe)} users, ${formatNumber(payload.lossGb)} GB`)}
+                        ${card.gainUe === null ? '' : metric('Gain per month', `${formatNumber(card.gainUe)} users, ${formatNumber(card.gainGb)} GB`)}
                         ${card.feasibilityPct === null ? '' : metric('Feasibility', `${card.feasibilityPct}%`)}
                     </div>
                     ${card.spills ? `<div class="reco-warning">Overloads ${card.spills} neighbor cell${card.spills > 1 ? 's' : ''}</div>` : ''}
@@ -857,7 +878,7 @@ function applyRecommendation(idx) {
     actionSelect.value = recommendation.actionId;
     buildActionParamsUI(recommendation.actionId);
     openPanel('action-panel');
-    document.getElementById('action-panel')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    document.getElementById('action-panel')?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
     runSimulation(recommendation.cellName, recommendation.actionId);
 }
 
@@ -889,7 +910,7 @@ function renderSitePlanningPanel(cellName) {
     const throughputText = Number.isFinite(throughput) ? formatThroughput(throughput) : 'N/A';
     const usersText = formatNumber(activeUsers, 2);
     resultEl.innerHTML = sanitizeRichHtml(
-        `<div class="action-hint">Current snapshot → Load: ${loadText} | Throughput: ${throughputText} | Active users: ${usersText}</div>`
+        `<div class="action-hint">On this day: load ${loadText}, throughput ${throughputText}, ${usersText} active users.</div>`
     );
 }
 
@@ -906,7 +927,7 @@ function renderBeforeAfterChart(canvasId, result) {
     _simCharts[canvasId] = new Chart(ctx, {
         type: 'bar',
         data: {
-            labels: ['PRB load (%)', 'Throughput (Mbps)', 'Congested days', 'Lost UE / month'],
+            labels: ['PRB load (%)', 'Throughput (Mbps)', 'Congested days', 'Users lost / month'],
             datasets: [
                 { label: 'Before', data: row(before), backgroundColor: CONFIG.CHART.BEFORE },
                 { label: 'After', data: row(after), backgroundColor: CONFIG.CHART.AFTER },
@@ -921,7 +942,7 @@ function renderBeforeAfterChart(canvasId, result) {
             },
             scales: {
                 y: { beginAtZero: true, grid: { color: CONFIG.CHART.GRID }, ticks: { color: text } },
-                x: { grid: { display: false }, ticks: { color: text, font: { size: 10 } } },
+                x: { grid: { display: false }, ticks: { color: text, font: { size: 11 } } },
             },
         },
     });
@@ -934,31 +955,33 @@ function renderSimulationResult(container, canvasId, result) {
     const { before, after } = result;
     // Added carrier, new site, balancing, offload and tilt: no congested days are predicted, and often only the load.
     const learned = result.learnedError !== undefined;
+    // Name and value each stay in one piece when the line is too long.
+    const line = (name, value) => `<div><span>${name}:</span> <span>${value}</span></div>`;
     const side = (label, kpi, users) => `
         <div>
             <div class="action-label">${label}</div>
-            <div>Load: ${formatNumber(kpi.load)}%</div>
-            ${learned ? `${kpi.throughput === null ? '' : `<div>Throughput: ${formatThroughput(kpi.throughput)}</div>`}
-            ${users === undefined ? '' : `<div>Active users: ${formatNumber(users, 1)}</div>`}
-        </div>` : `<div>Throughput: ${formatThroughput(kpi.throughput)}</div>
-            <div>Congested days: ${kpi.days}</div>
+            ${line('Load', `${formatNumber(kpi.load)}%`)}
+            ${learned ? `${kpi.throughput === null ? '' : line('Throughput', formatThroughput(kpi.throughput))}
+            ${users === undefined ? '' : line('Active users', formatNumber(users, 1))}
+        </div>` : `${line('Throughput', formatThroughput(kpi.throughput))}
+            ${line('Congested days', kpi.days)}
         </div>`}`;
     const shown = result.affected.slice(0, 5);
     const more = result.affected.length - shown.length;
     container.innerHTML = sanitizeRichHtml(`
         ${result.chancePct === null ? '' : `<div class="action-mode-badge">Solved in ${result.chancePct}% of simulator runs</div>`}
         ${result.learnedError == null ? `<div class="action-unproven">${learned ? 'Not validated: no real tilt change was available to check it.' : 'Simulator estimate, not validated on real changes.'}</div>` : ''}
-        <div class="action-comparison">${side('Before', before, result.activeUsers?.[0])}<div class="action-arrow">→</div>${side('After', after, result.activeUsers?.[1])}</div>
+        <div class="action-comparison">${side('Before', before, result.activeUsers?.[0])}<div class="action-arrow" aria-hidden="true">→</div>${side('After', after, result.activeUsers?.[1])}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
         ${(result.warnings || []).map((w) => `<div class="action-warning">${escapeHtml(w)}</div>`).join('')}
         ${learned ? '' : `<div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>`}
         ${result.newlyCongested.length ? `<div class="action-warning">Overloads ${result.newlyCongested.map(escapeHtml).join(', ')}</div>` : ''}
-        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? 'Other bands of the sector' : 'Neighbors affected'}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}%</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
+        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? 'Load change of the other bands' : 'Load change of the neighbors'}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)} points</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
         ${learned
             ? result.learnedError === null
                 ? '<div class="action-note">Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.</div>'
                 : `<div class="action-note">Tested on real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points. ${result.loadName === 'Busy-hour load' ? 'These are averages over the 4 busiest hours.' : 'The load is an average over all hours, not the busy hour.'} ${result.action === 'interband_balancing' ? 'The users go to the other bands in proportion to those they already have. ' : ''}Not predicted: ${[result.action === 'neighbour_offload' && 'load added to the neighbors', before.throughput === null && 'throughput', 'congested days'].filter(Boolean).join(', ')}.</div>`
-            : `<div class="action-chart-wrap"><canvas id="${canvasId}"></canvas></div>
+            : `<div class="action-chart-wrap"><canvas id="${canvasId}" role="img"></canvas></div>
         <div class="action-note">Load and throughput are for ${escapeHtml(state.timeIndex[state.currentTimeIndex]?.timestamp || '')}.</div>`}
     `);
     if (!learned) renderBeforeAfterChart(canvasId, result);
@@ -981,12 +1004,16 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId, ca
         const result = await api.simulate(cellName, actionId, params, day);
         if (current()) {
             renderSimulationResult(resultEl, canvasId, result);
+            announce(`${ACTIONS[actionId]?.name || actionId}: ${result.verdict}`);
             state.workbench?.simulated(cellName, `${ACTIONS[actionId]?.name || actionId} on ${cellName}`, result);
         }
     } catch (err) {
         // "No prediction" is an answer, not a failure.
         const message = /^No prediction: /.test(err.message) ? err.message : `Simulation failed: ${err.message}`;
-        if (current()) resultEl.innerHTML = `<div class="action-error">${escapeHtml(message)}</div>`;
+        if (current()) {
+            resultEl.innerHTML = `<div class="action-error">${escapeHtml(message)}</div>`;
+            announce(message);
+        }
     } finally {
         runBtn.disabled = false;
     }
@@ -1040,7 +1067,7 @@ function renderActionPanel(cellName) {
     syncActionRunButtonState(cellName);
     
     if (isCritical) {
-        result.innerHTML = '<div class="action-hint action-hint-warning">Cell is congested or has low CQI: action recommended.</div>';
+        result.innerHTML = '<div class="action-hint action-hint-warning">This cell is congested or has poor radio quality (CQI) on this day.</div>';
     } else {
         result.innerHTML = `<div class="action-hint">${escapeHtml(cellName)} is healthy on this day. You can still simulate an action.</div>`;
     }
@@ -1181,7 +1208,7 @@ function showCellPopup(p, lngLat) {
         ['Load', p.load === null ? 'N/A' : `${formatNumber(p.load)}%`],
         ['Active users', formatNumber(p.active_users)],
         ['Congested days', p.days_congested === null ? 'N/A' : `${p.days_congested} of ${p.days_observed}`],
-        ['Lost UE / month', formatNumber(p.traffic_loss_ue, 1)],
+        ['Users lost / month', formatNumber(p.traffic_loss_ue, 1)],
     ];
     rows.forEach(([label, value]) => {
         const row = document.createElement('div');
@@ -1400,7 +1427,7 @@ function simpleReport() {
         `Day: ${state.timeIndex[state.currentTimeIndex]?.timestamp || '-'}${api.synthetic ? ' (synthetic data)' : ''}`,
         `Cells: ${features.length}`,
         `Congested: ${count((p) => p.congested)}`,
-        `Low CQI: ${count((p) => p.has_low_cqi)}`,
+        `Poor CQI: ${count((p) => p.has_low_cqi)}`,
     ];
     downloadBlob('netvision-report.txt', lines.join('\n'), 'text/plain');
 }
@@ -1464,6 +1491,9 @@ async function renderExploreCharts() {
     const { labels, values, insights } = await computeExploreDataWithWorker(duration, metric);
     const timeline = await computeTimelineDataWithWorker(metric);
     
+    const isCount = metric === 'congested';
+    const number = (value) => (value || 0).toLocaleString('en-US', { maximumFractionDigits: isCount ? 0 : 2 });
+
     // Main chart
     const isBar = duration === 'hour' || duration === 'all';
 
@@ -1495,7 +1525,7 @@ async function renderExploreCharts() {
                 legend: { display: false },
                 tooltip: { 
                     callbacks: {
-                        label: (ctx) => `${metricLabels[metric]}: ${ctx.raw.toFixed(2)}`
+                        label: (ctx) => `${metricLabels[metric]}: ${number(ctx.raw)}`
                     }
                 }
             },
@@ -1546,8 +1576,6 @@ async function renderExploreCharts() {
                 <span class="icon">${icon}</span>
                 <div><div class="insight-label">${label}</div><div class="insight-value">${value}</div></div>
             </div>`;
-        const isCount = metric === 'congested';
-        const number = (value) => (value || 0).toFixed(isCount ? 0 : 2);
         if (duration === 'all') {
             // Only a count adds up; a total of averages means nothing.
             if (isCount) html += card('dns', '', 'Total (cells x days)', number(insights.total));
@@ -2311,6 +2339,7 @@ function renderImportPreviewRows() {
         const select = document.createElement('select');
         select.className = 'import-column-map-select';
         select.dataset.header = header;
+        select.setAttribute('aria-label', `Field for column ${header}`);
 
         const ignoreOption = document.createElement('option');
         ignoreOption.value = '';
@@ -3581,7 +3610,8 @@ function showNotification(message, type = 'info') {
     
     const toast = document.createElement('div');
     toast.className = `notification-toast notification-${type}`;
-    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    if (type === 'error') toast.setAttribute('role', 'alert');
+    else announce(String(message ?? ''));
     const icon = document.createElement('span');
     icon.className = 'icon';
     icon.textContent = type === 'success' ? 'check_circle' : type === 'error' ? 'error' : 'info';
@@ -3611,6 +3641,7 @@ function stopUnifiedPlayback() {
     if (icon) {
         icon.textContent = 'play_arrow';
     }
+    playBtn?.setAttribute('aria-label', 'Play the days');
 }
 
 function setupUnifiedTimelineControls() {
@@ -3646,6 +3677,7 @@ function setupUnifiedTimelineControls() {
 
         state.isPlaying = !state.isPlaying;
         const icon = playBtn.querySelector('.icon');
+        playBtn.setAttribute('aria-label', state.isPlaying ? 'Pause' : 'Play the days');
         
         if (state.isPlaying) {
             playBtn.classList.add('playing');
@@ -3708,6 +3740,7 @@ function updateTimeSliderUI() {
         if (data.entry) {
             const label = data.entry.timestamp;
             currentLabel.textContent = label || '--';
+            document.getElementById('time-slider')?.setAttribute('aria-valuetext', label || '');
         } else {
             currentLabel.textContent = '--';
         }
@@ -3823,7 +3856,7 @@ function updateNetworkSummary(features) {
                 cutout: '55%',
                 plugins: {
                     legend: { position: 'bottom', align: 'start', labels: { color: text, font: { size: 11 }, boxWidth: 10, padding: 6 } },
-                    title: { display: true, text: 'Recommended Actions', color: CONFIG.CHART.TEXT, font: { size: 11 } },
+                    title: { display: true, text: 'Recommended Actions', color: CONFIG.CHART.TEXT, font: { size: 12 } },
                 },
             },
         });
@@ -3849,11 +3882,11 @@ function updateNetworkSummary(features) {
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
-                    title: { display: true, text: 'Congested Cells by Severity', color: CONFIG.CHART.TEXT, font: { size: 11 } },
+                    title: { display: true, text: 'Congested Cells by Severity', color: CONFIG.CHART.TEXT, font: { size: 12 } },
                 },
                 scales: {
                     x: { beginAtZero: true, grid: { color: CONFIG.CHART.GRID }, ticks: { color: CONFIG.CHART.TEXT } },
-                    y: { grid: { display: false }, ticks: { color: CONFIG.CHART.TEXT, font: { size: 10 } } },
+                    y: { grid: { display: false }, ticks: { color: CONFIG.CHART.TEXT, font: { size: 11 } } },
                 },
             },
         });
@@ -3871,7 +3904,7 @@ function updateAlertsUI(features) {
     congested.sort((a, b) => b.properties.traffic_loss_ue - a.properties.traffic_loss_ue);
     
     if (congested.length === 0) {
-        alertsList.innerHTML = '<div class="alert-placeholder">No active alert on this day.</div>';
+        alertsList.innerHTML = '<div class="alert-placeholder">No active alert on this day for the cells shown.</div>';
         return;
     }
 
@@ -3897,7 +3930,7 @@ function updateAlertsUI(features) {
 
         const desc = document.createElement('div');
         desc.className = 'alert-item-desc';
-        desc.textContent = `Load: ${formatNumber(feature.properties.load)}% • ${formatNumber(feature.properties.traffic_loss_ue)} lost UE / month`;
+        desc.textContent = `Load: ${formatNumber(feature.properties.load)}% • ${formatNumber(feature.properties.traffic_loss_ue)} users lost / month`;
 
         content.appendChild(title);
         content.appendChild(desc);
@@ -3979,7 +4012,7 @@ function updateAnalyticsCharts(features) {
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-                legend: { position: 'right', labels: { color: CONFIG.CHART.TEXT, boxWidth: 12 } }
+                legend: { position: 'bottom', labels: { color: CONFIG.CHART.TEXT, boxWidth: 12 } }
             }
         }
     });
@@ -4396,6 +4429,16 @@ async function switchBasemap(key) {
     state.map?.setStyle(basemapStyle(key), { diff: false });
 }
 
+const SHORTCUTS_STORAGE_KEY = 'netvision-single-key-shortcuts';
+
+// Storage can be blocked; the default then applies.
+function readPreference(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+}
+function writePreference(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* kept for this page only */ }
+}
+
 // --- Event Handlers ---
 function setupEventHandlers() {
     document.querySelectorAll('.toggle-btn[data-viz]').forEach(btn => {
@@ -4411,26 +4454,34 @@ function setupEventHandlers() {
         switchBasemap(selectedKey);
     });
     
-    document.getElementById('toggle-left')?.addEventListener('click', () => {
-        document.getElementById('sidebar-left')?.classList.toggle('collapsed');
-    });
-    document.getElementById('toggle-right')?.addEventListener('click', () => {
-        document.getElementById('sidebar-right')?.classList.toggle('collapsed');
+    ['left', 'right'].forEach((side) => {
+        const sidebar = document.getElementById(`sidebar-${side}`);
+        const button = document.getElementById(`toggle-${side}`);
+        if (!sidebar || !button) return;
+        button.addEventListener('click', () => sidebar.classList.toggle('collapsed'));
+        // A shortcut or a selection on the map can open the panel too.
+        new MutationObserver(() => button.setAttribute('aria-expanded', String(!sidebar.classList.contains('collapsed'))))
+            .observe(sidebar, { attributeFilter: ['class'] });
     });
 
     const legendToggle = document.getElementById('legend-toggle');
     const legendContent = document.getElementById('legend-content');
     if (legendToggle && legendContent) {
         legendToggle.addEventListener('click', () => {
-            legendContent.classList.toggle('collapsed');
+            legendToggle.setAttribute('aria-expanded', String(!legendContent.classList.toggle('collapsed')));
             const icon = legendToggle.querySelector('.icon');
             if (icon) {
                 icon.textContent = legendContent.classList.contains('collapsed') ? 'expand_more' : 'expand_less';
             }
         });
+        // On a phone the open legend covers half of the map.
+        if (window.matchMedia('(max-width: 640px)').matches) legendToggle.click();
     }
 
-    document.getElementById('cell-info-close')?.addEventListener('click', hideSiteInfoPanel);
+    document.getElementById('cell-info-close')?.addEventListener('click', () => {
+        hideSiteInfoPanel();
+        state.map?.getCanvas().focus();
+    });
 
     document.getElementById('filter-low-cqi')?.addEventListener('change', (e) => {
         state.filters.showLowCQIOnly = e.target.checked;
@@ -4508,7 +4559,10 @@ function setupEventHandlers() {
         });
     });
 
-    // Keyboard shortcuts
+    // Keyboard shortcuts. Single keys can be turned off: speech input types them by accident.
+    const shortcuts = document.getElementById('single-key-shortcuts');
+    shortcuts.checked = readPreference(SHORTCUTS_STORAGE_KEY) !== 'off';
+    shortcuts.addEventListener('change', () => writePreference(SHORTCUTS_STORAGE_KEY, shortcuts.checked ? 'on' : 'off'));
     document.addEventListener('keydown', (e) => {
         const tag = (e.target instanceof HTMLElement) ? e.target.tagName.toLowerCase() : '';
         const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -4517,6 +4571,7 @@ function setupEventHandlers() {
         if (document.querySelector('.modal-overlay:not(.hidden)')) return;
         // Browser shortcuts such as Ctrl+R and Ctrl+F keep working.
         if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^[a-z0-9]$/i.test(e.key) && !shortcuts.checked) return;
         const inMap = e.target instanceof HTMLElement && Boolean(e.target.closest('#map, #map-menu'));
         switch (e.key.toLowerCase()) {
             case 'enter': if (state.workbench?.toolActive() && tag !== 'button') { e.preventDefault(); state.workbench.finishTool(); } break;
@@ -4561,20 +4616,23 @@ function setupRange(name, filterKey, format) {
 }
 
 function toggleMapFullscreen() {
-    document.body.classList.toggle('map-fullscreen');
+    const full = document.body.classList.toggle('map-fullscreen');
+    document.getElementById('btn-map-fullscreen')?.setAttribute('aria-pressed', String(full));
 }
 
 function closeTopModal() {
     const open = document.querySelector('.modal-overlay:not(.hidden)');
     if (open) toggleModal(open.id, false);
     else if (state.workbench?.escape()) return;
-    else document.body.classList.remove('map-fullscreen');
+    else if (document.body.classList.contains('map-fullscreen')) toggleMapFullscreen();
 }
 
 function showStartupError(err) {
     const text = document.querySelector('#loading-overlay .loading-text');
     if (text) text.textContent = 'The network data could not be loaded.';
     setLoading(true, err?.message || 'Unknown error');
+    const alerts = document.querySelector('#alerts-list .alert-placeholder');
+    if (alerts) alerts.textContent = 'No data.';
     document.getElementById('loading-overlay')?.classList.add('failed');
 }
 

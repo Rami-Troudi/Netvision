@@ -25,9 +25,9 @@ export const loadChange = (c: Pick<SimCell, "before" | "after">) => `${c.before.
 
 /** What the banner may say: three actions predict nothing about the neighbors. */
 export function affectedText(action: string, count: number): string {
-  if (action === "interband_balancing") return "Load before to after on this cell. The other bands of the sector are listed in the result.";
-  if (action === "downtilt" || action === "neighbour_offload") return "Load before to after on this cell. Neighbors are not predicted.";
-  return count ? `${count} neighbor${count > 1 ? "s" : ""} affected. Load before to after, largest change per sector.` : "No neighbor affected";
+  if (action === "interband_balancing") return "Load of this cell, before to after. The other bands of the sector are listed in the result.";
+  if (action === "downtilt" || action === "neighbour_offload") return "Load of this cell, before to after. Neighbors are not predicted.";
+  return count ? `${count} neighbor${count > 1 ? "s" : ""} affected. Load before to after, largest change per sector.` : "No neighbor affected.";
 }
 
 const LOAD_UP = "#CD3C14";

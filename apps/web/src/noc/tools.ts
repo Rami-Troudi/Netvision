@@ -14,7 +14,7 @@ const HELP: Record<Tool, string> = {
   area: "Click each corner. Double-click or Enter to finish.",
   rectangle: "Click two opposite corners.",
   polygon: "Click each corner. Double-click or Enter to finish.",
-  radius: "Click the centre, then the edge.",
+  radius: "Click the center, then the edge.",
 };
 const isSelect = (tool: Tool): tool is SelectShape => tool === "rectangle" || tool === "polygon" || tool === "radius";
 

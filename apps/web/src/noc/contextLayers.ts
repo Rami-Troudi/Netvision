@@ -34,7 +34,7 @@ const RASTER_NAMES: Record<string, string> = {
   "ins-constrained-pop-2024": "Population grid (INS 2024)",
   "ghsl-pop-2025": "Population grid (GHS-POP)",
   "ghsl-builts-2025": "Built-up surface",
-  "ghsl-smod-2025": "Degree of urbanisation",
+  "ghsl-smod-2025": "Degree of urbanization",
   "esa-worldcover-2021": "Land cover",
   elevation_m: "Elevation",
   slope_degrees: "Slope",
@@ -46,7 +46,7 @@ const rasterKey = (r: RasterEvidenceSummary) => (r as { representation_id?: stri
 
 const CLASSES: Record<string, Record<string, string>> = {
   "esa-worldcover-2021": { 10: "Trees", 20: "Shrubs", 30: "Grass", 40: "Crops", 50: "Built-up", 60: "Bare or sparse", 80: "Water", 90: "Wetland" },
-  "ghsl-smod-2025": { 30: "Urban centre", 23: "Dense cluster", 22: "Semi-dense cluster", 21: "Suburban", 13: "Rural cluster", 12: "Low density rural", 11: "Very low density", 10: "Water" },
+  "ghsl-smod-2025": { 30: "Urban center", 23: "Dense cluster", 22: "Semi-dense cluster", 21: "Suburban", 13: "Rural cluster", 12: "Low density rural", 11: "Very low density", 10: "Water" },
 };
 /** Steps shown in the legend for the raster server's named colour maps. */
 const RAMPS: Record<string, string[]> = {
@@ -283,7 +283,7 @@ export class ContextLayers {
     const kind = CLASSES[raster.overlay_id] ? "categorical" : "continuous";
     const request = resolveRasterTileRequest(raster.overlay_id, { name: raster.name, legend: { kind } }, stackConfig, raster, true);
     if (!request.ok) {
-      this.host.notify("This layer has no valid colours on the server.", "error");
+      this.host.notify("This layer has no valid colors on the server.", "error");
       return;
     }
     addRasterOverlay(map, {

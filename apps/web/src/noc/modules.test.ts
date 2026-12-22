@@ -5,7 +5,7 @@ import { AreaIndex, areaForClick, type AreaPayload } from "./areaIndex";
 import { insideRing, nearest, parseCoordinates, shapeRing } from "./geo";
 import { byGain, cellsCsv, compact, summarize, worklist, WORKLIST_DEFAULT, type CellFacts } from "./network";
 import { groupBy, metersPerPixel, nearestSiteDistances, wedgeRadius, worstOf } from "./sectors";
-import { toEnglish } from "./translate";
+import { siteNameInEnglish, toEnglish } from "./translate";
 
 const rec = (action: string | null, users = 0, gb = 0) => ({ action_id: action, family: "OPEX", recovered_users_month: users, recovered_gb_month: gb, reason: "3 secteurs sur le site" }) as V3Recommendation;
 const cell = (key: string, over: Partial<CellFacts> = {}): CellFacts => ({
@@ -15,13 +15,66 @@ const cell = (key: string, over: Partial<CellFacts> = {}): CellFacts => ({
 
 describe("engine reasons", () => {
   it.each([
-    ["2 bande(s) sœur(s) sous 70 % PRB", "2 other band(s) of this sector below 70% PRB"],
+    ["2 bande(s) sœur(s) sous 70 % PRB", "2 other bands of this sector below 70% PRB load"],
     ["TA p90 1200 m pour un site voisin à 600 m, tilt 2.0°", "Users up to 1200 m away (TA p90) while the nearest site is at 600 m; tilt 2.0°"],
     ["bande absente : L800, L2100", "Band missing on the site: L800, L2100"],
     ["Action non applicable : Déjà à la puissance maximale.", "Action not applicable: Already at maximum power."],
     ["Pas de prédiction : le modèle CAPEX n’est pas installé sur ce serveur.", "No prediction: the CAPEX model is not installed on this server."],
     ["Aucune cellule d’appui disponible.", "No helper cell is available."],
   ])("translates %s", (french, english) => expect(toEnglish(french)).toBe(english));
+
+  // One sample of every French text that the API can send to this page:
+  // v3_engine.py, v3_sim.py, opex_model.py, capex_model.py and v3_routes.py.
+  it.each([
+    "1 bande(s) sœur(s) sous 70 % PRB",
+    "2 voisine(s) en recouvrement sous 70 % PRB",
+    "cellule en vis-à-vis inclinée ≥ 4° et peu chargée",
+    "TA p90 1200 m pour un site voisin à 600 m, tilt -1.5°",
+    "puissance 43.0 dBm sur 46.0 max",
+    "bande absente : L800",
+    "3 secteurs sur le site",
+    "bandes et secteurs déjà au maximum",
+    "Ajout de bande : 4G uniquement.",
+    "Toutes les bandes 4G sont déjà sur le site.",
+    "Le site a déjà le nombre maximal de secteurs.",
+    "Déjà à la puissance maximale.",
+    "Aucune cellule d’appui disponible.",
+    "le modèle OPEX n’est pas installé sur ce serveur.",
+    "l’effet de cette action n’est pas validé.",
+    "cette cellule n’a pas les KPI nécessaires.",
+    "la charge de cette cellule est trop faible.",
+    "indiquez la part des utilisateurs à déplacer.",
+    "cette action n’a été testée que pour 10 à 60 % des utilisateurs.",
+    "aucune autre bande du secteur n’a les KPI nécessaires.",
+    "les autres bandes recevraient trop d’utilisateurs, aucun cas réel comparable.",
+    "Au-dessus de 80 % de PRB, l’erreur est plus grande.",
+    "Peu de cas réels au-dessus de 80 % de PRB : ce résultat est moins sûr.",
+    "1 bande(s) du secteur déjà au-dessus de 80 % de PRB : peu de place pour ces utilisateurs, effet non prédit.",
+    "1 bande(s) du secteur sans prédiction : aucun cas réel comparable.",
+    "2 bande(s) du secteur avec trop peu d’utilisateurs en plus : effet trop faible pour être prédit.",
+    "2 bande(s) du secteur : effet trop faible pour être prédit.",
+    "le modèle CAPEX n’est pas installé sur ce serveur.",
+    "prédiction disponible pour la 4G uniquement.",
+    "cette cellule n’a pas les KPI mensuels nécessaires, ou sa charge est trop faible.",
+    "aucun cas réel d’ajout de cette bande pour apprendre.",
+    "le nouveau site serait à plus de 1,5 km, où le gain n’est pas prouvé.",
+    "la cellule n’est pas parmi les plus proches du site.",
+    "Aucun jeu de données NetVision V3 n'est chargé.",
+    "Aucune mesure pour ce jour.",
+    "Action inconnue.",
+    "Cellule inconnue.",
+  ])("leaves no French in %s", (french) => {
+    for (const text of [french, `Action non applicable : ${french}`, `Pas de prédiction : ${french}`]) {
+      const english = toEnglish(text);
+      expect(english).not.toMatch(/[à-öù-üœ]|\(s\)|\b(?:le|la|les|des?|une?|du|sur|sous|bande|cellule|secteurs?|pour|aucune?|action non)\b/i);
+      expect(english).not.toContain(french);
+    }
+  });
+
+  it("names the synthetic sites in English and leaves real names alone", () => {
+    expect(siteNameInEnglish("Site synthétique 001975")).toBe("Synthetic site 001975");
+    expect(siteNameInEnglish("Bab Saâdoun")).toBe("Bab Saâdoun");
+  });
 
   it("keeps a text it does not know", () => {
     expect(toEnglish("Raison nouvelle")).toBe("Raison nouvelle");
