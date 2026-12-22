@@ -60,9 +60,10 @@ export function registerFeatureInteractions(map: Map, ctx: FeatureInteractionCon
       const clickedOtherFeature = otherInteractiveLayers.length > 0
         && map.queryRenderedFeatures(event.point, { layers: otherInteractiveLayers }).length > 0;
       if (!clickedOtherFeature) {
+        const { routeKey, roadId } = ctx.getRoadSelection();
         ctx.setRoadSelection(null, null);
         ctx.onInspect(null);
-        ctx.setMessage("Sélection routière réinitialisée");
+        if (routeKey || roadId) ctx.setMessage("Sélection routière réinitialisée");
       }
       return;
     }
