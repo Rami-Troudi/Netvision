@@ -8,6 +8,7 @@ import Chart from 'chart.js/auto';
 import { ACTIONS, ConsoleData, CQI_WEAK, TA_STEP_M } from './consoleData';
 import { V3_SIM_PARAMS } from '../radio/v3Model';
 import { getRuntimeConfig } from '../config';
+import { verifySatellitePreflight } from '../map/satellite';
 import { installIcons } from './icons';
 import { parseTimestampValue } from './timestampParsing';
 import { buildFeatureUpdateMapFromPayload } from './featureUpdateContract';
@@ -4363,7 +4364,23 @@ function setVisualizationMode(mode) {
     updateMapData();
 }
 
-function switchBasemap(key) {
+/** Satellite needs a tile service that a server may lack: check it first, else keep the current map. */
+let basemapRequest = 0;
+async function switchBasemap(key) {
+    // Another base map can be chosen while the check runs: the last choice wins.
+    const request = ++basemapRequest;
+    if (key === 'satellite') {
+        const wanted = document.getElementById('basemap-select');
+        try {
+            await verifySatellitePreflight(runtime.satelliteUrl);
+        } catch {
+            if (request !== basemapRequest) return;
+            if (wanted) wanted.value = state.basemap;
+            showNotification('Satellite imagery is not available on this server.', 'warning');
+            return;
+        }
+        if (request !== basemapRequest) return;
+    }
     // No diff: a full reload fires style.load, which puts the network back.
     state.basemap = key;
     const select = document.getElementById('basemap-select');
