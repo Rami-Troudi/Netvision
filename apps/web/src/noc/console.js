@@ -982,26 +982,30 @@ const signedNumber = (value, decimals = 1) => `${value > 0 ? '+' : ''}${formatNu
 /** Before and after for one simulated action, shared by both simulator panels. */
 function renderSimulationResult(container, canvasId, result) {
     const { before, after } = result;
+    // Added carrier and new site: only the monthly load is predicted.
+    const learned = result.learnedError !== undefined;
     const side = (label, kpi) => `
         <div>
             <div class="action-label">${label}</div>
             <div>Load: ${formatNumber(kpi.load)}%</div>
-            <div>Throughput: ${formatThroughput(kpi.throughput)}</div>
+            ${learned ? '</div>' : `<div>Throughput: ${formatThroughput(kpi.throughput)}</div>
             <div>Congested days: ${kpi.days}</div>
-        </div>`;
+        </div>`}`;
     const shown = result.affected.slice(0, 5);
     const more = result.affected.length - shown.length;
     container.innerHTML = sanitizeRichHtml(`
         ${result.chancePct === null ? '' : `<div class="action-mode-badge">${result.chancePct}% chance of solving it</div>`}
         <div class="action-comparison">${side('Before', before)}<div class="action-arrow">→</div>${side('After', after)}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
-        <div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>
+        ${learned ? '' : `<div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>`}
         ${result.newlyCongested.length ? `<div class="action-warning">Overloads ${result.newlyCongested.map(escapeHtml).join(', ')}</div>` : ''}
         ${shown.length ? `<div class="action-affected"><strong>Neighbors affected</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}%</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
-        <div class="action-chart-wrap"><canvas id="${canvasId}"></canvas></div>
-        <div class="action-note">Load and throughput are for ${escapeHtml(state.timeIndex[state.currentTimeIndex]?.timestamp || '')}.</div>
+        ${learned
+            ? `<div class="action-note">Learned from real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points in testing. Throughput and congested days are not predicted.</div>`
+            : `<div class="action-chart-wrap"><canvas id="${canvasId}"></canvas></div>
+        <div class="action-note">Load and throughput are for ${escapeHtml(state.timeIndex[state.currentTimeIndex]?.timestamp || '')}.</div>`}
     `);
-    renderBeforeAfterChart(canvasId, result);
+    if (!learned) renderBeforeAfterChart(canvasId, result);
 }
 
 let simulationSeq = 0;
@@ -1029,11 +1033,10 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId, ca
 
 function runSitePlanningSimulation(cellName) {
     if (!cellName || state.customDataset.active) return;
-    const share = Number(document.getElementById('site-planning-share')?.value);
     simulateInto({
         cellName,
         actionId: 'new_site',
-        params: share > 0 ? { share } : {},
+        params: {},
         resultId: 'site-planning-result',
         buttonId: 'site-planning-run',
         canvasId: 'chart-sim-site-planning',

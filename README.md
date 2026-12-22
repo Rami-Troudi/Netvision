@@ -4,6 +4,8 @@ NetVision is a GIS and radio network console for Tunisia. It combines a territor
 
 The NetVision console is at `/netvision`: the original "NOC Live Operations Console" layout in a light Orange design, with daily playback, recommendations, an action simulator, site planning, filters, analytics, exports and CSV import. It reads the V3 engine through `/api/v1/v3` and its code is in `apps/web/src/noc/`. The territorial map stays at `/`.
 
+In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neighbours closer than 1.5 km) are predicted by a LightGBM model learned from measured before/after cases, see `apps/api/smart_capex_api/capex_model.py`. It gives the change in monthly average PRB only. The trained model and its cell KPIs are confidential and are not in this repository: put them in the private folder named by `CAPEX_MODEL_DIR` (default `data/local/capex_model`). Without them these two actions show no prediction. All other actions still use the analytical simulator, which has not been validated on real changes.
+
 This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
 
 ## Stack

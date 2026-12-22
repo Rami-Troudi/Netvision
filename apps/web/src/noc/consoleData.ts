@@ -2,7 +2,7 @@
 // structures the console was written for (baseline, daily observations,
 // recommendation cards, before/after simulation results).
 
-import { runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3Recommendation, type V3SimResult, type V3Summary } from "../radio/v3Model";
+import { isLearned, runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3SimResult, type V3Summary } from "../radio/v3Model";
 import { fetchCellActions, type NvAction } from "../radio/v3Actions";
 
 export interface BaselineCell {
@@ -204,6 +204,27 @@ export interface ConsoleSimResult {
   affected: Array<{ name: string; delta: number }>;
   newlyCongested: string[];
   verdict: string;
+  /** Learned CAPEX result: monthly average load only, with the model's test error. */
+  learnedError?: number;
+}
+
+/** Monthly average load of the target and its neighbors, learned from past cases. */
+export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
+  const target = res.cells.find((c) => c.role === "target");
+  if (!target) throw new Error("The prediction returned no result for this cell");
+  const side = (load: number) => ({ load, throughput: null, days: 0, lostUsers: 0 });
+  const delta = target.prb_after - target.prb_before;
+  return {
+    action: res.action_id,
+    before: side(target.prb_before),
+    after: side(target.prb_after),
+    chancePct: null,
+    netUsers: 0,
+    affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before })),
+    newlyCongested: [],
+    verdict: `Monthly average load ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
+    learnedError: res.error_points,
+  };
 }
 
 /** The target before and after the action on the timeline's day, and its neighbors. */
@@ -334,7 +355,8 @@ export class ConsoleData {
   }
 
   async simulate(cellKey: string, actionId: string, params: Record<string, number>, day: string): Promise<ConsoleSimResult> {
-    return consoleSimResult(await runV3Simulation(this.apiUrl, cellKey, { action_id: actionId, ensemble: 16, ...params }), day);
+    const res = await runV3Simulation(this.apiUrl, cellKey, { action_id: actionId, ensemble: 16, ...params });
+    return isLearned(res) ? consoleLearnedResult(res) : consoleSimResult(res, day);
   }
 
   /** One row per cell: its KPIs on the day shown and the engine's recommendation. */

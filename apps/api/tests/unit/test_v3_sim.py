@@ -152,12 +152,13 @@ def test_action_list_orders_suggested_first_and_blocks_missing_helpers() -> None
 
 
 def test_compare_simulates_applicable_actions_and_flags_one_best() -> None:
+    from smart_capex_api.capex_model import LEARNED_ACTIONS
     from smart_capex_api.v3_routes import _action_list
     from smart_capex_api.v3_sim import advised_action as _best
 
     cells, days = _network()
     actions = _action_list(cells, days, "A-S1-L1800", compare=True)
-    applicable = [a for a in actions if a["applicable"]]
+    applicable = [a for a in actions if a["applicable"] and a["action_id"] not in LEARNED_ACTIONS]
     assert all(a["outcome"] is not None for a in applicable)
     assert all(a["outcome"] is None for a in actions if not a["applicable"])
     assert sum(a["best_simulated"] for a in actions) <= 1

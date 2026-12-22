@@ -12,6 +12,7 @@ import asyncpg
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import database_pool
 from .v3_engine import (
@@ -529,7 +530,8 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
         cand = candidates.get(action_id)
         helpers = list(cand.helpers) if cand else []
         blocked = action_blocker(cfg, site_cells, action_id, helpers if cand else None)
-        if compare and blocked is None:
+        # The learned CAPEX actions predict PRB only, so they have no days or chance to compare.
+        if compare and blocked is None and action_id not in LEARNED_ACTIONS:
             outcomes[action_id] = compare_action(sim, cell_key, action_id, helpers)
         out.append(
             {
@@ -549,18 +551,30 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
     # short or saturates a neighbour, no action is put forward.
     if winner is not None and not advise_qualifies(outcomes[winner]):
         winner = None
+    # Never put a later CAPEX rung forward while an earlier, uncompared one applies.
+    usable = {i["action_id"] for i in out if i["applicable"]}
+    if winner == "add_sector" and "add_band" in usable:
+        winner = None
     for item in out:
         item["best_simulated"] = item["action_id"] == winner
     return out
 
 
-def _run_simulation(configs, days, cell_key: str, body: SimulationRequest) -> dict[str, Any]:
+def _run_simulation(
+    configs, days, cell_key: str, body: SimulationRequest, model_dir: str = ""
+) -> dict[str, Any]:
     cfg, sim, candidates, _ = _candidates(configs, days, cell_key)
     cand = candidates.get(body.action_id)
     site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
     blocked = action_blocker(cfg, site_cells, body.action_id, cand.helpers if cand else None)
     if blocked:
         raise HTTPException(status_code=422, detail=f"Action non applicable : {blocked}")
+    if body.action_id in LEARNED_ACTIONS:
+        try:
+            predicted = capex_model(model_dir).predict(configs, cell_key, body.action_id)
+        except PredictionUnavailable as exc:
+            raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
+        return {"method": "learned", **asdict(predicted)}
     helpers = cand.helpers if (cand and body.action_id in HELPER_ACTIONS) else ()
     spec = sim.default_spec(cell_key, body.action_id, helpers)
     if body.tilt_delta_deg is not None:
@@ -612,7 +626,8 @@ async def v3_simulate(
     configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
     if not any(c.cell_key == cell_key for c in configs):
         raise HTTPException(status_code=404, detail="Cellule inconnue.")
-    payload = await asyncio.to_thread(_run_simulation, configs, days, cell_key, body)
+    model_dir = request.app.state.settings.capex_model_dir
+    payload = await asyncio.to_thread(_run_simulation, configs, days, cell_key, body, model_dir)
     _no_store(response)
     return {
         "dataset_revision": ds["dataset_revision"],

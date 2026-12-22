@@ -317,6 +317,25 @@ export interface V3SimResult {
   } | null;
 }
 
+/**
+ * Added 4G carrier and new site: the change of the monthly average PRB learned
+ * from past cases. It gives no congested days, throughput or chance of solving.
+ */
+export interface V3LearnedResult {
+  method: "learned";
+  action_id: string;
+  target: string;
+  cells: Array<{ cell_key: string; role: "target" | "neighbour"; prb_before: number; prb_after: number }>;
+  /** Average PRB error of the model in its test on unseen areas, in points. */
+  error_points: number;
+  notes: string[];
+  is_synthetic: boolean;
+}
+
+export function isLearned(res: V3SimResult | V3LearnedResult): res is V3LearnedResult {
+  return "method" in res && res.method === "learned";
+}
+
 /** Which parameter each action exposes in the simulator, with its range and default. */
 export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; auto?: boolean; fallback: number } | null> = {
   interband_balancing: { key: "share", label: "Charge déplacée", min: 0.05, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.2 },
@@ -326,7 +345,7 @@ export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delt
   tilt_power: { key: "power_delta_db", label: "Puissance", min: -3, max: 6, step: 0.5, unit: "dB", fallback: 3 },
   add_band: null,
   add_sector: { key: "share", label: "Charge reprise par le secteur", min: 0.2, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.4 },
-  new_site: { key: "share", label: "Charge reprise par le site", min: 0.2, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.4 },
+  new_site: null,
 };
 
 export const V3_ACTION_LABELS: Record<string, string> = {
@@ -345,7 +364,7 @@ export function meanOf(values: Array<number | null>): number | null {
   return valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
 }
 
-export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3SimRequest, signal?: AbortSignal): Promise<V3SimResult> {
+export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3SimRequest, signal?: AbortSignal): Promise<V3SimResult | V3LearnedResult> {
   const res = await fetch(`${apiUrl}/v1/v3/cells/${encodeURIComponent(cellKey)}/simulate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -356,7 +375,7 @@ export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3S
     const detail = (await res.json().catch(() => null))?.detail;
     throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
   }
-  return (await res.json()) as V3SimResult;
+  return (await res.json()) as V3SimResult | V3LearnedResult;
 }
 
 /** "001914 · S1 · L2100", or the added carrier / sector / site for a virtual cell. */

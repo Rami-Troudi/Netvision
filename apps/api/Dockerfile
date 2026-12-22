@@ -4,12 +4,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:0.9.30 /uv /uvx /bin/
+# LightGBM needs the OpenMP runtime.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
 FROM base AS test
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libexpat1 libgomp1 \
+    && apt-get install -y --no-install-recommends libexpat1 \
     && rm -rf /var/lib/apt/lists/*
 RUN uv sync --frozen
 COPY tests ./tests

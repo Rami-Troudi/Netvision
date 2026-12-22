@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     build_sha: str = "development"
     telemetry_max_events: int = 2000
     operational_site_details_key: str = ""
+    capex_model_dir: str = ""
+    """Private folder of the learned CAPEX model (see capex_model.py)."""
 
     @field_validator("api_cors_origins", mode="before")
     @classmethod

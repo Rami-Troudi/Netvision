@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
-import { ACTIONS, consoleSimResult, gradeCell, recommendationCards, timelineLabel, type Rules } from "./consoleData";
+import { ACTIONS, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, timelineLabel, type Rules } from "./consoleData";
 import { applyCsvMapping, buildSiteHierarchy, classifyRow, parseTimestamp } from "./dataWorker";
 import { consoleMarkup } from "./markup";
 
@@ -47,6 +47,15 @@ it("reads the simulation on the day shown", () => {
   expect(shown.after.load).toBe(75);
   expect(shown.affected).toEqual([{ name: "B", delta: 8 }]);
   expect(shown.chancePct).toBe(44);
+});
+
+it("shows a learned CAPEX result as monthly load only", () => {
+  const shown = consoleLearnedResult({ method: "learned", action_id: "add_band", target: "A", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: 48.5 }, { cell_key: "B", role: "neighbour", prb_before: 40, prb_after: 37 }], error_points: 5.6, notes: [], is_synthetic: false });
+  expect(shown.after.load).toBe(48.5);
+  expect(shown.after.throughput).toBeNull();
+  expect(shown.chancePct).toBeNull();
+  expect(shown.affected).toEqual([{ name: "B", delta: -3 }]);
+  expect(shown.verdict).toBe("Monthly average load falls by 11.5 points.");
 });
 
 describe("data worker", () => {

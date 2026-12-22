@@ -27,6 +27,7 @@ import asyncpg
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
+from smart_capex_api.capex_model import LEARNED_ACTIONS  # noqa: E402
 from smart_capex_api.v3_engine import (  # noqa: E402
     ACTION_PRIORS,  # noqa: E402
     is_congested,
@@ -70,11 +71,16 @@ def _advise(sim: Simulator, configs_by_key: dict, by_site: dict, r) -> tuple:
     listed = {c.action_id: c for c in [r.action, *r.alternatives] if c is not None}
     outcomes = {}
     for action_id in SIM_ACTIONS:
+        if action_id in LEARNED_ACTIONS:  # PRB only: no days or chance to compare
+            continue
         cand = listed.get(action_id)
         helpers = list(cand.helpers) if cand else []
         if action_blocker(cell, site_cells, action_id, helpers if cand else None) is None:
             outcomes[action_id] = compare_action(sim, r.cell_key, action_id, helpers, runs=4)
     best = advised_action(outcomes)
+    # Never advise a later CAPEX rung while an earlier, uncompared one applies.
+    if best == "add_sector" and action_blocker(cell, site_cells, "add_band", None) is None:
+        best = None
     if best is None:
         return (None, None, None, None, None, None, [])
     o = outcomes[best]
@@ -112,7 +118,7 @@ async def load(data: Path, database_url: str, advise: bool = False) -> dict:
     sim = Simulator(configs, days)
     sims = {}
     for r in recs:
-        if r.action is None:
+        if r.action is None or r.action.action_id in LEARNED_ACTIONS:
             continue
         spec = sim.default_spec(r.cell_key, r.action.action_id, r.action.helpers)
         sims[r.cell_key] = sim.simulate(r.cell_key, spec)

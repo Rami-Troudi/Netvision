@@ -366,15 +366,6 @@ export const consoleMarkup = `
                 <span class="action-label">Selected cell</span>
                 <div class="site-planning-selected-cell" id="site-planning-selected-cell">Select a cell on the map to run site planning.</div>
             </div>
-            <div class="action-field">
-                <label for="site-planning-share">Traffic taken by the new site</label>
-                <select id="site-planning-share" class="action-input">
-                    <option value="">Automatic</option>
-                    <option value="0.3">30%</option>
-                    <option value="0.4">40%</option>
-                    <option value="0.5">50%</option>
-                </select>
-            </div>
             <button class="btn-primary action-run" id="site-planning-run">
                 <span class="icon">play_arrow</span>
                 Run Simulation

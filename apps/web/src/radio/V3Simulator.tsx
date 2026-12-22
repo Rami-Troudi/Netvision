@@ -4,11 +4,13 @@ import { fetchCellActions } from "./v3Actions";
 
 import { formatNumber } from "./radioModel";
 import {
+  isLearned,
   meanOf,
   runV3Simulation,
   simCellLabel,
   V3_ACTION_LABELS,
   V3_SIM_PARAMS,
+  type V3LearnedResult,
   type V3SimResult,
 } from "./v3Model";
 
@@ -67,6 +69,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
   const [chosenValue, setValue] = useState<number | null>(null);
   const [state, setState] = useState<"idle" | "running" | "done" | "error">("idle");
   const [result, setResult] = useState<V3SimResult | null>(null);
+  const [learned, setLearned] = useState<V3LearnedResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const param = V3_SIM_PARAMS[actionId] ?? null;
   const value = chosenValue ?? param?.fallback ?? 0;
@@ -77,6 +80,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
     setValue(null);
     setAuto(Boolean(p?.auto));
     setResult(null);
+    setLearned(null);
     setState("idle");
   };
 
@@ -87,7 +91,8 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
     if (param && !(param.auto && auto)) body[param.key] = value;
     runV3Simulation(apiUrl, cellKey, body)
       .then((res) => {
-        setResult(res);
+        setResult(isLearned(res) ? null : res);
+        setLearned(isLearned(res) ? res : null);
         setState("done");
       })
       .catch((err: unknown) => {
@@ -131,6 +136,28 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
         </div>
       )}
       {state === "error" && <p className="radio-footnote v3-sim-error" role="alert">{error}</p>}
+      {learned && (
+        <div className="v3-sim-result" data-testid="v3-learned-result">
+          <table className="v3-sim-table">
+            <thead>
+              <tr><th>Cellule</th><th>PRB moyen du mois</th></tr>
+            </thead>
+            <tbody>
+              {learned.cells.slice(0, 10).map((c) => (
+                <tr key={c.cell_key} className={c.role}>
+                  <td><em>{ROLE_LABELS[c.role]}</em> {simCellLabel(c.cell_key)}</td>
+                  <td>{formatNumber(c.prb_before, 0)} → {formatNumber(c.prb_after, 0, "%")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="radio-footnote">
+            Appris sur des cas réels avant/après (LightGBM), erreur moyenne de {formatNumber(learned.error_points, 1)} points de PRB au test.
+            Le modèle ne prédit ni le débit, ni les jours congestionnés, ni la chance de résoudre.
+            {learned.notes.length ? ` ${learned.notes.join(" · ")}.` : ""}
+          </p>
+        </div>
+      )}
       {result && target && (
         <div className="v3-sim-result" data-testid="v3-sim-result">
           <div className="radio-tiles radio-tiles-3">

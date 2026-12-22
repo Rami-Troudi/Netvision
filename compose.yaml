@@ -126,9 +126,11 @@ services:
       context: ./apps/api
     environment:
       <<: *api-environment
+      CAPEX_MODEL_DIR: /capex-model
     volumes:
       - prepared-cache:/var/cache/smart-capex-prepared
       - ${STAGE7_BUNDLE_ROOT:-.}/data/stage4/phase2:/stage4-data:ro
+      - ${CAPEX_MODEL_DIR:-./data/local/capex_model}:/capex-model:ro
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:

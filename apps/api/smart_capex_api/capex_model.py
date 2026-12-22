@@ -1,0 +1,174 @@
+"""Learned effect of two CAPEX actions on the PRB load of the cells around them.
+
+Method: gradient boosted decision trees (LightGBM, Ke et al., NeurIPS 2017)
+trained on measured before/after cases: 4G carriers added to a sector, and new
+sites with neighbours closer than 1.5 km. It predicts the change of a cell's
+monthly average PRB, and nothing else: no congested days, no throughput. It must
+not be used for OPEX actions or for other CAPEX actions.
+
+The trained trees and the cell KPIs they need are confidential and stay out of
+this repository. ``CAPEX_MODEL_DIR`` points to a private folder with:
+
+    model.json     feature order per model, model files, error measured in test
+    <name>.txt     LightGBM models, averaged per action
+    cells.csv      one row per cell: cell_key and its features before the action
+
+Without that folder there is no prediction for these actions.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from .v3_engine import BANDS_4G, CellConfig, SiteIndex, angle_diff, bearing_deg, distance_m
+
+LEARNED_ACTIONS = ("add_band", "new_site")
+TRAINED_BANDS = {"L800": ("new_h", 10.0), "L1800": ("new_f", 20.0), "L2100": ("new_l", 15.0)}
+"""Bands seen as added carriers in training: feature flag and usual bandwidth (MHz)."""
+NEW_SITE_BANDS = ("L800", "L1800", "L2100")
+NEW_SITE_MAX_M = 1_500.0
+"""The gain was only proven for neighbours closer than this."""
+NEAREST_SITES = 6
+
+
+class PredictionUnavailable(Exception):
+    """No prediction can be given; the message says why (shown to the user)."""
+
+
+@dataclass(frozen=True)
+class CapexCell:
+    cell_key: str
+    role: str
+    prb_before: float
+    prb_after: float
+
+
+@dataclass(frozen=True)
+class CapexPrediction:
+    action_id: str
+    target: str
+    cells: list[CapexCell]
+    error_points: float
+    """Mean absolute PRB error of this model in its test on unseen areas."""
+    notes: list[str] = field(default_factory=list)
+
+
+class CapexModel:
+    def __init__(self, folder: Path) -> None:
+        import lightgbm as lgb
+
+        meta = json.loads((folder / "model.json").read_text(encoding="utf-8"))
+        self._models = {
+            action: (
+                list(m["features"]),
+                [lgb.Booster(model_file=str(folder / f)) for f in m["files"]],
+                float(m["test_error_points"]),
+            )
+            for action, m in meta["actions"].items()
+        }
+        self.period = str(meta["period"])
+        with (folder / "cells.csv").open(newline="", encoding="utf-8") as fh:
+            self._cells = {
+                row.pop("cell_key"): {k: float(v) for k, v in row.items() if v != ""}
+                for row in csv.DictReader(fh)
+            }
+
+    def _predict(
+        self, action_id: str, rows: Sequence[tuple[CellConfig, Mapping[str, float]]], target: str
+    ) -> tuple[list[CapexCell], float]:
+        features, boosters, error = self._models[action_id]
+        # -1 stands for a missing value, as in training.
+        x = np.array(
+            [[{**self._cells[c.cell_key], **extra}.get(f, -1.0) for f in features]
+             for c, extra in rows]
+        )  # fmt: skip
+        change = np.mean([b.predict(x) for b in boosters], axis=0)
+        cells = []
+        for (c, _), d in zip(rows, change, strict=True):
+            before = self._cells[c.cell_key]["prb0"]
+            role = "target" if c.cell_key == target else "neighbour"
+            after = min(100.0, max(0.0, before + float(d)))
+            cells.append(CapexCell(c.cell_key, role, round(before, 1), round(after, 1)))
+        cells.sort(key=lambda c: (c.role != "target", c.prb_after - c.prb_before))
+        return cells, error
+
+    def predict(
+        self, configs: Sequence[CellConfig], target: str, action_id: str
+    ) -> CapexPrediction:
+        if action_id not in LEARNED_ACTIONS:
+            raise ValueError(f"{action_id} is not covered by the CAPEX model")
+        cell = next(c for c in configs if c.cell_key == target)
+        if cell.technology != "4G":
+            raise PredictionUnavailable("prédiction disponible pour la 4G uniquement.")
+        if target not in self._cells:
+            raise PredictionUnavailable(
+                "cette cellule n’a pas les KPI mensuels nécessaires, ou sa charge est trop faible."
+            )
+        known = [c for c in configs if c.technology == "4G" and c.cell_key in self._cells]
+        if action_id == "add_band":
+            return self._add_band(configs, known, cell)
+        return self._new_site(configs, known, cell)
+
+    def _add_band(self, configs, known, cell: CellConfig) -> CapexPrediction:
+        present = {c.band for c in configs if c.site_id == cell.site_id and c.technology == "4G"}
+        band = next((b for b in BANDS_4G if b not in present), None)
+        if band not in TRAINED_BANDS:
+            raise PredictionUnavailable("aucun cas réel d’ajout de cette bande pour apprendre.")
+        flag, bandwidth = TRAINED_BANDS[band]
+        extra = {"new_f": 0.0, "new_h": 0.0, "new_j": 0.0, "new_l": 0.0, "newsec": 1.0}
+        extra |= {flag: 1.0, "bwnew": bandwidth}
+        rows = [(c, extra) for c in known if (c.site_id, c.sector) == (cell.site_id, cell.sector)]
+        cells, error = self._predict("add_band", rows, cell.cell_key)
+        note = f"nouvelle porteuse {band} ({bandwidth:.0f} MHz) sur le secteur"
+        return CapexPrediction("add_band", cell.cell_key, cells, error, [note, self._note()])
+
+    def _new_site(self, configs, known, cell: CellConfig) -> CapexPrediction:
+        near = SiteIndex.build(configs).nearest_m.get(cell.site_id, math.inf)
+        away = 0.9 * near  # same place as the simulator: in front of the cell
+        if away >= NEW_SITE_MAX_M:
+            raise PredictionUnavailable(
+                "le nouveau site serait à plus de 1,5 km, où le gain n’est pas prouvé."
+            )
+        b = math.radians(cell.azimuth_deg)
+        lat = cell.latitude + away * math.cos(b) / 111_320.0
+        lon = cell.longitude + away * math.sin(b) / (
+            111_320.0 * math.cos(math.radians(cell.latitude))
+        )
+        sites = {c.site_id: (c.longitude, c.latitude) for c in configs}
+        ranked = sorted((distance_m(lon, lat, *p), s) for s, p in sites.items())[:NEAREST_SITES]
+        place = {s: (d, r) for r, (d, s) in enumerate(ranked) if d < NEW_SITE_MAX_M}
+        flags = {TRAINED_BANDS[x][0]: 1.0 for x in NEW_SITE_BANDS} | {"new_j": 0.0}
+        rows = []
+        for c in known:
+            if c.site_id in place:
+                dist, rank = place[c.site_id]
+                off = angle_diff(c.azimuth_deg, bearing_deg(c.longitude, c.latitude, lon, lat))
+                rows.append((c, {**flags, "dist": dist, "off": off, "rank": float(rank)}))
+        if not any(c.cell_key == cell.cell_key for c, _ in rows):
+            raise PredictionUnavailable("la cellule n’est pas parmi les plus proches du site.")
+        cells, error = self._predict("new_site", rows, cell.cell_key)
+        note = f"nouveau site {' + '.join(NEW_SITE_BANDS)} à {away:.0f} m devant la cellule"
+        return CapexPrediction("new_site", cell.cell_key, cells, error, [note, self._note()])
+
+    def _note(self) -> str:
+        return f"KPI de départ : {self.period}"
+
+
+@lru_cache(maxsize=2)
+def _load(folder: str) -> CapexModel:
+    return CapexModel(Path(folder))
+
+
+def capex_model(folder: str) -> CapexModel:
+    """The model of a private folder, read once. Raises when none is installed."""
+    if not folder or not (Path(folder) / "model.json").is_file():
+        raise PredictionUnavailable("le modèle CAPEX n’est pas installé sur ce serveur.")
+    return _load(folder)
