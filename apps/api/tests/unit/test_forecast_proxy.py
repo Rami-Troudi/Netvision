@@ -31,17 +31,17 @@ class _FakeResponse:
 
 def test_build_url_skips_none_params():
     assert build_url("http://x:4001/", "/api/sites", {}) == "http://x:4001/api/sites"
-    url = build_url("http://x:4001", "/api/history", {"site": "DEMO_0000", "hours": 168, "x": None})
-    assert url == "http://x:4001/api/history?site=DEMO_0000&hours=168"
+    url = build_url("http://x:4001", "/api/history", {"site": "SITE_A", "hours": 168, "x": None})
+    assert url == "http://x:4001/api/history?site=SITE_A&hours=168"
 
 
 def test_validate_history_params():
-    assert validate_history_params(" DEMO_0000 ", 168) == ("DEMO_0000", 168)
+    assert validate_history_params(" SITE_A ", 168) == ("SITE_A", 168)
     with pytest.raises(ForecastUnavailable) as exc:
         validate_history_params("", 168)
     assert exc.value.status_code == 400
     with pytest.raises(ForecastUnavailable) as exc:
-        validate_history_params("DEMO_0000", 2000)
+        validate_history_params("SITE_A", 2000)
     assert exc.value.status_code == 400
 
 

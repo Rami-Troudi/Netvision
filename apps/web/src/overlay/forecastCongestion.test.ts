@@ -34,14 +34,14 @@ describe("congestionColor", () => {
 describe("toSitePinsGeoJSON", () => {
   it("emits one pin per site colored by worst forecast tier", () => {
     const fc = toSitePinsGeoJSON([
-      { site_id: "DEMO_0000", lat: 36.894, lon: 10.1664, worst_tier_forecast: "P0", cells: 3 },
+      { site_id: "SITE_A", lat: 36.9, lon: 10.2, worst_tier_forecast: "P0", cells: 3 },
       { site_id: "BAD", lat: NaN, lon: 10 },
     ]);
     expect(fc.features).toHaveLength(1);
     const [feature] = fc.features;
-    expect(feature.id).toBe("DEMO_0000");
+    expect(feature.id).toBe("SITE_A");
     expect(feature.properties).toMatchObject({
-      site_id: "DEMO_0000",
+      site_id: "SITE_A",
       worst_tier_forecast: "P0",
       cells: 3,
       color: FORECAST_CONGESTION_COLORS.critical,
