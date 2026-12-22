@@ -186,3 +186,27 @@ def test_ranking_is_by_users_recovered() -> None:
     _, recs = recommend(cells, days)
     ranked = [r.cell_key for r in recs if r.rank]
     assert ranked.index("A-1-L1800") < ranked.index("B-1-L1800")
+
+
+def test_nearest_sites_are_found_beyond_the_first_grid_cells() -> None:
+    import random
+
+    from smart_capex_api.v3_engine import NEIGHBOUR_MAX_SITES, SiteIndex, distance_m
+
+    # Clusters of sites a few kilometers apart: six sites fill the first grid cells
+    # while a closer one sits just outside them.
+    rng = random.Random(3)
+    cells = []
+    for i in range(120):
+        lon, lat = 9.0 + rng.random() * 0.6, 35.0 + rng.random() * 0.6
+        cells.append(cfg(f"c{i}", f"s{i}", 1, lon=lon, lat=lat))
+    index = SiteIndex.build(cells)
+    for site, (lon, lat) in index.positions.items():
+        truth = sorted(
+            (distance_m(lon, lat, *p), other)
+            for other, p in index.positions.items()
+            if other != site
+        )[:NEIGHBOUR_MAX_SITES]
+        radius = max(1_500.0, 2.5 * truth[0][0])
+        assert index.nearest_m[site] == truth[0][0]
+        assert [s for s, _ in index.neighbours[site]] == [s for d, s in truth if d <= radius]

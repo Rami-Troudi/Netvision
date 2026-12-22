@@ -270,6 +270,8 @@ class SiteIndex:
         nearest: dict[str, float] = {}
         for site, (lon, lat) in positions.items():
             bx, by = int(lon // step), int(lat // step)
+            # A ring of n grid cells holds every site closer than n steps, not further.
+            step_m = step * 111_000.0 * math.cos(math.radians(abs(lat) + step))
             found: list[tuple[str, float]] = []
             ring = 1
             while True:
@@ -281,10 +283,11 @@ class SiteIndex:
                                 continue
                             olon, olat = positions[other]
                             found.append((other, distance_m(lon, lat, olon, olat)))
-                if len(found) >= NEIGHBOUR_MAX_SITES or ring >= 6:
+                found.sort(key=lambda item: item[1])
+                enough = len(found) >= NEIGHBOUR_MAX_SITES
+                if ring >= 6 or (enough and found[NEIGHBOUR_MAX_SITES - 1][1] <= ring * step_m):
                     break
                 ring += 1
-            found.sort(key=lambda item: item[1])
             nearest[site] = found[0][1] if found else float("inf")
             radius = max(NEIGHBOUR_RADIUS_MIN_M, NEIGHBOUR_RADIUS_FACTOR * nearest[site])
             neighbours[site] = [f for f in found[:NEIGHBOUR_MAX_SITES] if f[1] <= radius]
