@@ -21,7 +21,7 @@ With a synthetic dataset, none of these CSV files is needed or read. The KPIs of
 - 4G rebalancing and offload need `model.json` and its tree files. Tilt adjustment only needs `model.json`. Without them there is no prediction.
 - 5G offload needs no private folder. The measured error is then not shown.
 
-A real dataset never uses this path: its KPIs always come from the CSV files. The files of the folder are read again when they change.
+A real dataset never uses this path: its KPIs always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
 
 This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
 
