@@ -435,6 +435,7 @@ button.search-item:hover { background: var(--bg-surface-muted); }
 /* The open cell panel keeps the right of the map. */
 .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status { max-width: calc(100% - 270px); }
 .map-status-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 7px 12px; border: 2px solid #000000; background: #ffffff; font-size: 13px; }
+.sim-key { display: inline-flex; align-items: center; gap: 5px; }
 .link-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; text-decoration: underline; text-align: left; overflow-wrap: anywhere; }
 
 .legend-content { max-height: min(46vh, 380px); overflow-y: auto; scrollbar-width: thin; }

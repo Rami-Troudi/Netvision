@@ -23,6 +23,12 @@ export function simCells(cellKey: string, result: ConsoleSimResult): SimCell[] {
 
 export const loadChange = (c: Pick<SimCell, "before" | "after">) => `${c.before.toFixed(0)}% to ${c.after.toFixed(0)}%`;
 
+const LOAD_UP = "#CD3C14";
+const LOAD_DOWN = "#228722";
+
+/** These colours show the change in load, not the status colours of the legend. */
+const changeKey = (color: string, label: string) => h("span", { class: "sim-key" }, h("span", { class: "legend-color", style: `background:${color}` }), label);
+
 export class SimOverlay {
   private shown: { title: string; cells: SimCell[] } | null = null;
 
@@ -48,6 +54,8 @@ export class SimOverlay {
       "simulation",
       h("strong", {}, `Simulated: ${title}`),
       h("span", {}, neighbours ? `${neighbours} neighbor${neighbours > 1 ? "s" : ""} affected. Load before to after, largest change per sector.` : "No neighbor affected"),
+      changeKey(LOAD_UP, "Load goes up"),
+      changeKey(LOAD_DOWN, "Load goes down"),
       h("button", { type: "button", class: "link-btn", onclick: () => this.clear() }, "Clear"),
     );
   }
@@ -63,7 +71,7 @@ export class SimOverlay {
   install(map: MapLibreMap) {
     if (map.getSource("sim-cells")) return;
     setGeoJson(map, "sim-cells", []);
-    const color = ["match", ["get", "change"], "up", "#CD3C14", "down", "#228722", "#595959"] as never;
+    const color = ["match", ["get", "change"], "up", LOAD_UP, "down", LOAD_DOWN, "#595959"] as never;
     map.addLayer({ id: "sim-fill", type: "fill", source: "sim-cells", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": color, "fill-opacity": 0.35 } });
     map.addLayer({ id: "sim-line", type: "line", source: "sim-cells", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": ["case", ["get", "target"], "#000000", color] as never, "line-width": ["case", ["get", "target"], 3, 2] } });
     map.addLayer({
