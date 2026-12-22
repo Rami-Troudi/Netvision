@@ -3078,7 +3078,8 @@ async def _active_performance_publication(pool: asyncpg.Pool) -> tuple[str, bool
 async def _generated_revision(pool: asyncpg.Pool, revision: str) -> bool:
     """True when the active Orange-schema revision was produced by the synthetic generator."""
     flag = await pool.fetchval(
-        "SELECT validation_summary->>'synthetic' FROM orange_meta.import_revision WHERE revision=$1",
+        "SELECT validation_summary->>'synthetic' "
+        "FROM orange_meta.import_revision WHERE revision=$1",
         revision,
     )
     return flag == "true"

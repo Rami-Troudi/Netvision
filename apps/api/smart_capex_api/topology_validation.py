@@ -7,10 +7,10 @@ All checks operate on aggregated counts and patterns only, not individual
 identifiers or values, to preserve confidentiality when run on real data.
 """
 
-from typing import Any, Mapping, Sequence
-from collections import defaultdict
-from datetime import date
 import logging
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +66,6 @@ def check_c1_kpi_node_mapping(kpi_records: Sequence[Mapping[str, Any]],
     for mapping in mappings:
         node = mapping.get("node_name", "")
         tech = mapping.get("technology", "")
-        valid_from = mapping.get("valid_from_month")
-        valid_to = mapping.get("valid_to_month")
 
         if node and tech:
             # For now, treat as active for all months
@@ -79,7 +77,7 @@ def check_c1_kpi_node_mapping(kpi_records: Sequence[Mapping[str, Any]],
     ambiguous_count = 0
 
     for node, months in kpi_by_node_month.items():
-        for month, _ in months.items():
+        for _ in months:
             # For each node in KPI, should have exactly one mapping per technology
             # This is simplified; real check would track per-tech
             if node not in mapping_by_node_tech_month:
@@ -114,7 +112,6 @@ def check_c3_cell_count_mismatch(inventory_snapshots: Sequence[Mapping[str, Any]
     # Count KPI cells per site-tech
     kpi_cell_counts = defaultdict(lambda: defaultdict(set))
     for cell in kpi_cells:
-        node = cell.get("node_name", "")
         tech = cell.get("technology", "")
         cell_id = cell.get("cell_id", "")
         site = cell.get("site_code", "")
@@ -193,7 +190,9 @@ def check_c4_technology_contradiction(inventory_snapshots: Sequence[Mapping[str,
     }
 
 
-def check_c7_missing_month_fallback(inventory_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def check_c7_missing_month_fallback(
+    inventory_records: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
     """C7: Missing month, date_mes fallback. **BLOCKING**.
 
     After T9 fix, rows with missing month should be rejected.
@@ -229,7 +228,7 @@ def check_c8_duplicate_rows(inventory_records: Sequence[Mapping[str, Any]]) -> d
     duplicate_count = 0
     conflicted_count = 0
 
-    for (site, month), records in site_month_records.items():
+    for records in site_month_records.values():
         if len(records) > 1:
             duplicate_count += 1
             # Check if values differ
@@ -240,7 +239,9 @@ def check_c8_duplicate_rows(inventory_records: Sequence[Mapping[str, Any]]) -> d
     return {
         "status": "FAILED" if conflicted_count > 0 else "REPORT" if duplicate_count > 0 else "OK",
         "count": conflicted_count,
-        "message": f"{conflicted_count} conflicting duplicate rows ({duplicate_count} duplicates total)",
+        "message": (
+            f"{conflicted_count} conflicting duplicate rows ({duplicate_count} duplicates total)"
+        ),
     }
 
 
@@ -297,7 +298,9 @@ def run_all_checks(kpi_records: Sequence[Mapping[str, Any]],
     report.add_check("C8", check_c8_duplicate_rows(inventory_snapshots))
 
     # Extract all site codes for C12
-    site_codes = {snap.get("site_code", "") for snap in inventory_snapshots if snap.get("site_code")}
+    site_codes = {
+        snap.get("site_code", "") for snap in inventory_snapshots if snap.get("site_code")
+    }
     report.add_check("C12", check_c12_override_validity(override_records, site_codes))
 
     return report

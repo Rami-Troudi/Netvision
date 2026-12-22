@@ -1,12 +1,13 @@
 """Tests for topology validation checks C1-C12."""
 
 import pytest
+
 from smart_capex_api.topology_validation import (
-    run_all_checks,
     check_c3_cell_count_mismatch,
     check_c4_technology_contradiction,
     check_c7_missing_month_fallback,
     check_c8_duplicate_rows,
+    run_all_checks,
 )
 
 
@@ -134,7 +135,12 @@ class TestTopologyValidation:
         ]
 
         mappings = [
-            {"site_code": "TN-001", "technology": "4G", "node_name": "NODE-1", "status": "PROPOSED"},
+            {
+                "site_code": "TN-001",
+                "technology": "4G",
+                "node_name": "NODE-1",
+                "status": "PROPOSED",
+            },
         ]
 
         kpi_cells = [
