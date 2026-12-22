@@ -47,6 +47,11 @@ const P = {
     dns: '<path d="M4 4h16v7H4zM4 13h16v7H4zM8 7.500h1M8 16.500h1"/>',
     tune: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     sync_alt: '<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>',
+    straighten: '<path d="M3 15L15 3l6 6L9 21zM7 11l2.500 2.500M10.500 7.500L13 10M14 4l2.500 2.500"/>',
+    select_area: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M11 4h2M11 20h2M4 11v2M20 11v2"/>',
+    bookmark: '<path d="M6 3h12v18l-6-5-6 5z"/>',
+    photo_camera: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.500"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/>',
     add_circle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     settings_input_antenna: '<circle cx="12" cy="10" r="2"/><path d="M12 12v9M8 21h8M7 15a7 7 0 0 1 0-10M17 5a7 7 0 0 1 0 10"/>',
 };

@@ -11,6 +11,10 @@ import { getRuntimeConfig } from '../config';
 import { installIcons } from './icons';
 import { parseTimestampValue } from './timestampParsing';
 import { buildFeatureUpdateMapFromPayload } from './featureUpdateContract';
+import { summarize } from './network';
+import { addNetworkLayers, cellFeatures, sectorFeatures, selectionFeatures, setNetworkShapes, siteFeatures } from './networkLayers';
+import { dialogClosed, dialogOpened, installAccordion, openPanel, trapFocus } from './panels';
+import { createWorkbench } from './workbench';
 
 const runtime = getRuntimeConfig();
 const api = new ConsoleData(runtime.apiUrl);
@@ -26,11 +30,9 @@ const CONFIG = {
     TA_TO_METERS: TA_STEP_M,
     MIN_RADIUS: 150,
     MAX_RADIUS: 2000,
-    SECTOR_MIN_ZOOM: 11,
     MAX_ALERTS_RENDER: 50,
     CQI_THRESHOLD: CQI_WEAK,
     PLAY_INTERVAL_MS: 500,
-    SECTOR_ARC_STEPS_DEFAULT: 16,
 
     BAND_RADIUS: {
         L800: 1500,
@@ -129,6 +131,11 @@ const state = {
         load: null
     },
     cellGeometryMeta: {},
+    /** Map functions added around the network: areas, layers, tools, history. */
+    workbench: null,
+    basemap: 'streets',
+    /** Cell names of the area or selection shown on the left; null is everything. */
+    scope: null,
 };
 
 const importState = {
@@ -175,19 +182,6 @@ function debounce(fn, wait) {
 function parseTimestamp(ts) {
     return parseTimestampValue(ts);
 }
-
-function createSectorPolygon(center, radiusMeters, azimuth, beamwidth, steps = CONFIG.SECTOR_ARC_STEPS_DEFAULT) {
-    const coordinates = [center];
-    const latStep = radiusMeters / 111320;
-    const lonStep = latStep / Math.cos((center[1] * Math.PI) / 180);
-    for (let i = 0; i <= steps; i++) {
-        const angle = ((azimuth - beamwidth / 2 + (beamwidth * i) / steps) * Math.PI) / 180;
-        coordinates.push([center[0] + lonStep * Math.sin(angle), center[1] + latStep * Math.cos(angle)]);
-    }
-    coordinates.push(center);
-    return [coordinates];
-}
-
 
 function getCellStatus(obs) {
     if (!obs) return 'no-data';
@@ -517,6 +511,7 @@ function buildFeaturesForTime() {
         index++;
     }
     
+    setNetworkShapes(state.cellGeometryMeta);
     return { pointFeatures, sectorFeatures, sites: Array.from(sites.values()) };
 }
 
@@ -525,7 +520,7 @@ function syncSectorRadius(observations = {}) {
     state.sectorFeatures.forEach((feature) => {
         const name = feature.properties.cell_name;
         const meta = state.cellGeometryMeta[name];
-        if (meta) feature.properties.radius = calculateCellRadius(meta.band, getObservationTA(observations[name]));
+        if (meta) meta.radius = calculateCellRadius(meta.band, getObservationTA(observations[name]));
     });
 }
 
@@ -600,61 +595,6 @@ async function updateFeaturesForTime(observations = {}) {
 }
 
 
-// --- Search Functionality ---
-const SEARCH_RESULT_CAP = 50;
-
-function performSearch(term) {
-    const resEl = document.getElementById('search-results');
-    if (!resEl) return;
-    const q = term.trim().toLowerCase();
-    if (q.length < 2) {
-        resEl.innerHTML = '';
-        return;
-    }
-    const results = [];
-    state.pointFeatures.forEach(f => {
-        const p = f.properties;
-        if ([p.cell_name, p.site_name, p.enodeb_name, p.place].some((text) => String(text || '').toLowerCase().includes(q))) {
-            results.push({ type: 'cell', name: p.cell_name, site: p.site_name });
-        }
-    });
-    Object.values(state.siteHierarchy).forEach((site) => {
-        if ([site.name, site.enodeb_name, site.place].some((text) => String(text || '').toLowerCase().includes(q))) {
-            results.unshift({ type: 'site', name: site.name, place: site.place });
-        }
-    });
-    const totalCount = results.length;
-    const limited = results.slice(0, SEARCH_RESULT_CAP);
-    resEl.innerHTML = '';
-    const fragment = document.createDocumentFragment();
-    limited.forEach((r) => {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'search-item';
-        item.dataset.type = r.type;
-        item.dataset.name = r.name;
-
-        const type = document.createElement('span');
-        type.className = 'search-type';
-        type.textContent = r.type === 'cell' ? 'Cell' : 'Site';
-
-        const name = document.createElement('span');
-        name.className = 'search-name';
-        name.textContent = r.place ? `${r.name}, ${r.place}` : r.name;
-
-        item.appendChild(type);
-        item.appendChild(name);
-        fragment.appendChild(item);
-    });
-    if (totalCount > SEARCH_RESULT_CAP) {
-        const overflow = document.createElement('div');
-        overflow.className = 'search-item search-overflow';
-        overflow.textContent = `… and ${totalCount - SEARCH_RESULT_CAP} more results (refine your search)`;
-        fragment.appendChild(overflow);
-    }
-    resEl.appendChild(fragment);
-}
-
 // --- Site Info Panel ---
 function showSiteInfoPanel(siteName, focusCell = null) {
     const site = state.siteHierarchy[siteName];
@@ -706,14 +646,14 @@ function showSiteInfoPanel(siteName, focusCell = null) {
         const safeAntennaId = String(antennaId).replace(/[^a-zA-Z0-9_-]/g, '_');
         html += `
             <div class="antenna-block" data-antenna="${escapeHtml(antennaId)}">
-                <div class="antenna-header" data-site-name="${escapeHtml(siteName)}" data-antenna-id="${escapeHtml(antennaId)}">
+                <button type="button" class="antenna-header" aria-expanded="false" data-site-name="${escapeHtml(siteName)}" data-antenna-id="${escapeHtml(antennaId)}">
                     <span class="icon">cell_tower</span>
                     <div class="antenna-title">
                         <div>${escapeHtml(antennaId.toUpperCase())} • ${escapeHtml(ant.band)}</div>
                         <div class="antenna-sub">Azimuth ${escapeHtml(ant.azimuth)}° - ${escapeHtml(ant.type)}</div>
                     </div>
                     <span class="icon expand-icon" id="expand-icon-${safeSiteId}-${safeAntennaId}">expand_more</span>
-                </div>
+                </button>
                 <div class="antenna-cells" id="antenna-cells-${safeSiteId}-${safeAntennaId}">
         `;
         ant.cells.forEach(cell => {
@@ -722,7 +662,7 @@ function showSiteInfoPanel(siteName, focusCell = null) {
             const cqiVal = obs?.cqi;
             const low = cqiVal !== null && cqiVal !== undefined && cqiVal < CONFIG.CQI_THRESHOLD;
             html += `
-                <div class="cell-item" data-cell-name="${escapeHtml(cell.cellName)}">
+                <button type="button" class="cell-item" data-cell-name="${escapeHtml(cell.cellName)}">
                     <div class="cell-item-main">
                         <span class="cell-dot status-${status}"></span>
                         <span class="cell-name">${escapeHtml(cell.cellName)}</span>
@@ -732,7 +672,7 @@ function showSiteInfoPanel(siteName, focusCell = null) {
                         <span>Load: ${escapeHtml(formatNumber(obs?.load))}%</span>
                         <span class="${low ? 'text-danger' : ''}">CQI: ${escapeHtml(formatNumber(cqiVal))}</span>
                     </div>
-                </div>
+                </button>
             `;
         });
         html += `</div></div>`;
@@ -808,6 +748,10 @@ function refreshSiteInfoStats(siteName) {
 
 function hideSiteInfoPanel() {
     state.selectedSite = null;
+    state.selectedCellName = null;
+    updateSelection();
+    renderActionPanel(null);
+    state.workbench?.cellSelected(null);
     document.getElementById('cell-info-panel')?.classList.add('hidden');
 }
 
@@ -851,7 +795,7 @@ async function renderRecommendationsPanel(cellName) {
         if (badge) badge.textContent = String(payload.cards.length);
         const metric = (label, value) => `<div class="reco-metric"><span class="reco-metric-label">${label}</span><span class="reco-metric-value">${escapeHtml(value)}</span></div>`;
 
-        container.innerHTML = sanitizeRichHtml(payload.cards.map((card, idx) => {
+        const cards = payload.cards.map((card, idx) => {
             const timeline = TIER_TO_UI[card.timeline];
             return `
                 <div class="reco-item${idx === 0 ? ' reco-item-first' : ''}">
@@ -877,7 +821,11 @@ async function renderRecommendationsPanel(cellName) {
                     <button class="reco-apply-btn" data-reco-idx="${idx}"><span class="icon">bolt</span>Simulate this action</button>
                 </div>
             `;
-        }).join(''));
+        });
+        const others = cards.length - 1;
+        container.innerHTML = sanitizeRichHtml(cards[0] + (others
+            ? `<details class="reco-more"><summary>${others} other option${others > 1 ? 's' : ''}</summary><div class="reco-list">${cards.slice(1).join('')}</div></details>`
+            : ''));
 
         container.querySelectorAll('.reco-apply-btn').forEach((button) => {
             button.addEventListener('click', () => applyRecommendation(Number(button.dataset.recoIdx)));
@@ -907,6 +855,7 @@ function applyRecommendation(idx) {
     if (!recommendation || !actionSelect) return;
     actionSelect.value = recommendation.actionId;
     buildActionParamsUI(recommendation.actionId);
+    openPanel('action-panel');
     document.getElementById('action-panel')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     runSimulation(recommendation.cellName, recommendation.actionId);
 }
@@ -994,7 +943,8 @@ function renderSimulationResult(container, canvasId, result) {
     const shown = result.affected.slice(0, 5);
     const more = result.affected.length - shown.length;
     container.innerHTML = sanitizeRichHtml(`
-        ${result.chancePct === null ? '' : `<div class="action-mode-badge">${result.chancePct}% chance of solving it</div>`}
+        ${result.chancePct === null ? '' : `<div class="action-mode-badge">Solved in ${result.chancePct}% of simulator runs</div>`}
+        ${learned ? '' : '<div class="action-unproven">Simulator estimate, not validated on real changes.</div>'}
         <div class="action-comparison">${side('Before', before)}<div class="action-arrow">→</div>${side('After', after)}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
         ${learned ? '' : `<div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>`}
@@ -1023,7 +973,10 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId, ca
     try {
         const day = state.timeIndex[state.currentTimeIndex]?.filename || '';
         const result = await api.simulate(cellName, actionId, params, day);
-        if (current()) renderSimulationResult(resultEl, canvasId, result);
+        if (current()) {
+            renderSimulationResult(resultEl, canvasId, result);
+            state.workbench?.simulated(cellName, `${ACTIONS[actionId]?.name || actionId} on ${cellName}`, result);
+        }
     } catch (err) {
         if (current()) resultEl.innerHTML = `<div class="action-error">Simulation failed: ${escapeHtml(err.message)}</div>`;
     } finally {
@@ -1193,6 +1146,7 @@ const toggleAntennaDropdown = (siteName, antennaId) => {
     if (el) {
         el.classList.toggle('expanded');
         icon?.classList.toggle('rotated');
+        el.previousElementSibling?.setAttribute('aria-expanded', String(el.classList.contains('expanded')));
     }
 };
 
@@ -1209,22 +1163,15 @@ function showCellPopup(p, lngLat) {
     popupBody.className = 'cell-popup-body';
     const rows = [
         ['Site', p.enodeb_name || p.site_name],
-        ['Sector', String(p.antenna_id || '').toUpperCase()],
-        ['Band', p.band],
+        ['Sector and band', `${String(p.antenna_id || '').toUpperCase()}, ${p.band}`],
         ['Load', p.load === null ? 'N/A' : `${formatNumber(p.load)}%`],
-        ['CQI', formatNumber(p.cqi)],
-        ['Throughput', formatThroughput(p.throughput)],
         ['Active users', formatNumber(p.active_users)],
         ['Congested days', p.days_congested === null ? 'N/A' : `${p.days_congested} of ${p.days_observed}`],
-        ['Lost UEs / month', formatNumber(p.traffic_loss_ue, 1)],
-        ['Lost GB / month', formatNumber(p.traffic_loss_gb, 1)],
+        ['Lost UE / month', formatNumber(p.traffic_loss_ue, 1)],
     ];
     rows.forEach(([label, value]) => {
         const row = document.createElement('div');
         row.className = 'popup-row';
-        if (label === 'CQI' && p.has_low_cqi) {
-            row.classList.add('text-danger');
-        }
         const labelEl = document.createElement('span');
         labelEl.textContent = label;
         const valueEl = document.createElement('span');
@@ -1243,16 +1190,19 @@ function selectCell(cellName, fly = true) {
     const feature = state.pointFeatures.find((f) => f.properties.cell_name === cellName);
     if (!feature) return;
     state.selectedCellName = cellName;
-    ['cells-selected', 'sectors-selected'].forEach((id) => {
-        if (state.map?.getLayer(id)) state.map.setFilter(id, ['==', ['get', 'cell_name'], cellName]);
-    });
+    updateSelection();
+    openPanel('recommendation-panel');
+    state.workbench?.cellSelected(cellName);
     if (fly && state.selectedSite !== feature.properties.site_name) {
         // The site panel selects the cell again, without moving the map.
         showSiteInfoPanel(feature.properties.site_name, cellName);
     } else {
         renderActionPanel(cellName);
     }
-    document.querySelectorAll('.cell-item').forEach((el) => el.classList.toggle('selected', el.dataset.cellName === cellName));
+    document.querySelectorAll('.cell-item').forEach((el) => {
+        el.classList.toggle('selected', el.dataset.cellName === cellName);
+        el.setAttribute('aria-pressed', String(el.dataset.cellName === cellName));
+    });
     if (fly && state.map) state.map.flyTo({ center: feature.geometry.coordinates, zoom: 15 });
 }
 
@@ -1296,11 +1246,17 @@ function applyFilters() {
     state.filteredPointFeatures = points;
     state.filteredSectorFeatures = sectors;
     updateMapData();
-    updateNetworkSummary(points);
-    updateAlertsUI(points);
+    updateScopedFigures();
     if (state.analyticsModalOpen) {
         updateAnalyticsCharts(points);
     }
+}
+
+/** Impact summary and alerts for the area or selection shown on the left. */
+function updateScopedFigures() {
+    const points = state.scope ? state.filteredPointFeatures.filter((f) => state.scope.has(f.properties.cell_name)) : state.filteredPointFeatures;
+    updateNetworkSummary(points);
+    updateAlertsUI(points);
 }
 
 function populateFrequencyFilters(bandsList = []) {
@@ -2924,6 +2880,7 @@ async function restoreLiveDatasetSession() {
     populateIssueFilters(collectIssueTypesFromCurrent());
     applyFilters();
 
+    state.workbench?.datasetChanged();
     importState.sessionMode = 'new';
     state.liveDatasetSnapshot = null;
     updateImportSessionUI();
@@ -3076,6 +3033,7 @@ async function applyImportedDataset(datasetPayload, options = {}) {
     populateIssueFilters(collectIssueTypesFromCurrent());
     applyFilters();
 
+    state.workbench?.datasetChanged();
     importState.sessionMode = 'current';
     updateImportSessionUI();
     resetView();
@@ -3550,6 +3508,7 @@ async function loadUnifiedTimeSliceInternal(index, options = {}) {
         const slider = document.getElementById('time-slider');
         if (slider) slider.value = index;
         updateUnifiedTimelineControlsState();
+        state.workbench?.dataChanged();
     } finally {
         if (requestId === activeSliceRequestId) {
             state.isLoadingSlice = false;
@@ -3608,6 +3567,7 @@ function showNotification(message, type = 'info') {
     
     const toast = document.createElement('div');
     toast.className = `notification-toast notification-${type}`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
     const icon = document.createElement('span');
     icon.className = 'icon';
     icon.textContent = type === 'success' ? 'check_circle' : type === 'error' ? 'error' : 'info';
@@ -3700,40 +3660,30 @@ function setupUnifiedTimelineControls() {
 
 // --- Time Navigation ---
 
-const mapFeature = (feature, geometry) => {
-    const { cell_name, color, congested, load, status } = feature.properties;
-    return { type: 'Feature', id: feature.id, properties: { id: feature.id, cell_name, color, congested, load: load ?? 0, status }, geometry };
-};
-
 /** Sector shapes are only built for the cells in view: the network has tens of thousands. */
 function updateVisibleSectors() {
     const source = state.map?.getSource('sectors');
     if (!source) return;
-    const features = [];
-    if (!state.layers.heatmap && state.layers.sectors && state.map.getZoom() >= CONFIG.SECTOR_MIN_ZOOM) {
+    let features = [];
+    if (!state.layers.heatmap && state.layers.sectors) {
         const bounds = state.map.getBounds();
-        const margin = 0.03;
-        const visible = state.filteredSectorFeatures.filter((feature) => {
-            const [lon, lat] = state.cellGeometryMeta[feature.properties.cell_name].center;
-            return lon > bounds.getWest() - margin && lon < bounds.getEast() + margin
-                && lat > bounds.getSouth() - margin && lat < bounds.getNorth() + margin;
-        });
-        // Long sectors first, so that the short ones stay visible and clickable.
-        visible.sort((a, b) => b.properties.radius - a.properties.radius);
-        visible.forEach((feature) => {
-            const { center, azimuth } = state.cellGeometryMeta[feature.properties.cell_name];
-            const coordinates = createSectorPolygon(center, feature.properties.radius, azimuth, CONFIG.DEFAULT_BEAMWIDTH);
-            features.push(mapFeature(feature, { type: 'Polygon', coordinates }));
-        });
+        const view = { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() };
+        features = sectorFeatures(state.filteredSectorFeatures.map((f) => state.pointFeatures[f.id]), view, state.map.getZoom());
     }
     source.setData({ type: 'FeatureCollection', features });
 }
 
+function updateSelection() {
+    state.map?.getSource('selection')?.setData({ type: 'FeatureCollection', features: selectionFeatures(state.selectedCellName) });
+}
+
 function updateMapData() {
-    const source = state.map?.getSource('cells');
-    if (!source) return;
-    source.setData({ type: 'FeatureCollection', features: state.filteredPointFeatures.map((f) => mapFeature(f, f.geometry)) });
+    if (!state.map?.getSource('cells')) return;
+    // The heatmap weighs every cell; the dots show one site each.
+    state.map.getSource('cells').setData({ type: 'FeatureCollection', features: state.layers.heatmap ? cellFeatures(state.filteredPointFeatures) : [] });
+    state.map.getSource('sites').setData({ type: 'FeatureCollection', features: siteFeatures(state.filteredPointFeatures) });
     updateVisibleSectors();
+    updateSelection();
 }
 
 function updateTimeSliderUI() {
@@ -3771,10 +3721,14 @@ function setupTimeControls() {
 
 // --- UI Updates ---
 function updateStatsUI(stats) {
-    const totalCells = Object.keys(state.baseline).length;
+    if (state.scope) {
+        const s = summarize(cellFacts().filter((c) => state.scope.has(c.key)));
+        stats = { cells_observed: s.observed, congested: s.congested, avg_load: s.avgLoad, avg_throughput: s.avgThroughput, avg_cqi: s.avgCqi };
+    }
+    const totalCells = state.scope ? state.scope.size : Object.keys(state.baseline).length;
     const observedCells = Number(stats?.cells_observed || 0);
     const congestedCells = Number(stats?.congested || 0);
-    const graded = Object.values(state.currentObservations || {});
+    const graded = Object.entries(state.currentObservations || {}).filter(([name]) => !state.scope || state.scope.has(name)).map(([, obs]) => obs);
     const highLoad = graded.filter((obs) => getCellStatus(obs) === 'high-load').length;
     const health = graded.length ? graded.reduce((sum, obs) => sum + (obs.health_score ?? 100), 0) / graded.length : 0;
     const coveragePct = totalCells > 0 ? Math.round((observedCells / totalCells) * 100) : 0;
@@ -3816,7 +3770,10 @@ function updateNetworkSummary(features) {
     el('summary-congestion-rate', `${totalCells ? ((congestedCount / totalCells) * 100).toFixed(1) : '0'}%`);
     el('summary-lost-ue', formatLargeNumber(Math.round(sum((p) => p.traffic_loss_ue))));
     el('summary-lost-gb', formatLargeNumber(Math.round(sum((p) => p.traffic_loss_gb))));
-    el('summary-recoverable', formatLargeNumber(Math.round(sum((p) => recommendation(p)?.recovered_users_month))));
+    const toTreat = (p) => (recommendation(p)?.action_id ? recommendation(p) : null);
+    el('summary-recoverable', formatLargeNumber(Math.round(sum((p) => toTreat(p)?.recovered_users_month))));
+    el('summary-recoverable-gb', formatLargeNumber(Math.round(sum((p) => toTreat(p)?.recovered_gb_month))));
+    el('summary-to-treat', formatLargeNumber(features.filter((f) => toTreat(f.properties)).length));
 
     // Critical and high are the engine's P0 and P1; medium is congested on this day only.
     let critical = 0, high = 0, medium = 0;
@@ -3900,7 +3857,7 @@ function updateAlertsUI(features) {
     congested.sort((a, b) => b.properties.traffic_loss_ue - a.properties.traffic_loss_ue);
     
     if (congested.length === 0) {
-        alertsList.innerHTML = '<div class="alert-placeholder">✓ No active alerts</div>';
+        alertsList.innerHTML = '<div class="alert-placeholder">No active alert on this day.</div>';
         return;
     }
 
@@ -4110,6 +4067,8 @@ function toggleModal(id, show) {
     const modal = document.getElementById(id);
     if (!modal) return;
     modal.classList.toggle('hidden', !show);
+    if (show) dialogOpened(modal);
+    else dialogClosed(modal);
     if (id === 'analytics-modal') {
         state.analyticsModalOpen = !!show;
         if (state.analyticsModalOpen) {
@@ -4121,13 +4080,14 @@ function toggleModal(id, show) {
 
 function setViewMode(mode) {
     if (!state.map) return;
-    if (mode === '2d') {
-        state.map.easeTo({ pitch: 0, bearing: 0, duration: 400 });
-    } else if (mode === '3d') {
-        state.map.easeTo({ pitch: 45, duration: 400 });
-    }
-    document.querySelectorAll('.toggle-btn[data-view]').forEach(btn => {
+    state.workbench?.set3d(mode === '3d');
+    setViewButtons(mode);
+}
+
+function setViewButtons(mode) {
+    document.querySelectorAll('.toggle-btn[data-view]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.view === mode);
+        btn.setAttribute('aria-pressed', String(btn.dataset.view === mode));
     });
 }
 
@@ -4143,6 +4103,119 @@ function resetView() {
     }
 }
 
+// --- Bridge to the map functions (workbench.ts) ---
+let factsCache = { observations: null, points: null, facts: [], byName: new Map() };
+
+/** One plain record per cell for the day shown. */
+function cellFacts() {
+    if (factsCache.observations === state.currentObservations && factsCache.points === state.pointFeatures) return factsCache.facts;
+    const facts = state.pointFeatures.map(({ properties: p, geometry }) => ({
+        key: p.cell_name,
+        site: p.site_name,
+        siteName: p.enodeb_name || p.site_name,
+        place: p.place,
+        band: p.band,
+        technology: state.baseline[p.cell_name]?.technology || p.duplex,
+        lon: geometry.coordinates[0],
+        lat: geometry.coordinates[1],
+        load: p.load,
+        throughput: p.throughput,
+        users: p.active_users,
+        cqi: p.cqi,
+        congested: Boolean(p.congested),
+        status: p.status,
+        health: p.health_score,
+        daysCongested: p.days_congested,
+        daysObserved: p.days_observed,
+        lostUe: state.baseline[p.cell_name]?.lost_users_month || 0,
+        lostGb: state.baseline[p.cell_name]?.lost_gb_month || 0,
+        rec: state.customDataset.active ? null : api.recommendations.get(p.cell_name) || null,
+    }));
+    factsCache = { observations: state.currentObservations, points: state.pointFeatures, facts, byName: new Map(facts.map((c) => [c.key, c])) };
+    return facts;
+}
+
+function syncFilterInputs() {
+    const { status, bands, issueTypes } = state.filters;
+    const check = (selector, values, key) => document.querySelectorAll(selector).forEach((cb) => { cb.checked = values[cb.dataset[key]] !== false; });
+    check('input[data-filter]', status, 'filter');
+    check('#frequency-filters input', bands, 'band');
+    check('#issue-type-filters input', issueTypes, 'issue');
+    [['load', 'loadRange'], ['severity', 'severityRange']].forEach(([name, key]) => {
+        const range = state.filters[key];
+        ['min', 'max'].forEach((end, i) => {
+            const input = document.getElementById(`${name}-${end}`);
+            if (!input) return;
+            input.value = String(range[i]);
+        });
+        document.getElementById(`${name}-max`)?.dispatchEvent(new Event('input'));
+    });
+}
+
+function workbenchHost() {
+    return {
+        runtime,
+        api,
+        map: state.map,
+        cells: cellFacts,
+        filteredCells: () => {
+            cellFacts();
+            return state.filteredPointFeatures.map((f) => factsCache.byName.get(f.properties.cell_name)).filter(Boolean);
+        },
+        setScope: (keys) => {
+            state.scope = keys;
+            updateStatsUI(state.currentStats);
+            updateScopedFigures();
+        },
+        selectCell,
+        showSite: (site) => {
+            showSiteInfoPanel(site);
+            const at = state.siteHierarchy[site];
+            if (at) state.map.flyTo({ center: [at.longitude, at.latitude], zoom: Math.max(state.map.getZoom(), 14) });
+        },
+        selectedCell: () => state.selectedCellName,
+        day: () => state.timeIndex[state.currentTimeIndex]?.filename || String(state.timeIndex[state.currentTimeIndex]?.timestamp || '').replace(/[^0-9-]+/g, '-'),
+        dayLabel: () => state.timeIndex[state.currentTimeIndex]?.timestamp || '',
+        imported: () => state.customDataset.active,
+        sites: () => Object.values(state.siteHierarchy).map((s) => ({ id: s.name, name: s.enodeb_name || s.name, place: s.place || '', lon: s.longitude, lat: s.latitude })),
+        view: () => {
+            const { heatmap, ...layers } = state.layers;
+            return {
+                basemap: state.basemap,
+                view3d: Boolean(state.workbench?.is3d()),
+                viz: heatmap ? 'heatmap' : 'sectors',
+                layers,
+                filters: deepClone(state.filters),
+                day: state.timeIndex[state.currentTimeIndex]?.filename || '',
+            };
+        },
+        applyView: async (view) => {
+            const day = state.timeIndex.findIndex((entry) => entry.filename && entry.filename === view.day);
+            if (day >= 0 && day !== state.currentTimeIndex) await loadUnifiedTimeSlice(day);
+            else if (view.day && day < 0) showNotification('The day of this view is not in the data. The current day is kept.', 'info');
+            const known = view.filters || {};
+            Object.keys(state.filters).forEach((key) => {
+                const value = known[key];
+                if (value === undefined) return;
+                state.filters[key] = typeof value === 'object' && !Array.isArray(value) ? { ...state.filters[key], ...value } : value;
+            });
+            syncFilterInputs();
+            Object.keys(state.layers).forEach((key) => {
+                if (key in (view.layers || {})) state.layers[key] = Boolean(view.layers[key]);
+                const input = document.getElementById(`layer-${key}`);
+                if (input) input.checked = state.layers[key];
+            });
+            setVisualizationMode(view.viz);
+            setViewButtons(view.view3d ? '3d' : '2d');
+            applyFilters();
+            if (view.basemap !== state.basemap) switchBasemap(view.basemap);
+        },
+        openDialog: (id) => toggleModal(id, true),
+        closeDialog: (id) => toggleModal(id, false),
+        notify: showNotification,
+    };
+}
+
 // --- Map ---
 const TUNISIA_BOUNDS = [[7.4, 30.1], [11.7, 37.6]];
 // Room for the map controls above the network.
@@ -4150,6 +4223,18 @@ const MAP_PADDING = { top: 100, right: 20, bottom: 20, left: 20 };
 
 function basemapStyle(key) {
     if (key === 'streets') return runtime.basemapStyleUrl;
+    if (key === 'territory') {
+        return {
+            version: 8,
+            glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+            sources: { territory: { type: 'geojson', data: `${runtime.apiUrl}/v1/evidence/tunisia-boundary` } },
+            layers: [
+                { id: 'background', type: 'background', paint: { 'background-color': '#EEEEEE' } },
+                { id: 'territory', type: 'fill', source: 'territory', paint: { 'fill-color': '#FFFFFF' } },
+                { id: 'territory-edge', type: 'line', source: 'territory', paint: { 'line-color': '#000000', 'line-width': 1.5 } },
+            ],
+        };
+    }
     return {
         version: 8,
         glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -4191,9 +4276,10 @@ function initMap() {
 
     // Runs again after each basemap change, which clears the layers.
     map.on('style.load', () => {
-        addMapLayers(map);
+        addNetworkLayers(map, CONFIG.COLORS.CONGESTED);
         applyLayerVisibility();
         updateMapData();
+        state.workbench?.install();
     });
     map.on('moveend', updateVisibleSectors);
     map.on('idle', () => setLoading(false));
@@ -4203,112 +4289,15 @@ function initMap() {
     setupMapInteractions(map);
 }
 
-function addMapLayers(map) {
-    if (map.getSource('cells')) return;
-    const empty = { type: 'FeatureCollection', features: [] };
-    map.addSource('sectors', { type: 'geojson', data: empty });
-    map.addSource('cells', { type: 'geojson', data: empty });
-
-    map.addLayer({
-        id: 'sectors-fill',
-        type: 'fill',
-        source: 'sectors',
-        paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.25 },
-    });
-    map.addLayer({
-        id: 'sectors-outline',
-        type: 'line',
-        source: 'sectors',
-        paint: { 'line-color': ['get', 'color'], 'line-width': 1 },
-    });
-    map.addLayer({
-        id: 'sectors-selected',
-        type: 'line',
-        source: 'sectors',
-        filter: ['==', ['get', 'cell_name'], state.selectedCellName || ''],
-        paint: { 'line-color': '#000000', 'line-width': 3 },
-    });
-    map.addLayer({
-        id: 'cells-heatmap',
-        type: 'heatmap',
-        source: 'cells',
-        layout: { visibility: 'none' },
-        paint: {
-            // Only load above half counts, otherwise every town looks saturated.
-            'heatmap-weight': ['interpolate', ['linear'], ['coalesce', ['get', 'load'], 0], 50, 0, 80, 0.3, 100, 1],
-            'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 5, 8, 10, 18, 15, 100],
-            'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 5, 0.12, 10, 0.5, 15, 2],
-            'heatmap-opacity': 0.75,
-            'heatmap-color': [
-                'interpolate', ['linear'], ['heatmap-density'],
-                0, 'rgba(255,204,0,0)', 0.15, '#FFE680', 0.4, '#FFCC00', 0.7, '#FF7900', 1, '#CD3C14',
-            ],
-        },
-    });
-    const congestedOnTop = ['+', ['case', ['get', 'congested'], 1000, 0], ['coalesce', ['get', 'load'], 0]];
-    map.addLayer({
-        id: 'cells-points',
-        type: 'circle',
-        source: 'cells',
-        layout: { 'circle-sort-key': congestedOnTop },
-        paint: {
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 1.8, 8, 3, 11, 5, 16, 9],
-            'circle-color': ['get', 'color'],
-            'circle-stroke-color': '#ffffff',
-            'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 6, 0, 10, 1, 14, 2],
-        },
-    });
-    map.addLayer({
-        id: 'cells-congested-ring',
-        type: 'circle',
-        source: 'cells',
-        filter: ['get', 'congested'],
-        paint: {
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2.5, 8, 5, 11, 8, 16, 14],
-            'circle-color': 'rgba(0,0,0,0)',
-            'circle-stroke-color': CONFIG.COLORS.CONGESTED,
-            'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 5, 0.5, 11, 2],
-        },
-    });
-    map.addLayer({
-        id: 'cells-selected',
-        type: 'circle',
-        source: 'cells',
-        filter: ['==', ['get', 'cell_name'], state.selectedCellName || ''],
-        paint: {
-            'circle-radius': 15,
-            'circle-color': 'rgba(0,0,0,0)',
-            'circle-stroke-color': '#000000',
-            'circle-stroke-width': 3,
-        },
-    });
-    map.addLayer({
-        id: 'cells-labels',
-        type: 'symbol',
-        source: 'cells',
-        minzoom: 13,
-        layout: {
-            visibility: 'none',
-            'text-field': ['get', 'cell_name'],
-            'text-font': ['Noto Sans Regular'],
-            'text-size': 11,
-            'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-            'text-radial-offset': 1.2,
-        },
-        paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
-    });
-}
-
 function applyLayerVisibility() {
     const { heatmap, sectors, sites, labels, rings } = state.layers;
     const visible = {
         'cells-heatmap': heatmap,
         'sectors-fill': !heatmap && sectors,
         'sectors-outline': !heatmap && sectors,
-        'sectors-selected': !heatmap && sectors,
-        'cells-points': !heatmap && sites,
-        'cells-congested-ring': !heatmap && rings,
-        'cells-labels': !heatmap && labels,
+        'sites-points': !heatmap && sites,
+        'sites-congested-ring': !heatmap && rings,
+        'sites-labels': !heatmap && labels,
     };
     Object.entries(visible).forEach(([id, on]) => {
         if (state.map?.getLayer(id)) state.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
@@ -4317,22 +4306,34 @@ function applyLayerVisibility() {
 
 function setupMapInteractions(map) {
     const hit = (point) => {
-        const layers = ['cells-points', 'sectors-fill'].filter((id) => map.getLayer(id));
+        const layers = ['sites-points', 'sectors-fill'].filter((id) => map.getLayer(id));
         const features = layers.length ? map.queryRenderedFeatures(point, { layers }) : [];
         // A dot covers the whole site, a sector is one cell: sectors win once they are drawn.
         return features.find((f) => f.layer.id === 'sectors-fill') || features[0] || null;
     };
     map.on('click', (e) => {
+        if (state.workbench?.toolClick(e)) return;
         const feature = hit(e.point);
-        if (!feature) return;
+        if (!feature) {
+            state.workbench?.areaClick(e);
+            return;
+        }
         const p = getLivePointProperties(feature);
         showSiteInfoPanel(p.site_name, p.cell_name);
         map.flyTo({ center: state.pointFeatures[p.id].geometry.coordinates, zoom: Math.max(map.getZoom(), 14) });
     });
     let hovered = null;
     map.on('mousemove', (e) => {
-        const feature = hit(e.point);
-        map.getCanvas().style.cursor = feature ? 'pointer' : '';
+        if (state.workbench?.toolActive()) {
+            state.popup.remove();
+            hovered = null;
+            return;
+        }
+        // The panel already shows the selected cell.
+        const found = hit(e.point);
+        map.getCanvas().style.cursor = found ? 'pointer' : '';
+        const open = !document.getElementById('cell-info-panel')?.classList.contains('hidden');
+        const feature = open && found?.properties.cell_name === state.selectedCellName ? null : found;
         const id = feature?.id ?? null;
         if (id === hovered) return;
         hovered = id;
@@ -4350,12 +4351,18 @@ function setVisualizationMode(mode) {
     applyLayerVisibility();
     document.querySelectorAll('.toggle-btn[data-viz]').forEach((b) => {
         b.classList.toggle('active', b.dataset.viz === mode);
+        b.setAttribute('aria-pressed', String(b.dataset.viz === mode));
     });
-    updateVisibleSectors();
+    updateMapData();
 }
 
 function switchBasemap(key) {
     // No diff: a full reload fires style.load, which puts the network back.
+    state.basemap = key;
+    const select = document.getElementById('basemap-select');
+    if (select) select.value = key;
+    // A style with relief on cannot be replaced cleanly; the workbench puts it back.
+    if (state.map?.getTerrain()) state.map.setTerrain(null);
     state.map?.setStyle(basemapStyle(key), { diff: false });
 }
 
@@ -4427,29 +4434,6 @@ function setupEventHandlers() {
     document.getElementById('btn-apply-filters')?.addEventListener('click', applyFilters);
     document.getElementById('btn-reset-filters')?.addEventListener('click', resetFiltersUI);
 
-    // Search
-    const searchInput = document.getElementById('cell-search');
-    const searchClear = document.getElementById('search-clear');
-    const doSearch = debounce(() => performSearch(searchInput.value), 150);
-    searchInput?.addEventListener('input', () => {
-        if (searchInput.value.length > 0) searchClear?.classList.remove('hidden');
-        else searchClear?.classList.add('hidden');
-        doSearch();
-    });
-    searchClear?.addEventListener('click', () => {
-        searchInput.value = '';
-        document.getElementById('search-results').innerHTML = '';
-        searchClear.classList.add('hidden');
-    });
-    document.getElementById('search-results')?.addEventListener('click', (e) => {
-        const item = e.target.closest('.search-item');
-        if (!item) return;
-        const type = item.dataset.type;
-        const name = item.dataset.name;
-        if (type === 'cell') selectCell(name, true);
-        else if (type === 'site') showSiteInfoPanel(name);
-    });
-
     // Export buttons
     document.getElementById('export-json')?.addEventListener('click', () => exportJSON(false));
     document.getElementById('export-csv')?.addEventListener('click', () => exportCSV(false));
@@ -4499,10 +4483,18 @@ function setupEventHandlers() {
         const tag = (e.target instanceof HTMLElement) ? e.target.tagName.toLowerCase() : '';
         const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
         if (e.key === 'Escape') closeTopModal();
+        trapFocus(e);
+        if (document.querySelector('.modal-overlay:not(.hidden)')) return;
         // Browser shortcuts such as Ctrl+R and Ctrl+F keep working.
         if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
+        const inMap = e.target instanceof HTMLElement && Boolean(e.target.closest('#map, #map-menu'));
         switch (e.key.toLowerCase()) {
-            case 'f': e.preventDefault(); document.getElementById('cell-search')?.focus(); break;
+            case 'enter': if (state.workbench?.toolActive() && tag !== 'button') { e.preventDefault(); state.workbench.finishTool(); } break;
+            case ' ': if (tag !== 'button' && tag !== 'summary') { e.preventDefault(); document.getElementById('time-play')?.click(); } break;
+            // On the map itself the arrows move the map.
+            case 'arrowleft': if (!inMap) { e.preventDefault(); document.getElementById('time-prev')?.click(); } break;
+            case 'arrowright': if (!inMap) { e.preventDefault(); document.getElementById('time-next')?.click(); } break;
+            case 'f': e.preventDefault(); openPanel('search-panel'); document.getElementById('cell-search')?.focus(); break;
             case 'r': e.preventDefault(); resetView(); break;
             case '2': e.preventDefault(); setViewMode('2d'); break;
             case '3': e.preventDefault(); setViewMode('3d'); break;
@@ -4545,6 +4537,7 @@ function toggleMapFullscreen() {
 function closeTopModal() {
     const open = document.querySelector('.modal-overlay:not(.hidden)');
     if (open) toggleModal(open.id, false);
+    else if (state.workbench?.escape()) return;
     else document.body.classList.remove('map-fullscreen');
 }
 
@@ -4568,6 +4561,7 @@ async function init() {
     if (hasInitialized) return;
     hasInitialized = true;
     installIcons(document.body);
+    installAccordion(document.getElementById('sidebar-right'));
     try {
         setLoading(true, 'Loading cells...');
         
@@ -4602,6 +4596,7 @@ async function init() {
         setLoading(true, 'Initializing map...');
         
         initMap();
+        state.workbench = createWorkbench(workbenchHost());
 
         setupTimeControls();
         setupEventHandlers();

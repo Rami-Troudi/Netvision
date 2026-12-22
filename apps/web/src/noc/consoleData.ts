@@ -4,6 +4,7 @@
 
 import { isLearned, runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3SimResult, type V3Summary } from "../radio/v3Model";
 import { fetchCellActions, type NvAction } from "../radio/v3Actions";
+import { toEnglish } from "./translate";
 
 export interface BaselineCell {
   longitude: number;
@@ -120,7 +121,7 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, { signal });
   if (!res.ok) {
     const detail = ((await res.json().catch(() => null)) as { detail?: unknown } | null)?.detail;
-    throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
+    throw new Error(typeof detail === "string" ? toEnglish(detail) : `HTTP ${res.status}`);
   }
   return (await res.json()) as T;
 }
@@ -178,7 +179,7 @@ export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "r
     title: ACTIONS[a.action_id]?.name ?? a.action_id,
     timeline: ACTIONS[a.action_id]?.timeline ?? "court_terme",
     family: a.family ?? "",
-    reason: a.reason ?? "",
+    reason: toEnglish(a.reason),
     recoveryPct: pct(a.recovery_rate),
     gainUe: a.recovered_users_month,
     gainGb: a.recovered_gb_month,
@@ -201,7 +202,7 @@ export interface ConsoleSimResult {
   /** Share of simulator runs, with varied assumptions, that solve the congestion. */
   chancePct: number | null;
   netUsers: number;
-  affected: Array<{ name: string; delta: number }>;
+  affected: Array<{ name: string; delta: number; before: number; after: number }>;
   newlyCongested: string[];
   verdict: string;
   /** Learned CAPEX result: monthly average load only, with the model's test error. */
@@ -220,7 +221,7 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
     after: side(target.prb_after),
     chancePct: null,
     netUsers: 0,
-    affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before })),
+    affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before, before: c.prb_before, after: c.prb_after })),
     newlyCongested: [],
     verdict: `Monthly average load ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
     learnedError: res.error_points,
@@ -234,7 +235,8 @@ export function consoleSimResult(res: V3SimResult, day: string): ConsoleSimResul
   if (!target) throw new Error("The simulation returned no result for this cell");
   const affected = res.cells
     .filter((c) => c.role !== "target" && c.prb_before[at] != null && c.prb_after[at] != null)
-    .map((c) => ({ name: c.cell_key, delta: (c.prb_after[at] as number) - (c.prb_before[at] as number) }))
+    .map((c) => ({ name: c.cell_key, before: c.prb_before[at] as number, after: c.prb_after[at] as number }))
+    .map((c) => ({ ...c, delta: c.after - c.before }))
     .filter((c) => Math.abs(c.delta) >= 0.05)
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   const before = res.target_congested_before;
@@ -266,11 +268,17 @@ export class ConsoleData {
   private baseline: Record<string, BaselineCell> = {};
   private rules: Rules | null = null;
   private readonly days = new Map<string, Record<string, Observation>>();
+  private readonly details = new Map<string, Promise<V3CellDetail>>();
   synthetic = false;
   recommendations = new Map<string, V3Recommendation>();
 
   constructor(private readonly apiUrl: string) {
     this.base = `${apiUrl}/v1/v3`;
+  }
+
+  /** The engine's congestion thresholds, once the network is loaded. */
+  get thresholds(): Rules | null {
+    return this.rules;
   }
 
   async loadNetwork() {
@@ -345,17 +353,31 @@ export class ConsoleData {
     return out;
   }
 
+  /** One cell with its recommendation and daily history; asked once per cell. */
+  detail(cellKey: string): Promise<V3CellDetail> {
+    const known = this.details.get(cellKey);
+    if (known) return known;
+    const request = getJson<V3CellDetail>(`${this.base}/cells/${encodeURIComponent(cellKey)}`);
+    this.details.set(cellKey, request);
+    // A failed request must not be remembered.
+    request.catch(() => this.details.delete(cellKey));
+    return request;
+  }
+
   async recommend(cellKey: string) {
-    const detail = await getJson<V3CellDetail>(`${this.base}/cells/${encodeURIComponent(cellKey)}`);
+    const detail = await this.detail(cellKey);
     return { ...recommendationCards(detail), lossUe: detail.congestion?.lost_users_month ?? 0, lossGb: detail.congestion?.lost_gb_month ?? 0 };
   }
 
-  actions(cellKey: string): Promise<NvAction[]> {
-    return fetchCellActions(this.apiUrl, cellKey, undefined, false);
+  async actions(cellKey: string): Promise<NvAction[]> {
+    const actions = await fetchCellActions(this.apiUrl, cellKey, undefined, false);
+    return actions.map((a) => ({ ...a, reason: a.reason && toEnglish(a.reason) }));
   }
 
   async simulate(cellKey: string, actionId: string, params: Record<string, number>, day: string): Promise<ConsoleSimResult> {
-    const res = await runV3Simulation(this.apiUrl, cellKey, { action_id: actionId, ensemble: 16, ...params });
+    const res = await runV3Simulation(this.apiUrl, cellKey, { action_id: actionId, ensemble: 16, ...params }).catch((err: Error) => {
+      throw new Error(toEnglish(err.message));
+    });
     return isLearned(res) ? consoleLearnedResult(res) : consoleSimResult(res, day);
   }
 
@@ -368,7 +390,7 @@ export class ConsoleData {
       const o = obs[key];
       const r = this.recommendations.get(key);
       const action = r?.action_id ? ACTIONS[r.action_id]?.name ?? r.action_id : r?.exclusion;
-      return [day, key, b?.enodeb_name, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.sim_target_days_after, r?.reason].map(csvCell).join(",");
+      return [day, key, b?.enodeb_name, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.sim_target_days_after, toEnglish(r?.reason)].map(csvCell).join(",");
     });
     return [header.join(","), ...rows].join("\n");
   }

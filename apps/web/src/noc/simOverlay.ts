@@ -1,0 +1,97 @@
+// After a simulation: the target and the affected neighbours on the map, each
+// with its load before and after.
+import { LngLatBounds, type Map as MapLibreMap } from "maplibre-gl";
+import type { ConsoleSimResult } from "./consoleData";
+import { byId, h, setGeoJson, type ConsoleHost } from "./host";
+import { mapStatus } from "./panels";
+import { dimNetwork, networkWedge } from "./networkLayers";
+
+/** Beyond this the labels cover each other. */
+const MAX_SECTORS = 12;
+
+export interface SimCell {
+  key: string;
+  target: boolean;
+  before: number;
+  after: number;
+}
+
+export function simCells(cellKey: string, result: ConsoleSimResult): SimCell[] {
+  const target: SimCell[] = result.before.load === null || result.after.load === null ? [] : [{ key: cellKey, target: true, before: result.before.load, after: result.after.load }];
+  return [...target, ...result.affected.map((c) => ({ key: c.name, target: false, before: c.before, after: c.after }))];
+}
+
+export const loadChange = (c: Pick<SimCell, "before" | "after">) => `${c.before.toFixed(0)}% to ${c.after.toFixed(0)}%`;
+
+export class SimOverlay {
+  private shown: { title: string; cells: SimCell[] } | null = null;
+
+  constructor(private readonly host: ConsoleHost) {
+    host.map.on("moveend", () => this.draw());
+  }
+
+  show(cellKey: string, title: string, result: ConsoleSimResult) {
+    const cells = simCells(cellKey, result);
+    if (!cells.length) return;
+    this.shown = { title, cells };
+    dimNetwork(this.host.map, true);
+    this.draw();
+    const at = new Map(this.host.cells().map((c) => [c.key, c]));
+    const bounds = new LngLatBounds();
+    cells.forEach(({ key }) => { const c = at.get(key); if (c) bounds.extend([c.lon, c.lat]); });
+    const area = this.host.map.getContainer();
+    const panel = byId("cell-info-panel");
+    const right = panel.classList.contains("hidden") ? 70 : panel.offsetWidth + 40;
+    if (!bounds.isEmpty()) this.host.map.fitBounds(bounds, { padding: { top: 150, bottom: 60, left: 60, right: Math.min(right, area.clientWidth / 2) }, maxZoom: 15 });
+    const neighbours = cells.filter((c) => !c.target).length;
+    mapStatus(
+      "simulation",
+      h("strong", {}, `Simulated: ${title}`),
+      h("span", {}, neighbours ? `${neighbours} neighbor${neighbours > 1 ? "s" : ""} affected. Load before to after, largest change per sector.` : "No neighbor affected"),
+      h("button", { type: "button", class: "link-btn", onclick: () => this.clear() }, "Clear"),
+    );
+  }
+
+  clear() {
+    if (!this.shown) return;
+    this.shown = null;
+    dimNetwork(this.host.map, false);
+    mapStatus("simulation");
+    this.draw();
+  }
+
+  install(map: MapLibreMap) {
+    if (map.getSource("sim-cells")) return;
+    setGeoJson(map, "sim-cells", []);
+    const color = ["match", ["get", "change"], "up", "#CD3C14", "down", "#228722", "#595959"] as never;
+    map.addLayer({ id: "sim-fill", type: "fill", source: "sim-cells", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": color, "fill-opacity": 0.35 } });
+    map.addLayer({ id: "sim-line", type: "line", source: "sim-cells", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": ["case", ["get", "target"], "#000000", color] as never, "line-width": ["case", ["get", "target"], 3, 2] } });
+    map.addLayer({
+      id: "sim-label", type: "symbol", source: "sim-cells", filter: ["==", ["geometry-type"], "Point"],
+      layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-variable-anchor": ["center", "top", "bottom", "left", "right"], "text-radial-offset": 0.6, "symbol-sort-key": ["case", ["get", "target"], 0, 1] },
+      paint: { "text-color": "#000000", "text-halo-color": "#ffffff", "text-halo-width": 2.5 },
+    });
+    if (this.shown) dimNetwork(this.host.map, true);
+    this.draw();
+  }
+
+  private draw() {
+    const { map } = this.host;
+    if (!map.getSource("sim-cells")) return;
+    const at = new Map(this.shown ? this.host.cells().map((c) => [c.key, c]) : []);
+    // Bands of one sector share a wedge: the target, else the largest change, stands for it.
+    const drawn = new Set<string>();
+    const features = (this.shown?.cells ?? []).flatMap((c): GeoJSON.Feature[] => {
+      const shape = at.has(c.key) && drawn.size <= MAX_SECTORS ? networkWedge(c.key, map.getZoom(), 1.25) : null;
+      if (!shape || drawn.has(shape.sector)) return [];
+      drawn.add(shape.sector);
+      const delta = c.after - c.before;
+      const properties = { target: c.target, change: Math.abs(delta) < 0.05 ? "same" : delta > 0 ? "up" : "down", label: loadChange(c) };
+      return [
+        { type: "Feature", properties, geometry: { type: "Polygon", coordinates: [shape.ring] } },
+        { type: "Feature", properties, geometry: { type: "Point", coordinates: shape.middle } },
+      ];
+    });
+    setGeoJson(map, "sim-cells", features);
+  }
+}

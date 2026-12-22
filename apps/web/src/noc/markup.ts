@@ -71,6 +71,19 @@ export const consoleMarkup = `
             <span class="icon">chevron_left</span>
         </button>
 
+        <div class="scope-bar" id="scope-bar" hidden>
+            <nav aria-label="Area shown"><ol class="scope-path" id="scope-path"></ol></nav>
+            <select id="scope-children" aria-label="Go to an area" hidden></select>
+            <div id="scope-actions" hidden>
+                <div class="scope-top" id="scope-top"></div>
+                <div class="scope-buttons">
+                    <button type="button" class="btn-secondary" id="scope-clear">Whole country</button>
+                    <button type="button" class="btn-secondary" id="scope-list">List cells</button>
+                    <button type="button" class="btn-secondary" id="scope-export">CSV</button>
+                </div>
+            </div>
+        </div>
+
         <div class="panel stats-panel">
             <h3 class="panel-title">
                 <span class="icon">analytics</span>
@@ -176,6 +189,14 @@ export const consoleMarkup = `
                     <div class="summary-stat-value" id="summary-recoverable">--</div>
                     <div class="summary-stat-label">Recoverable UE</div>
                 </div>
+                <div class="summary-stat">
+                    <div class="summary-stat-value" id="summary-recoverable-gb">--</div>
+                    <div class="summary-stat-label">Recoverable GB</div>
+                </div>
+                <div class="summary-stat">
+                    <div class="summary-stat-value" id="summary-to-treat">--</div>
+                    <div class="summary-stat-label">Cells to treat</div>
+                </div>
             </div>
             <div class="summary-chart">
                 <canvas id="chart-action-distribution"></canvas>
@@ -191,6 +212,7 @@ export const consoleMarkup = `
                 Active Alerts
                 <span class="alert-badge" id="alert-count">0</span>
             </h3>
+            <button type="button" class="btn-secondary worklist-open" id="btn-worklist"><span class="icon">list</span>Priority worklist</button>
             <div class="alerts-list" id="alerts-list">
                 <div class="alert-placeholder">Loading...</div>
             </div>
@@ -209,6 +231,7 @@ export const consoleMarkup = `
                 <select id="basemap-select" class="control-select">
                     <option value="streets">Plan</option>
                     <option value="satellite">Satellite</option>
+                    <option value="territory">Territory</option>
                 </select>
             </div>
             <div class="control-group">
@@ -225,7 +248,34 @@ export const consoleMarkup = `
                     <button class="toggle-btn" data-viz="heatmap">Heatmap</button>
                 </div>
             </div>
+            <div class="control-group tool-control">
+                <span class="control-label">Tools</span>
+                <div class="toggle-group">
+                    <button type="button" class="toggle-btn tool-btn" id="tool-measure" title="Measure" aria-label="Measure"><span class="icon">straighten</span></button>
+                    <button type="button" class="toggle-btn tool-btn" id="tool-select" title="Select cells" aria-label="Select cells"><span class="icon">select_area</span></button>
+                    <button type="button" class="toggle-btn tool-btn" id="tool-views" title="Saved views" aria-label="Saved views"><span class="icon">bookmark</span></button>
+                    <button type="button" class="toggle-btn tool-btn" id="tool-image" title="Export map image" aria-label="Export map image"><span class="icon">photo_camera</span></button>
+                </div>
+                <div class="popover" id="measure-popover" hidden>
+                    <button type="button" class="menu-item" data-tool="distance">Distance</button>
+                    <button type="button" class="menu-item" data-tool="area">Area</button>
+                </div>
+                <div class="popover" id="select-popover" hidden>
+                    <button type="button" class="menu-item" data-tool="rectangle">Rectangle</button>
+                    <button type="button" class="menu-item" data-tool="polygon">Polygon</button>
+                    <button type="button" class="menu-item" data-tool="radius">Radius</button>
+                </div>
+                <div class="popover" id="views-popover" hidden>
+                    <form class="view-form" id="view-form">
+                        <input type="text" class="action-input" id="view-name" maxlength="60" placeholder="Name of this view" aria-label="Name of this view">
+                        <button type="submit" class="btn-primary">Save</button>
+                    </form>
+                    <div class="view-list" id="view-list"></div>
+                </div>
+            </div>
+            <div class="map-status" id="map-status" role="status"></div>
         </div>
+        <div class="map-menu" id="map-menu" role="menu" aria-label="Map actions" hidden></div>
 
         <!-- Fullscreen Map Toggle -->
         <button class="map-fullscreen-btn" id="btn-map-fullscreen" title="Fullscreen Map (M)" aria-label="Fullscreen Map">
@@ -241,6 +291,7 @@ export const consoleMarkup = `
                 </button>
             </div>
             <div class="legend-content" id="legend-content">
+                <div id="context-legend"></div>
                 <div class="legend-section">
                     <div class="legend-subtitle">PRB Load</div>
                     <div class="legend-gradient">
@@ -280,6 +331,7 @@ export const consoleMarkup = `
                             <span>No Data</span>
                         </div>
                     </div>
+                    <div class="legend-note" id="legend-status-note">A site or sector takes the colour of its worst cell. Dashes: reach of the selected cell.</div>
                 </div>
             </div>
         </div>
@@ -296,7 +348,10 @@ export const consoleMarkup = `
                 <span class="cell-status" id="cell-status">Normal</span>
                 <span class="cell-health" id="cell-health">Health: --</span>
             </div>
-            <div class="cell-info-body" id="cell-info-body"></div>
+            <div class="cell-info-scroll">
+                <section class="cell-history" id="cell-history" aria-label="Daily history"></section>
+                <div class="cell-info-body" id="cell-info-body"></div>
+            </div>
         </div>
 
         <!-- Loading Overlay -->
@@ -313,10 +368,10 @@ export const consoleMarkup = `
             <span class="icon">chevron_right</span>
         </button>
 
-        <div class="panel recommendation-panel" id="recommendation-panel">
+        <div class="panel recommendation-panel" id="recommendation-panel" data-fold="open">
             <h3 class="panel-title">
                 <span class="icon">lightbulb</span>
-                Smart Recommendations
+                Recommendations
                 <span class="reco-badge" id="reco-count">0</span>
             </h3>
             <div class="reco-list" id="reco-list">
@@ -324,7 +379,7 @@ export const consoleMarkup = `
             </div>
         </div>
 
-        <div class="panel action-panel" id="action-panel">
+        <div class="panel action-panel" id="action-panel" data-fold="closed">
             <h3 class="panel-title">
                 <span class="icon">engineering</span>
                 Action Simulator
@@ -357,7 +412,7 @@ export const consoleMarkup = `
             <div class="action-result" id="action-result"></div>
         </div>
 
-        <div class="panel site-planning-panel" id="site-planning-panel">
+        <div class="panel site-planning-panel" id="site-planning-panel" data-fold="closed">
             <h3 class="panel-title">
                 <span class="icon">add_location_alt</span>
                 Site Planning
@@ -373,7 +428,7 @@ export const consoleMarkup = `
             <div class="action-result" id="site-planning-result"></div>
         </div>
 
-        <div class="panel">
+        <div class="panel" id="filter-panel" data-fold="closed">
             <h3 class="panel-title">
                 <span class="icon">filter_alt</span>
                 Filters
@@ -455,22 +510,24 @@ export const consoleMarkup = `
             </div>
         </div>
 
-        <div class="panel">
+        <div class="panel" id="search-panel" data-fold="open">
             <h3 class="panel-title">
                 <span class="icon">search</span>
                 Search
             </h3>
+            <div id="search-box">
             <div class="search-container">
                 <span class="icon search-icon">search</span>
-                <input type="text" id="cell-search" aria-label="Search cells or sites" class="search-input" placeholder="Search cells or sites... (F)">
+                <input type="text" id="cell-search" aria-label="Search a cell, site, place or coordinates" autocomplete="off" class="search-input" placeholder="Cell, site, place, lat, lon (F)">
                 <button class="search-clear hidden" aria-label="Clear the search" id="search-clear">
                     <span class="icon">close</span>
                 </button>
             </div>
             <div class="search-results" id="search-results"></div>
+            </div>
         </div>
 
-        <div class="panel">
+        <div class="panel" id="layers-panel" data-fold="closed">
             <h3 class="panel-title">
                 <span class="icon">layers</span>
                 Layers
@@ -488,16 +545,61 @@ export const consoleMarkup = `
             <label class="checkbox-item">
                 <input type="checkbox" id="layer-labels">
                 <span class="checkmark"></span>
-                <span>Cell Labels</span>
+                <span>Site Names</span>
             </label>
             <label class="checkbox-item">
                 <input type="checkbox" id="layer-rings" checked>
                 <span class="checkmark"></span>
                 <span>Congestion Rings</span>
             </label>
+            <div class="action-field layer-field" id="boundary-field">
+                <label for="boundary-mode">Boundaries</label>
+                <select id="boundary-mode">
+                    <option value="auto">Automatic with zoom</option>
+                    <option value="governorate">Governorates</option>
+                    <option value="delegation">Delegations</option>
+                    <option value="imada">Imadas</option>
+                    <option value="none">None</option>
+                </select>
+            </div>
+            <div class="action-field layer-field">
+                <label for="context-surface">Colour the map by</label>
+                <select id="context-surface"><option value="">Nothing</option></select>
+            </div>
+            <div class="action-field layer-field" id="context-indicator-field" hidden>
+                <label for="context-indicator">Indicator</label>
+                <select id="context-indicator"></select>
+            </div>
+            <div class="layer-field">
+            <label class="checkbox-item">
+                <input type="checkbox" id="context-population">
+                <span class="checkmark"></span>
+                <span>Population</span>
+            </label>
+            <label class="checkbox-item">
+                <input type="checkbox" id="context-roads">
+                <span class="checkmark"></span>
+                <span>Roads</span>
+            </label>
+            <label class="checkbox-item">
+                <input type="checkbox" id="context-buildings">
+                <span class="checkmark"></span>
+                <span>Buildings</span>
+            </label>
+            <label class="checkbox-item">
+                <input type="checkbox" id="context-relief">
+                <span class="checkmark"></span>
+                <span>Relief shading</span>
+            </label>
+            </div>
+            <div class="layer-field" id="context-opacity-field" hidden>
+                <label class="filter-label" for="context-opacity">Opacity: <span id="context-opacity-value">70%</span></label>
+                <div class="range-slider"><input type="range" class="range-input" id="context-opacity" min="10" max="100" step="5" value="70"></div>
+            </div>
+            <div class="layer-missing" id="context-missing"></div>
         </div>
 
-        <div class="panel shortcuts-panel">
+        <div class="panel shortcuts-panel" id="shortcuts-panel" data-fold="closed">
             <h3 class="panel-title">
                 <span class="icon">keyboard</span>
                 Shortcuts
@@ -512,6 +614,9 @@ export const consoleMarkup = `
                 <div><span class="kbd">D</span> Data Explore</div>
                 <div><span class="kbd">E</span> Export</div>
                 <div><span class="kbd">I</span> Import CSV</div>
+                <div><span class="kbd">← →</span> Day</div>
+                <div><span class="kbd">Space</span> Play</div>
+                <div><span class="kbd">Esc</span> Close</div>
             </div>
         </div>
     </aside>
@@ -604,6 +709,36 @@ export const consoleMarkup = `
             <div class="explore-insights" id="explore-insights">
                 <!-- Populated dynamically -->
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- Priority worklist -->
+<div class="modal-overlay hidden" id="worklist-modal">
+    <div class="modal worklist-modal">
+        <div class="modal-header">
+            <h2>
+                <span class="icon">list</span>
+                Priority worklist
+            </h2>
+            <button class="modal-close" aria-label="Close" id="worklist-close">
+                <span class="icon">close</span>
+            </button>
+        </div>
+        <div class="worklist-controls">
+            <div class="action-field"><label for="worklist-area">Area</label><select id="worklist-area"></select></div>
+            <div class="action-field"><label for="worklist-action">Action</label><select id="worklist-action"></select></div>
+            <div class="action-field"><label for="worklist-family">Type</label><select id="worklist-family"><option value="">OPEX and CAPEX</option><option value="OPEX">OPEX</option><option value="CAPEX">CAPEX</option></select></div>
+            <div class="action-field"><label for="worklist-show">Show</label><select id="worklist-show"><option value="treat">Cells to treat</option><option value="all">All cells</option></select></div>
+            <button type="button" class="btn-primary" id="worklist-export"><span class="icon">download</span>CSV</button>
+        </div>
+        <div class="worklist-count" id="worklist-count" role="status"></div>
+        <div class="modal-body worklist-body">
+            <table class="worklist">
+                <thead><tr><th class="num">Rank</th><th>Cell</th><th class="num">Load</th><th class="num">Congested days</th><th>Action</th><th>Type</th><th class="num">Lost UE</th><th class="num">UE recovered</th><th class="num">GB recovered</th></tr></thead>
+                <tbody id="worklist-rows"></tbody>
+            </table>
+            <div class="worklist-more" id="worklist-more"></div>
         </div>
     </div>
 </div>

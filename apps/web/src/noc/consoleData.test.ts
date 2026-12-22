@@ -45,7 +45,7 @@ it("reads the simulation on the day shown", () => {
   const shown = consoleSimResult(res, "2026-12-02");
   expect(shown.before.load).toBe(95);
   expect(shown.after.load).toBe(75);
-  expect(shown.affected).toEqual([{ name: "B", delta: 8 }]);
+  expect(shown.affected).toEqual([expect.objectContaining({ name: "B", delta: 8 })]);
   expect(shown.chancePct).toBe(44);
 });
 
@@ -54,7 +54,7 @@ it("shows a learned CAPEX result as monthly load only", () => {
   expect(shown.after.load).toBe(48.5);
   expect(shown.after.throughput).toBeNull();
   expect(shown.chancePct).toBeNull();
-  expect(shown.affected).toEqual([{ name: "B", delta: -3 }]);
+  expect(shown.affected).toEqual([{ name: "B", delta: -3, before: 40, after: 37 }]);
   expect(shown.verdict).toBe("Monthly average load falls by 11.5 points.");
 });
 
