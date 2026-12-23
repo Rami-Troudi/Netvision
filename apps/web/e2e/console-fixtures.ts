@@ -85,7 +85,7 @@ function cellDetail(key: string) {
 const action = (action_id: string, evidence: string | null, blocked: string | null = null) =>
   ({ action_id, family: evidence ? "OPEX" : "CAPEX", label: action_id, suggested: false, recommended: false, best_simulated: false, applicable: !blocked, reason: blocked, helpers: [], evidence, outcome: null });
 const ACTIONS = [
-  { ...action("interband_balancing", "validated"), share_needed: { needed: 0.32, safer: 0.41, most: 0.6, sector_full: false } },
+  { ...action("interband_balancing", "validated"), share_needed: { needed: 0.32, safer: 0.41, most: 0.5, sector_full: false }, share_range: [0.1, 0.5] },
   action("neighbour_offload", "validated", "Aucune cellule d’appui disponible."),
   action("tilt_power", "none"),
   action("add_band", null),

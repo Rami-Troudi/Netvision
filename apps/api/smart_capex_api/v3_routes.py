@@ -688,6 +688,7 @@ def _action_list(
                     evidence(action_id, cfg.technology) if action_id in OPEX_ACTIONS else None
                 ),
                 "share_needed": asdict(share) if share else None,
+                "share_range": model.share_range(cfg, action_id, kpis) if not blocked else None,
                 "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
             }
         )

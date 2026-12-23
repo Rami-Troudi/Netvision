@@ -175,7 +175,7 @@ test("the simulator never sends a value out of range, nor an action that cannot 
   await action.selectOption("interband_balancing");
   await expect(value).toHaveValue("32"); // The share needed to go below 80% PRB.
   await expect(page.locator("[data-share-needed]")).toContainText("Safer: 41%.");
-  for (const [typed, used] of [["500", "70"], ["-5", "10"]]) {
+  for (const [typed, used] of [["500", "50"], ["-5", "10"]]) {
     await value.fill(typed);
     const sent = page.waitForRequest(/\/simulate$/);
     await run.click();

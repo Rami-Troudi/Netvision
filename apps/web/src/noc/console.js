@@ -6,7 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import Chart from 'chart.js/auto';
 import { ACTIONS, ConsoleData, CQI_WEAK, shareNeededText, TA_STEP_M } from './consoleData';
-import { V3_SIM_PARAMS } from '../radio/v3Model';
+import { simParam } from '../radio/v3Model';
 import { getRuntimeConfig } from '../config';
 import { verifySatellitePreflight } from '../map/satellite';
 import { installIcons } from './icons';
@@ -1050,7 +1050,7 @@ function buildActionParamsUI(actionId) {
     const share = known?.share_needed;
     container.dataset.action = actionId;
     container.dataset.cell = cell;
-    const param = V3_SIM_PARAMS[actionId];
+    const param = simParam(actionId, known?.share_range);
     const scale = param?.unit === '%' ? 100 : 1;
     // These need the share of users that leaves the cell; they have no automatic setting.
     const required = ['interband_balancing', 'neighbour_offload'].includes(actionId);
@@ -1065,8 +1065,8 @@ function buildActionParamsUI(actionId) {
         ${param && !blocked ? `
             <label class="action-label" for="param-value">${PARAM_LABELS[actionId]} (${param.unit === '°' ? 'degrees' : param.unit})</label>
             <input type="number" id="param-value" class="action-input" placeholder="${required ? '' : 'Automatic'}"
-                min="${param.min * scale}" max="${param.max * scale}" step="${param.step * scale}">
-            <div class="action-hint">${required ? 'Share of the connected users that leaves this cell.' : 'Leave empty for the automatic setting.'} Range ${param.min * scale} to ${param.max * scale}.</div>
+                min="${Math.round(param.min * scale * 10) / 10}" max="${Math.round(param.max * scale * 10) / 10}" step="${param.step * scale}">
+            <div class="action-hint">${required ? 'Share of the connected users that leaves this cell.' : 'Leave empty for the automatic setting.'} Range ${Math.round(param.min * scale * 10) / 10} to ${Math.round(param.max * scale * 10) / 10}.</div>
             ${share ? `<div class="action-hint" data-share-needed>${escapeHtml(shareNeededText(share))}</div>` : ''}` : ''}
     `);
     const input = document.getElementById('param-value');
@@ -1089,7 +1089,7 @@ const PARAM_LABELS = Object.freeze({
 });
 
 function collectActionParams(actionId) {
-    const param = V3_SIM_PARAMS[actionId];
+    const param = simParam(actionId, cellActions.get(actionId)?.share_range);
     const input = document.getElementById('param-value');
     // "1e" reads as an empty box: do not run the automatic setting for it.
     if (input?.validity.badInput) return null;

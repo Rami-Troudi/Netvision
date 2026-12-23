@@ -21,6 +21,7 @@ describe("feature inspection builders", () => {
     expect(result.featureType).toBe("Site synthétique");
     expect(result.versionDate).toBe("chargement");
     expect(result.properties["Portée simulée"]).toBe("1.50 km");
+    expect(result.properties["Gouvernorat"]).toBe("Chargement…");
     expect(result.coordinates).toEqual([10.1234567, 36.7654321]);
   });
 
@@ -34,6 +35,8 @@ describe("feature inspection builders", () => {
     expect(result.properties["Population estimée dans l'emprise"]).toBe("Indisponible");
     expect(result.properties["Surface de l'emprise"]).toBe("2.3 km²");
     expect(result.properties["Type de source"]).toBe("SYNTHÉTIQUE");
+    expect(result.properties["Gouvernorat"]).toBeNull();
+    expect(siteContextInspection({ ...ctx, governorate_name: "Sousse" }).properties["Gouvernorat"]).toBe("Sousse");
   });
 
   it("describes buildings, roads and technical areas without asserting authority", () => {

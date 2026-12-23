@@ -9,6 +9,7 @@ import {
   runV3Simulation,
   simCellLabel,
   V3_ACTION_LABELS,
+  simParam,
   V3_SIM_PARAMS,
   type V3LearnedResult,
   type V3SimResult,
@@ -83,8 +84,9 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
   const [result, setResult] = useState<V3SimResult | null>(null);
   const [learned, setLearned] = useState<V3LearnedResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const param = V3_SIM_PARAMS[actionId] ?? null;
-  const share = offered?.find((a) => a.action_id === actionId)?.share_needed ?? null;
+  const known = offered?.find((a) => a.action_id === actionId);
+  const param = simParam(actionId, known?.share_range);
+  const share = known?.share_needed ?? null;
   const value = chosenValue ?? share?.needed ?? param?.fallback ?? 0;
 
   /** Counts the runs and choices: an answer to an older one is not shown. */
@@ -186,7 +188,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
               ? learned.action_id === "downtilt"
                 ? "Estimation non validée : elle vient de la comparaison de secteurs et de modèles radio, pas de changements de tilt mesurés. Une cellule peut s’en écarter beaucoup. "
                 : "Non validé : charge en proportion des utilisateurs. Le modèle testé n’est pas installé sur ce serveur. "
-              : `Méthode testée sur des cas réels avant/après, erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test${learned.throughput_error_percent != null ? `, ${formatNumber(learned.throughput_error_percent, 0)} % pour le débit` : ""}. ${range ? `9 cas de test sur 10 finiraient entre ${formatNumber(range[0], 0)} et ${formatNumber(range[1], 0)} %. ` : ""}`}
+              : `Méthode testée sur des cas réels avant/après, erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test${learned.throughput_error_percent != null ? `, ${formatNumber(learned.throughput_error_percent, 0)} % pour le débit` : ""}${learned.active_error_percent != null ? `, ${formatNumber(learned.active_error_percent, 0)} % pour les utilisateurs actifs` : ""}${learned.helper_error_points != null ? `, ${formatNumber(learned.helper_error_points, 1)} points pour les bandes qui reçoivent les utilisateurs` : ""}. ${range ? `9 cas de test sur 10 finiraient entre ${formatNumber(range[0], 0)} et ${formatNumber(range[1], 0)} %. ` : ""}`}
             Le modèle ne prédit pas {learned.throughput_kbps ? "" : "le débit ni "}les jours congestionnés.
             {learned.notes.length ? ` ${learned.notes.join(" · ")}.` : ""}
           </p>

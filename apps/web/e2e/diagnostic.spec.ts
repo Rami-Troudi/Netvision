@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableAutomaticLaunchEntry, enableRuntimeDiagnostics } from "./launch-helpers";
+import { skipWithout } from "./server-data";
 
 test.beforeEach(async ({ page }) => {
   await enableRuntimeDiagnostics(page);
@@ -7,6 +8,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("renders and queries both real Stage 1 pipelines", async ({ page }) => {
+  await skipWithout(page.request, "tileServices");
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const failedRequiredRequests: string[] = [];

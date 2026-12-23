@@ -369,6 +369,14 @@ export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delt
   new_site: null,
 };
 
+/** The parameter with the limits that the server gives for this cell, when it has some. */
+export function simParam(actionId: string, shareRange?: [number, number] | null) {
+  const param = V3_SIM_PARAMS[actionId] ?? null;
+  if (!param || param.key !== "share" || !shareRange) return param;
+  const [min, max] = shareRange;
+  return { ...param, min, max, fallback: Math.min(max, Math.max(min, param.fallback)) };
+}
+
 export const V3_ACTION_LABELS: Record<string, string> = {
   interband_balancing: "Équilibrage de charge inter-bandes",
   neighbour_offload: "Délestage vers les voisines",

@@ -65,7 +65,8 @@ export function localSiteInspection(site: NetworkSiteFeature, datasetRevision: s
             "Complétude (%)": p.completeness_pct ?? "Inconnue",
           }
         : {}),
-      "Gouvernorat": p.urban_class,
+      // The API gives the governorate of an operator site as its class; a synthetic site has a real class.
+      ...(isReal ? { "Gouvernorat": p.urban_class } : { "Gouvernorat": "Chargement…", "Classe urbaine": p.urban_class }),
       "Contexte enrichi": "Chargement…",
       "Type de source": isReal ? "ORANGE_INVENTORY (CONFIDENTIEL)" : "SYNTHÉTIQUE",
     },
@@ -108,7 +109,7 @@ export function siteContextInspection(ctx: NetworkSiteContext): InspectedFeature
             "Complétude (%)": ctx.completeness_pct ?? "Inconnue",
           }
         : {}),
-      "Gouvernorat": ctx.governorate_name || ctx.urban_class,
+      "Gouvernorat": ctx.governorate_name || (isReal ? ctx.urban_class : null),
       "Délégation": ctx.delegation_name || "N/A",
       ...(isReal
         ? { "Type de source": "ORANGE_INVENTORY (CONFIDENTIEL)" }

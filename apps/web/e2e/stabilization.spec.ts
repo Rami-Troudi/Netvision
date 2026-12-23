@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableAutomaticLaunchEntry, openExplorerTab, selectBasemap, submitMapSearch } from "./launch-helpers";
+import { skipWithout } from "./server-data";
 
 test.beforeEach(async ({ page }) => enableAutomaticLaunchEntry(page));
 
@@ -28,6 +29,7 @@ async function visibleThematicLayers(page: Page): Promise<string[]> {
 }
 
 test("normal mode keeps one thematic layer and compare mode keeps exactly two", async ({ page }) => {
+  await skipWithout(page.request, "raster:ghsl-pop-2025", "raster:ghsl-builts-2025", "raster:ghsl-smod-2025", "raster:esa-worldcover-2021");
   await ready(page);
   const overlayCard = (name: string) => page.locator(".overlay-card", { hasText: name });
   const card = (name: string) => overlayCard(name).locator('input[type="checkbox"]');
@@ -55,6 +57,7 @@ test("synthetic fixtures remain isolated to diagnostics mode", async ({ page }) 
 });
 
 test("satellite preflight receives a real image and returns to Plan", async ({ page }) => {
+  await skipWithout(page.request, "satellite");
   await ready(page);
   const response = await page.request.get("/tiles/satellite/6/25/33");
   expect(response.ok()).toBe(true);
@@ -108,6 +111,7 @@ for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [834, 111
 }
 
 test("desktop inspector repositions secondary controls without collisions", async ({ page }) => {
+  await skipWithout(page.request, "boundaries");
   await page.setViewportSize({ width: 1440, height: 900 });
   await ready(page);
   await submitMapSearch(page, "Tunis");

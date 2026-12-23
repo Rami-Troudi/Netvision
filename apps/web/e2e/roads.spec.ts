@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { enableAutomaticLaunchEntry } from "./launch-helpers";
+import { skipWithout } from "./server-data";
 
 test.beforeEach(async ({ page }) => enableAutomaticLaunchEntry(page));
 
 test("national road rendering and label preservation across lifecycle", async ({ page }) => {
+  await skipWithout(page.request, "roads");
   test.setTimeout(90_000);
 
   await page.goto("/");

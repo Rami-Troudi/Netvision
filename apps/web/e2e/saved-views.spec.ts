@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableAutomaticLaunchEntry, openExplorerTab, selectBasemap } from "./launch-helpers";
+import { skipWithout, watchConsoleErrors } from "./server-data";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -41,7 +42,7 @@ async function networkConfiguration(page: Page) {
       center: map?.getCenter().toArray(),
       zoom: map?.getZoom(),
       clustering: (document.querySelector("#network-clustering-toggle") as HTMLInputElement | null)?.checked,
-      coverageMode: document.querySelector(".network-control-box .mode-btn.active")?.textContent?.trim(),
+      coverageMode: document.querySelector(".network-control-box .network-mode-button.is-active")?.textContent?.trim(),
       coverageOpacity: (document.querySelector(".network-control-box input[type='range']") as HTMLInputElement | null)?.value,
       sources: map ? Object.keys(map.getStyle().sources).filter((id) => id.startsWith("network-")) : [],
       layers: map ? map.getStyle().layers?.filter((layer) => layer.id.startsWith("network-")).map((layer) => layer.id) : [],
@@ -65,12 +66,10 @@ async function applyView(page: Page, name: string) {
 
 test("saved views restore complete stable configuration through rapid switching and reload", async ({ page }) => {
   test.setTimeout(150_000);
+  await skipWithout(page.request, "simulatedCoverage", "satellite");
   const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
+  const consoleErrors = watchConsoleErrors(page);
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
-  });
 
   await ready(page);
   await openExplorerTab(page, "Couches territoriales");
@@ -111,5 +110,33 @@ test("saved views restore complete stable configuration through rapid switching 
   await expect.poll(async () => (await networkConfiguration(page)).clustering).toBe(false);
 
   expect(pageErrors).toEqual([]);
-  expect(consoleErrors).toEqual([]);
+  expect(await consoleErrors()).toEqual([]);
+});
+
+test("saved views restore the camera and the layers, also after a reload", async ({ page }) => {
+  test.setTimeout(60_000);
+  await ready(page);
+  const delegations = page.locator(".overlay-card", { hasText: "Délégations" }).locator('input[type="checkbox"]');
+  const view = () => page.evaluate(() => {
+    const map = window.__SMART_CAPEX_PLAN_MAP__!;
+    return [...map.getCenter().toArray(), map.getZoom()].map((value) => Number(value.toFixed(2)));
+  });
+  await openExplorerTab(page, "Couches territoriales");
+  await setCamera(page, 10.18, 36.81, 9.5);
+  await delegations.check();
+  await saveView(page, "Vue A");
+
+  await openExplorerTab(page, "Couches territoriales");
+  await setCamera(page, 9.55, 34.1, 7);
+  await delegations.uncheck();
+  await saveView(page, "Vue B");
+
+  await applyView(page, "Vue A");
+  await expect.poll(view).toEqual([10.18, 36.81, 9.5]);
+  await expect(delegations).toBeChecked();
+
+  await ready(page);
+  await applyView(page, "Vue B");
+  await expect.poll(view).toEqual([9.55, 34.1, 7]);
+  await expect(delegations).not.toBeChecked();
 });

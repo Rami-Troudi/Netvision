@@ -103,16 +103,15 @@ def _bundle(
     (folder / "model.json").write_text(json.dumps({"period": "test", "actions": {}, "opex": opex}))
     head = ["prb0", "usr0", "act0", "thr0"]
     own, bands = [["cell_key", *head]], [["cell_key", "sector_key", *head]]
-    month, nr = [["cell_key", "prb0"]], [["cell_key", "band", *head]]
+    nr = [["cell_key", "band", *head]]
     for c in cells:
         wide = c.band == "L1800"
         kpi = [target_prb if wide else sister_prb, 60.0 if wide else 40.0, active_users, 1000.0]
         own.append([c.cell_key, *kpi])
         bands.append([c.cell_key, f"{c.site_id}-{c.sector}", *kpi])
-        month.append([c.cell_key, 70.0])
         nr.append([c.cell_key, nr_band, nr_prb, *kpi[1:]])
     files = {
-        "busy_cells_4g": own, "busy_bands_4g": bands, "sectors": month, "busy_cells_5g": nr,
+        "busy_cells_4g": own, "busy_bands_4g": bands, "busy_cells_5g": nr,
     }  # fmt: skip
     for name, rows in files.items():
         with (folder / f"{name}.csv").open("w", newline="") as fh:
@@ -359,7 +358,6 @@ def test_a_folder_without_these_methods_gives_no_number(network, tmp_path) -> No
     del meta["opex"]["busy_hour_5g"], meta["opex"]["busy_hour_4g"]["prb_v2"]
     (tmp_path / "model.json").write_text(json.dumps(meta))
     (tmp_path / "busy_cells_5g.csv").unlink()
-    (tmp_path / "busy_cells_4g.csv").unlink()
     for net in (network, _as_5g(network)):
         for where in (folder, ""):
             with pytest.raises(HTTPException, match="pas installé"):
@@ -370,12 +368,16 @@ def test_a_folder_without_these_methods_gives_no_number(network, tmp_path) -> No
 def test_downtilt_is_a_range_never_presented_as_validated(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
     res = _run(network, folder, "downtilt", tilt_delta_deg=4)
-    assert res["validated"] is False and res["error_points"] is None
+    assert res["validated"] is False and res["error_points"] is None and res["busy_hour"]
     assert [c["cell_key"] for c in res["cells"]] == [TARGET]
     assert res["cells"][0] == {
-        "cell_key": TARGET, "role": "target", "prb_before": 70.0, "prb_after": None,
-        "prb_after_range": (64.0, 68.0),
+        "cell_key": TARGET, "role": "target", "prb_before": 90.0, "prb_after": None,
+        "prb_after_range": (86.0, 88.0),  # the range above 80 %
     }  # fmt: skip
+    other = tmp_path / "lighter"
+    other.mkdir()
+    res = _run(network, _bundle(other, network[0], target_prb=70.0), "downtilt", tilt_delta_deg=4)
+    assert res["cells"][0]["prb_after_range"] == (64.0, 68.0)
     cells = [replace(c, tilt_deg=1.0) for c in network[0]]
     res = _run((cells, network[1]), folder, "downtilt", tilt_delta_deg=4)
     assert any("en dessous" in w for w in res["warnings"])
@@ -384,6 +386,23 @@ def test_downtilt_is_a_range_never_presented_as_validated(network, tmp_path) -> 
     for degrees in (0, -1):  # an uptilt is another action
         with pytest.raises(HTTPException, match="plus de 0°"):
             _run(network, folder, "downtilt", tilt_delta_deg=degrees)
+
+
+def test_the_page_learns_the_shares_accepted(network, tmp_path) -> None:
+    folder = _bundle(tmp_path, network[0])
+
+    def ranges(net, where, **kw):
+        found = _action_list(*net, TARGET, model_dir=where, **kw)
+        return {a["action_id"]: a["share_range"] for a in found if a["share_range"]}
+
+    assert ranges(network, folder) == {
+        "neighbour_offload": (0.1, 0.7), "interband_balancing": (0.1, 0.7),
+    }  # fmt: skip
+    nr = _as_5g(network)
+    assert ranges(nr, folder)["neighbour_offload"] == (0.1, 0.6)
+    assert ranges(nr, folder, is_synthetic=True)["neighbour_offload"] == (0.1, 0.5)  # above 80 %
+    assert ranges(network, "") == {}
+    assert ranges(nr, "", is_synthetic=True) == {"neighbour_offload": (0.1, 0.7)}
 
 
 def test_other_opex_actions_give_no_number(network, tmp_path) -> None:
@@ -405,7 +424,6 @@ def test_5g_and_a_missing_private_model_give_no_number(network, tmp_path) -> Non
     old = tmp_path / "old"
     old.mkdir()
     (old / "model.json").write_text(json.dumps({"period": "test", "actions": {}}))
-    (old / "sectors.csv").write_text("cell_key,prb0\n")
     for action in ("interband_balancing", "downtilt"):
         for net, where in ((_as_5g(network), folder), (network, ""), (network, str(old))):
             with pytest.raises(HTTPException, match="Pas de prédiction"):
@@ -482,7 +500,7 @@ def test_a_synthetic_dataset_needs_no_kpi_file(network, trees_only) -> None:
     res = _synthetic(network, trees_only, "downtilt", tilt_delta_deg=2)
     assert res["validated"] is False and res["error_points"] is None and res["busy_hour"]
     assert res["cells"][0]["prb_after_range"] == (90.0, 91.0)  # the range above 80 %
-    assert any("charges moyennes" in w for w in res["warnings"])
+    assert any("par degré a été observé sur les 4 heures" in w for w in res["warnings"])
 
 
 def test_every_result_on_a_synthetic_dataset_says_so(network, trees_only) -> None:
@@ -490,7 +508,7 @@ def test_every_result_on_a_synthetic_dataset_says_so(network, trees_only) -> Non
         _synthetic(network, trees_only, "interband_balancing", share=0.2),
         _synthetic(network, trees_only, "neighbour_offload", share=0.2),
         _synthetic(network, trees_only, "downtilt"),
-        _synthetic(_as_5g(network), "", "neighbour_offload", share=0.2),
+        _synthetic(_load_of(_as_5g(network), TARGET, 60.0), "", "neighbour_offload", share=0.2),
     ]
     for res in results:
         assert res["notes"][-1] == "KPI synthétiques, moyenne de 14 jours à l’heure de pointe"
@@ -515,9 +533,11 @@ def test_the_kpis_of_a_real_dataset_only_come_from_the_folder(network, tmp_path)
 
 
 def test_5g_offload_needs_no_folder_on_a_synthetic_dataset(network) -> None:
-    nr = _as_5g(network)
+    nr = _load_of(_as_5g(network), TARGET, 60.0)
     res = _synthetic(nr, "", "neighbour_offload", share=0.25)
-    assert [(c["prb_before"], c["prb_after"]) for c in res["cells"]] == [(92.0, 69.0)]
+    assert [(c["prb_before"], c["prb_after"]) for c in res["cells"]] == [(60.0, 45.0)]
+    with pytest.raises(HTTPException, match="au-dessus de 80 % de PRB, il faut le modèle"):
+        _synthetic(_load_of(nr, TARGET, 80.1), "", "neighbour_offload", share=0.25)
     assert res["error_points"] is None and res["validated"] is False and res["busy_hour"]
     assert res["throughput_kbps"] is None and res["active_users"] is None
     for share in (0.09, 0.71):
@@ -600,7 +620,8 @@ def test_a_damaged_model_file_is_no_prediction(network, tmp_path, text) -> None:
             assert err.value.status_code == 422
     with pytest.raises(HTTPException, match="Pas de prédiction"):
         _synthetic(network, str(tmp_path), "downtilt")
-    nr = _synthetic(_as_5g(network), str(tmp_path), "neighbour_offload", share=0.2)
+    nr = _load_of(_as_5g(network), TARGET, 60.0)
+    nr = _synthetic(nr, str(tmp_path), "neighbour_offload", share=0.2)
     assert nr["error_points"] is None
 
 

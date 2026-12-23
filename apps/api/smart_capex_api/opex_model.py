@@ -36,7 +36,6 @@ from the same private folder as the CAPEX model (``CAPEX_MODEL_DIR``):
     busy_bands_4g.csv   the same with a sector_key, mean of the 4 busiest hours of
                         the sector
     busy_cells_5g.csv   the same for the 5G cells, with their band
-    sectors.csv         cell_key, prb0: monthly average PRB of the 4G cells (tilt)
 
 For a synthetic dataset the CSV files are not used: the KPIs are the means of the
 cell's own days in the dataset, which has one busy hour a day. Only a synthetic
@@ -78,9 +77,9 @@ MAX_SHARE_5G_UNTESTED = 0.70
 """Limits in 5G when no folder gives those of the real cases. They are a choice, not a
 measurement: the shares that both simulators of the app let you enter."""
 HIGH_PRB = 80.0
-TILT_ON_AVERAGES = (
-    "L’effet par degré a été observé sur des charges moyennes, il est appliqué ici à l’heure "
-    "de pointe."
+TILT_ON_4_HOURS = (
+    "L’effet par degré a été observé sur les 4 heures les plus chargées, pas sur une heure de "
+    "pointe par jour comme ici."
 )
 ERROR_ON_4_HOURS = (
     "L’erreur a été mesurée sur les 4 heures les plus chargées, pas sur une heure de pointe "
@@ -119,7 +118,6 @@ class CellInputs:
 
     cells_4g: Kpis = field(default_factory=dict)
     bands_4g: Kpis = field(default_factory=dict)
-    tilt_4g: Kpis = field(default_factory=dict)
     cells_5g: Kpis = field(default_factory=dict)
     sector_of: dict[str, str] = field(default_factory=dict)
     band_5g: dict[str, str] = field(default_factory=dict)
@@ -187,7 +185,6 @@ def synthetic_inputs(
         cells_4g=kpis_4g,
         # Without users a band has no weight in its sector.
         bands_4g={k: v for k, v in kpis_4g.items() if not math.isnan(v["usr0"])},
-        tilt_4g=kpis_4g,
         cells_5g={k: v for k, v in kpis.items() if cells[k].technology == "5G"},
         sector_of={k: f"{c.site_id}/{c.sector}" for k, c in cells.items() if c.technology == "4G"},
         band_5g={
@@ -236,7 +233,6 @@ class OpexModel:
         meta = json.loads((self._folder / "model.json").read_text(encoding="utf-8"))
         # A folder made before these methods has no entry for them.
         opex = dict(meta.get("opex") or {})
-        self.period = str(meta.get("period", ""))
         return opex
 
     def _read_tilt(self, opex: dict[str, Any]) -> dict[str, Any]:
@@ -247,8 +243,8 @@ class OpexModel:
             "none_below": _number(tilt, "no_effect_seen_below_deg"),
         }
         if self._own_kpis:
-            cells = _read_cells(self._folder / "sectors.csv")
-            self.inputs = replace(self.inputs, tilt_4g=cells)
+            cells = _read_cells(self._folder / "busy_cells_4g.csv")
+            self.inputs = replace(self.inputs, cells_4g=cells)
         return effect
 
     def _read_trees(self, name: str, entry: dict[str, Any], known: set[str]) -> None:
@@ -345,6 +341,29 @@ class OpexModel:
         note = f"KPI synthétiques, moyenne de {kpis.synthetic_days} jours à l’heure de pointe"
         return replace(result, notes=[*result.notes, note])
 
+    def share_range(
+        self, cell: CellConfig, action_id: str, synthetic: CellInputs | None = None
+    ) -> tuple[float, float] | None:
+        """Smallest and largest share that ``predict`` accepts; None without a prediction."""
+        if evidence(action_id, cell.technology) == "none":
+            return None
+        kpis = synthetic or self.inputs
+        if cell.technology == "5G":
+            if self._nr:
+                high = kpis.cells_5g.get(cell.cell_key, {}).get("prb0", 0) > HIGH_PRB
+                most = self._nr["max_share_over_80" if high else "max_share"]
+                return self._nr["min_share"], most
+            untested = (MIN_SHARE_5G, MAX_SHARE_5G_UNTESTED)
+            return None if kpis.synthetic_days is None else untested
+        if not self._busy:
+            return None
+        offload = self._busy["neighbour_offload"]
+        if action_id == "neighbour_offload":
+            return offload["min_share"], offload["max_share"]
+        if action_id == "interband_balancing":
+            return offload["min_share"], self._busy["interband_balancing"]["max_loss"]
+        return None
+
     def share_needed(
         self, cell: CellConfig, action_id: str, synthetic: CellInputs | None = None
     ) -> ShareNeeded | None:
@@ -403,7 +422,7 @@ class OpexModel:
         self._require("tilt")
         if degrees <= 0:
             raise PredictionUnavailable("indiquez un downtilt de plus de 0°.")
-        before = kpis.tilt_4g.get(cell.cell_key, {}).get("prb0", math.nan)
+        before = kpis.cells_4g.get(cell.cell_key, {}).get("prb0", math.nan)
         if math.isnan(before):
             raise PredictionUnavailable(NO_KPI)
         limit = self._tilt["none_below"]
@@ -411,26 +430,22 @@ class OpexModel:
             raise PredictionUnavailable(f"aucun effet n’a été vu sous {limit:g}° de tilt.")
         least, most = self._tilt["per_degree_high" if before > HIGH_PRB else "per_degree"]
         after = (_percent(before - most * degrees), _percent(before - least * degrees))
-        notes = [f"downtilt de {degrees:g}°"]
         warnings = []
         if cell.tilt_deg < limit:
             warnings.append(
                 f"Aucun effet n’a été vu sous {limit:g}° de tilt, et cette cellule est en dessous."
             )
-        busy = kpis.synthetic_days is not None
-        if busy:
-            warnings.append(TILT_ON_AVERAGES)
-        else:
-            notes.append(f"KPI de départ : {self.period}")
+        if kpis.synthetic_days is not None:
+            warnings.append(TILT_ON_4_HOURS)
         return CapexPrediction(
             "downtilt",
             cell.cell_key,
             [CapexCell(cell.cell_key, "target", round(before, 1), None, after)],
             None,
-            notes,
+            [f"downtilt de {degrees:g}°"],
             validated=False,
             warnings=warnings,
-            busy_hour=busy,
+            busy_hour=True,
         )
 
     def _offload_5g(
@@ -490,6 +505,12 @@ class OpexModel:
         before = kpis.cells_5g[cell.cell_key]["prb0"]
         if not before >= MIN_PRB_5G:
             raise PredictionUnavailable(TOO_LIGHT)
+        if before > HIGH_PRB:
+            # The proportion promises far too much relief on a full cell.
+            raise PredictionUnavailable(
+                f"au-dessus de {HIGH_PRB:.0f} % de PRB, il faut le modèle OPEX entraîné, qui "
+                "n’est pas installé sur ce serveur."
+            )
         return CapexPrediction(
             "neighbour_offload",
             cell.cell_key,

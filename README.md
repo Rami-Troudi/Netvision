@@ -69,12 +69,12 @@ OPEX actions show only what real data supports, see `apps/api/smart_capex_api/op
 - Tilt adjustment in 4G shows a range, from comparing sectors with different tilts and radio models. It is always shown as an estimate, not validated.
 - Power, uptilt of the facing site and every other OPEX action in 5G show no number.
 
-These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
+These models are confidential too and are read from the same private folder, which then also holds `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
 
 With a synthetic dataset, none of these CSV files is needed or read. The KPIs of a cell are its means over the days of the dataset, one busy hour a day, and the result says that they are synthetic:
 
 - 4G rebalancing and offload need `model.json` and its tree files. Tilt adjustment only needs `model.json`. Without them there is no prediction.
-- 5G offload uses the trees when they are there. Without them it shows load in proportion to users, marked as not validated.
+- 5G offload uses the trees when they are there. Without them it shows load in proportion to users up to 80 % PRB, marked as not validated, and no number above.
 
 A real dataset never uses this path: its KPIs always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
 
@@ -96,6 +96,15 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 (cd apps/api && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
 (cd apps/raster && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
 ```
+
+CI also runs `console.spec.ts`, the browser tests of `/netvision`, which bring their own data. The other browser tests in `apps/web/e2e` open the map page `/` and need the running stack with the synthetic network:
+
+```sh
+pnpm --filter @smart-capex/web exec playwright install chromium
+PLAYWRIGHT_BASE_URL=http://localhost:5173 pnpm test:e2e
+```
+
+Tests that need data the server does not have (areas, census, roads, rasters, site inventory, satellite) are skipped, and `--reporter=list,html` shows the reason for each.
 
 ## Data
 

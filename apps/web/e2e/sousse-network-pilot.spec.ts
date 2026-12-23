@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
-import path from "node:path";
 import { enableAutomaticLaunchEntry, selectBasemap } from "./launch-helpers";
+import { skipWithout } from "./server-data";
 
 test.beforeEach(async ({ page }) => {
   page.on("console", (msg) => {
@@ -13,18 +13,12 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
 });
 
-import { fileURLToPath } from "node:url";
-const __dirname = fileURLToPath(new URL(".", import.meta.url));
-const SCREENSHOT_DIR = path.resolve(
-  __dirname,
-  "../../../analysis/phase5/screenshots/current_network"
-);
-
 test.describe("Sousse Current Network Visualization Pilot", () => {
   test("generates the 5 required 1920x1080 screenshots and validates network UI", async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(90_000);
+    await skipWithout(page.request, "simulatedCoverage", "satellite");
 
     // Navigate to local application
     await page.goto("/");
@@ -79,10 +73,7 @@ test.describe("Sousse Current Network Visualization Pilot", () => {
     });
 
     await page.waitForTimeout(2000);
-    const screenshot1Path = path.join(
-      SCREENSHOT_DIR,
-      "sousse-clusters-plan-1920x1080.png"
-    );
+    const screenshot1Path = testInfo.outputPath("sousse-clusters-plan-1920x1080.png");
     await page.screenshot({ path: screenshot1Path });
 
     // ─── 2. Screenshot 2: Individual Site Footprints Mode (Zoom 11.5) ──────────
@@ -98,24 +89,21 @@ test.describe("Sousse Current Network Visualization Pilot", () => {
     });
 
     // Click "Sites" mode button
-    const sitesModeBtn = page.locator("button.mode-btn", { hasText: "Sites" });
+    const sitesModeBtn = page.locator("button.network-mode-button", { hasText: "Sites" });
     await expect(sitesModeBtn).toBeVisible({ timeout: 5000 });
     await sitesModeBtn.click();
-    await expect(sitesModeBtn).toHaveClass(/active/);
+    await expect(sitesModeBtn).toHaveClass(/is-active/);
 
     await page.waitForTimeout(2000);
-    const screenshot2Path = path.join(
-      SCREENSHOT_DIR,
-      "sousse-site-footprints-plan-1920x1080.png"
-    );
+    const screenshot2Path = testInfo.outputPath("sousse-site-footprints-plan-1920x1080.png");
     await page.screenshot({ path: screenshot2Path });
 
     // ─── 3. Screenshot 3: Continuous Network Strength Mode (Plan) ─────────────
-    const networkModeBtn = page.locator("button.mode-btn", {
+    const networkModeBtn = page.locator("button.network-mode-button", {
       hasText: "Réseau",
     });
     await networkModeBtn.click();
-    await expect(networkModeBtn).toHaveClass(/active/);
+    await expect(networkModeBtn).toHaveClass(/is-active/);
 
     await page.evaluate(() => {
       const map = (
@@ -129,20 +117,14 @@ test.describe("Sousse Current Network Visualization Pilot", () => {
     });
 
     await page.waitForTimeout(2000);
-    const screenshot3Path = path.join(
-      SCREENSHOT_DIR,
-      "sousse-network-strength-plan-1920x1080.png"
-    );
+    const screenshot3Path = testInfo.outputPath("sousse-network-strength-plan-1920x1080.png");
     await page.screenshot({ path: screenshot3Path });
 
     // ─── 4. Screenshot 4: Network Strength on Satellite ───────────────────────
     await selectBasemap(page, "Satellite");
     await page.waitForTimeout(3000);
 
-    const screenshot4Path = path.join(
-      SCREENSHOT_DIR,
-      "sousse-network-strength-satellite-1920x1080.png"
-    );
+    const screenshot4Path = testInfo.outputPath("sousse-network-strength-satellite-1920x1080.png");
     await page.screenshot({ path: screenshot4Path });
 
     // ─── 5. Screenshot 5: Selected Site + Inspector ───────────────────────────
@@ -188,14 +170,14 @@ test.describe("Sousse Current Network Visualization Pilot", () => {
     const inspectorEl = page.locator(".telecom-site-inspector");
     await expect(inspectorEl).toBeVisible({ timeout: 10_000 });
 
-    // Assert key content in Inspector
+    // Assert key content in Inspector, once the context of the site has arrived
+    await expect(inspectorEl).toContainText("Sousse");
     const inspectorText = await page.locator(".inspector-content").textContent();
     expect(inspectorText).toContain("RÉSEAU");
     expect(inspectorText).toContain("4G LTE");
     expect(inspectorText).toContain("Portée simulée");
     expect(inspectorText).toContain("Population estimée dans l'emprise");
     expect(inspectorText).toContain("Routes");
-    expect(inspectorText).toContain("Sousse");
 
     // Assert NO forbidden KPIs
     const forbidden = ["RSRP", "RSRQ", "SINR", "PRB", "Throughput", "Trafic", "Congestion"];
@@ -204,10 +186,7 @@ test.describe("Sousse Current Network Visualization Pilot", () => {
     }
 
     await page.waitForTimeout(1500);
-    const screenshot5Path = path.join(
-      SCREENSHOT_DIR,
-      "sousse-selected-site-inspector-1920x1080.png"
-    );
+    const screenshot5Path = testInfo.outputPath("sousse-selected-site-inspector-1920x1080.png");
     await page.screenshot({ path: screenshot5Path });
   });
 });

@@ -164,7 +164,7 @@ it("translates the reasons for giving no OPEX prediction", () => {
   expect(toEnglish("Pas de prédiction : le modèle OPEX entraîné n’est pas installé sur ce serveur.")).toBe("No prediction: the trained OPEX model is not installed on this server.");
   expect(toEnglish("Pas de prédiction : le modèle CAPEX de ce serveur est incomplet ou endommagé.")).toBe("No prediction: the CAPEX model on this server is incomplete or damaged.");
   expect(toEnglish("Pas de prédiction : la part acceptée ici va de 10 à 70 % des utilisateurs.")).toBe("No prediction: the share accepted here is 10% to 70% of the users.");
-  expect(toEnglish("L’effet par degré a été observé sur des charges moyennes, il est appliqué ici à l’heure de pointe.")).toBe("The effect per degree was seen on average loads; it is applied here to the busy hour.");
+  expect(toEnglish("L’effet par degré a été observé sur les 4 heures les plus chargées, pas sur une heure de pointe par jour comme ici.")).toBe("The effect per degree was seen on the 4 busiest hours, not on one busy hour a day as here.");
   expect(toEnglish("L’erreur a été mesurée sur les 4 heures les plus chargées, pas sur une heure de pointe par jour comme ici.")).toBe("The error was measured on the 4 busiest hours, not on one busy hour a day as here.");
   expect(toEnglish("1 bande(s) du secteur sans KPI : aucun utilisateur ne leur est attribué.")).toBe("1 other band of this sector without KPIs: no users are given to them.");
   expect(toEnglish("Pas de prédiction : l’effet de cette action n’est pas validé.")).toBe("No prediction: the effect of this action is not validated.");

@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { enableAutomaticLaunchEntry } from "./launch-helpers";
+import { skipWithout } from "./server-data";
 
 test.beforeEach(async ({ page }) => enableAutomaticLaunchEntry(page));
 
 test("end-to-end continuous route selection, multi-route support, and LOD transitions", async ({ page }) => {
+  await skipWithout(page.request, "roads");
   test.setTimeout(120_000);
 
   await page.goto("/");

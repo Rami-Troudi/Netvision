@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { enableAutomaticLaunchEntry, openExplorerTab } from "./launch-helpers";
+import { enableAutomaticLaunchEntry } from "./launch-helpers";
 
 test.beforeEach(async ({ page }) => enableAutomaticLaunchEntry(page));
 
@@ -35,12 +35,15 @@ test("exposes repeatable GPU measurements at required zoom bands", async ({ page
   }
 });
 
-test("keeps operational data unavailable until an authorized source exists", async ({ page }) => {
+test("keeps operational data out of the layers until an authorized source exists", async ({ page }) => {
+  await page.route("**/api/v1/evidence/sites", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: "deferred", feature_count: 0 } });
+  });
+  const metadata = page.waitForResponse("**/api/v1/evidence/sites");
   await page.goto("/?diagnostics=1");
-  await expect(page.getByText("Sites et infrastructures opérationnels")).toBeVisible();
-  const card = page.locator(".overlay-card", { hasText: "Sites et infrastructures opérationnels" });
-  await expect(card.locator('input[type="checkbox"]')).toBeDisabled();
-  await openExplorerTab(page, "Filtres & Comparaison");
-  await expect(page.getByLabel("Profil de qualité")).toHaveValue("balanced");
-  await expect(page.getByText("Aucune source opérationnelle autorisée n’a été importée")).toBeVisible();
+  await metadata;
+  await expect(page.locator(".plan-shell")).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
+  await expect(page.locator(".overlay-card", { hasText: "Points techniques" })).toBeVisible();
+  await expect(page.getByText("Sites et infrastructures opérationnels")).toHaveCount(0);
 });

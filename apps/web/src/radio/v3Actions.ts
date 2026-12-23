@@ -38,6 +38,8 @@ export interface NvAction {
   evidence?: "validated" | "estimate" | "none" | null;
   /** Offload and balancing only, null when the question does not apply. */
   share_needed?: NvShareNeeded | null;
+  /** Smallest and largest share of the users that the server accepts. */
+  share_range?: [number, number] | null;
 }
 
 export async function fetchCellActions(apiUrl: string, cellKey: string, signal?: AbortSignal, compare = true): Promise<NvAction[]> {
