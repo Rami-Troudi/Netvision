@@ -228,7 +228,7 @@ body.map-fullscreen .sidebar { display: none; }
 
 /* ===== Site and cell panel ===== */
 /* Not fully opaque: Chrome otherwise skips painting the map just below the panel. */
-.cell-info-panel { position: absolute; top: 64px; right: 12px; z-index: 11; display: flex; flex-direction: column; width: 320px; max-height: calc(100% - 200px); padding: 14px 16px; border: 2px solid #000000; background: rgb(255 255 255 / 99.5%); }
+.cell-info-panel { position: absolute; top: 102px; right: 12px; z-index: 11; display: flex; flex-direction: column; width: 320px; max-height: calc(100% - 238px); padding: 14px 16px; border: 2px solid #000000; background: rgb(255 255 255 / 99.5%); }
 .cell-info-panel.hidden { display: none; }
 .cell-info-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cell-info-header h2 { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
@@ -631,6 +631,8 @@ button.search-item:hover { background: var(--bg-surface-muted); }
   #time-start-label, #time-end-label { display: none; }
   .time-slider-labels { justify-content: center; }
   .modal-body { padding: 14px; }
+  /* It would cover the open cell panel; the result under the map says the same. */
+  .map-wrapper:has(.cell-info-panel:not(.hidden)) [data-owner="simulation"] { display: none; }
   .worklist-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Fingers need larger targets than a mouse. */
