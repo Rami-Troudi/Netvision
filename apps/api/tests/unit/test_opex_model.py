@@ -428,7 +428,7 @@ def test_damaged_trees_stop_the_4g_methods_only(network, trees_only, tmp_path, d
     else:
         trees.write_text(whole[: len(whole) // 2] if damage == "half" else damage)
     for action in ("neighbour_offload", "interband_balancing"):
-        with pytest.raises(HTTPException, match="Pas de prédiction : .* illisible"):
+        with pytest.raises(HTTPException, match="Pas de prédiction : .* endommagé"):
             _synthetic(network, trees_only, action, share=0.2)
     assert _synthetic(network, trees_only, "downtilt")["cells"]
     assert _synthetic(_as_5g(network), trees_only, "neighbour_offload", share=0.2)["validated"]

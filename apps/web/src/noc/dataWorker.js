@@ -1,7 +1,7 @@
-// Background work for the console: site tree, feature colours, exploration
-// charts, and CSV imports. Runs as a module worker; the functions are exported
-// for tests.
-const DEFAULT_CQI_THRESHOLD = 7
+// Background work for the console: exploration charts and CSV imports. Runs as
+// a module worker; the functions are exported for tests.
+import { parseCellName } from './cellModel'
+
 // Same congestion rule as the V3 engine: all three limits must be crossed.
 const CONGESTION_RULE = Object.freeze({
   PRB: 80,
@@ -15,34 +15,6 @@ function normalizeText(value) {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '')
-}
-
-function parseCellName(cellName) {
-  const parts = String(cellName || '').split('_')
-  if (parts.length < 3) {
-    return {
-      siteName: String(cellName || '').trim(),
-      antenna: '',
-      cellNum: 0,
-    }
-  }
-
-  const siteName = `${parts[0]}_${parts[1]}`
-  const suffix = parts.slice(2).join('_')
-  const match = suffix.match(/^([a-zA-Z]+)(\d+)$/)
-  if (!match) {
-    return {
-      siteName,
-      antenna: suffix.toLowerCase(),
-      cellNum: 0,
-    }
-  }
-
-  return {
-    siteName,
-    antenna: String(match[1] || '').toLowerCase(),
-    cellNum: Number.parseInt(match[2], 10) || 0,
-  }
 }
 
 function toFiniteNumber(value) {
@@ -205,131 +177,6 @@ function formatTimestampFromDate(date) {
   const hour = String(value.getHours()).padStart(2, '0')
   const minute = String(value.getMinutes()).padStart(2, '0')
   return `${day}-${month}-${year} ${hour}:${minute}`
-}
-
-function getCellStatus(obs, cqiThreshold = DEFAULT_CQI_THRESHOLD) {
-  if (!obs) return 'no-data'
-  if (obs.congested) return 'congested'
-  if (obs.cqi !== null && obs.cqi !== undefined && Number(obs.cqi) < cqiThreshold) return 'poor-cqi'
-  if (obs.load === null || obs.load === undefined) return 'no-data'
-  if (Number(obs.load) === 0) return 'idle'
-  if (Number(obs.load) >= 70) return 'high-load'
-  return 'normal'
-}
-
-function getLoadColor(load, isCongested, cqi, cqiThreshold, colors) {
-  if (isCongested) return colors.CONGESTED
-  if (cqi !== null && cqi !== undefined && Number(cqi) < cqiThreshold) return colors.CQI_POOR
-  if (load === null || load === undefined) return colors.NO_DATA
-  const numericLoad = Number(load)
-  if (!Number.isFinite(numericLoad)) return colors.NO_DATA
-  if (numericLoad === 0) return colors.IDLE
-  if (numericLoad < 30) return colors.HEALTHY
-  if (numericLoad < 50) return colors.LOW_LOAD
-  if (numericLoad < 70) return colors.MEDIUM_LOAD
-  if (numericLoad < 85) return colors.HIGH_LOAD
-  return colors.CONGESTED
-}
-
-function buildSiteHierarchy(baseline) {
-  const hierarchy = {}
-  for (const [cellName, info] of Object.entries(baseline || {})) {
-    const parsed = parseCellName(cellName)
-    const siteName = info.site_id || parsed.siteName
-    const antenna = info.sector || parsed.antenna
-    const cellNum = parsed.cellNum
-    if (!hierarchy[siteName]) {
-      hierarchy[siteName] = {
-        name: siteName,
-        enodeb_name: info.enodeb_name,
-        place: info.place || '',
-        longitude: info.longitude,
-        latitude: info.latitude,
-        antennas: {},
-      }
-    }
-
-    if (!hierarchy[siteName].antennas[antenna]) {
-      hierarchy[siteName].antennas[antenna] = {
-        id: antenna,
-        azimuth: info.azimuth,
-        band: info.frequency_band,
-        type: info.cell_fdd_tdd_indication || 'FDD',
-        cells: [],
-      }
-    }
-
-    hierarchy[siteName].antennas[antenna].cells.push({
-      cellName,
-      cellNum,
-      frequency_band: info.frequency_band,
-      type: info.cell_fdd_tdd_indication || 'FDD',
-      localcell_id: info.localcell_id,
-      azimuth: info.azimuth,
-    })
-  }
-
-  Object.values(hierarchy).forEach((site) => {
-    Object.values(site.antennas).forEach((antenna) => {
-      antenna.cells.sort(
-        (left, right) => Number(left.cellNum) - Number(right.cellNum) || left.cellName.localeCompare(right.cellName)
-      )
-      antenna.type = [...new Set(antenna.cells.map((cell) => cell.type))].join(' + ')
-      antenna.band = [...new Set(antenna.cells.map((cell) => cell.frequency_band))].join(', ')
-    })
-  })
-
-  return hierarchy
-}
-
-function buildFeatureUpdates(payload) {
-  const {
-    cellNames = [],
-    observations = {},
-    cqiThreshold = DEFAULT_CQI_THRESHOLD,
-    colors = {},
-  } = payload || {}
-
-  return cellNames.map((cellName) => {
-    const obs = observations?.[cellName] || null
-    const cqi = obs?.cqi ?? null
-    const hasLowCQI = cqi !== null && cqi !== undefined && Number(cqi) < cqiThreshold
-    const load = obs?.load ?? null
-    const congested = Boolean(obs?.congested)
-    const taValue = obs?.ta ?? obs?.timing_advance ?? obs?.avg_ta ?? obs?.ta_avg ?? null
-    const dynamicRadiusSupported =
-      obs?.dynamic_radius_supported !== undefined && obs?.dynamic_radius_supported !== null
-        ? Boolean(obs?.dynamic_radius_supported)
-        : taValue !== null && taValue !== undefined
-    const status = getCellStatus(obs, cqiThreshold)
-    const color = getLoadColor(load, congested, cqi, cqiThreshold, colors)
-    const baseUpdate = {
-      cellName,
-      status,
-      color,
-      opacity: obs ? 0.75 : 0.35,
-      sector_opacity: obs ? 0.58 : 0.04,
-      load,
-      congested,
-      issue_type: obs?.issue_type || 'Normal',
-      root_cause: obs?.root_cause || '-',
-      severity: obs?.severity ?? 0,
-      health_score: obs?.health_score ?? 100,
-      throughput: obs?.throughput ?? null,
-      cqi,
-      has_low_cqi: hasLowCQI,
-      active_users: obs?.active_users ?? obs?.kpi_column ?? null,
-      rrc_users: obs?.rrc_users ?? obs?.kpi_column ?? null,
-      traffic: obs?.traffic ?? null,
-      traffic_loss_ue: obs?.traffic_loss_ue ?? 0,
-      traffic_loss_gb: obs?.traffic_loss_gb ?? 0,
-      ta: taValue,
-      signal_power: obs?.signal_power ?? null,
-      dynamic_radius_supported: dynamicRadiusSupported,
-    }
-
-    return baseUpdate
-  })
 }
 
 function computeExploreData(payload) {
@@ -1389,8 +1236,6 @@ function applyCsvMapping(payload) {
 }
 
 const actions = {
-  buildSiteHierarchy,
-  buildFeatureUpdates,
   computeExploreData,
   computeTimelineData,
   parseCsvPreview,
@@ -1416,4 +1261,4 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
   }
 }
 
-export { applyCsvMapping, buildFeatureUpdates, buildSiteHierarchy, classifyRow, parseCsvPreview, parseTimestamp }
+export { applyCsvMapping, classifyRow, parseCsvPreview, parseTimestamp }
