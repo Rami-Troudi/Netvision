@@ -25,6 +25,21 @@ describe("reading a CSV file", () => {
     expect(parseCsvPreview({ csvText: "cell,load\n" })).toMatchObject({ headers: ["cell", "load"], totalRows: 0 });
   });
 
+  it("recognises KPI columns from general words in their names", () => {
+    const file = parseCsvPreview({
+      csvText: "Time,Cell Name,Physical Resource Blocks Load,DL User Thrput (kbps),Active User DL,Users RRC Connected,DL Traffic Volume,Reported CQI\n01-12-2026 10:00,A,90,1000,5,9,2,8\n",
+    });
+    expect(file.detectedType).toBe("kpi");
+    expect(file.inferredMapping).toMatchObject({
+      load: "Physical Resource Blocks Load",
+      throughput: "DL User Thrput (kbps)",
+      active_users: "Active User DL",
+      rrc_users: "Users RRC Connected",
+      traffic: "DL Traffic Volume",
+      cqi: "Reported CQI",
+    });
+  });
+
   it("reads dates day first, and refuses a text without a year", () => {
     expect(parseTimestamp("05/12/2026 9:30")).toEqual(new Date(2026, 11, 5, 9, 30));
     expect(parseTimestamp("2026/12/05")).toEqual(new Date(2026, 11, 5));

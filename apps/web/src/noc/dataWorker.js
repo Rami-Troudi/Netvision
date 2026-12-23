@@ -330,27 +330,25 @@ const FIELD_ALIASES = {
   frequency_band: ['frequency_band', 'band', 'freqband'],
   localcell_id: ['localcell_id', 'local_cell_id', 'local cell id', 'localid'],
   cell_fdd_tdd_indication: ['cell_fdd_tdd_indication', 'duplex', 'fdd tdd', 'mode'],
-  load: ['kpi_column', 'prb_load', 'load', 'utilization'],
+  load: ['physical resource blocks load', 'prb_load', 'load', 'utilization'],
   throughput: [
-    'kpi_column',
     'throughput',
+    'thrput',
     'dl throughput',
     'kbps',
   ],
-  cqi: ['kpi_column', 'cqi', 'reported cqi'],
+  cqi: ['cqi', 'reported cqi'],
   active_users: [
-    'kpi_column',
     'active users',
     'dl active users',
   ],
   rrc_users: [
-    'kpi_column',
     'rrc users',
     'rrc connected',
     'connected users',
   ],
-  traffic: ['kpi_column', 'traffic', 'dl traffic', 'gbytes'],
-  ta: ['kpi_column', 'timing advance', 'ta'],
+  traffic: ['dl traffic volume', 'traffic', 'dl traffic', 'gbytes'],
+  ta: ['average ta', 'timing advance', 'ta'],
   signal_power: ['referencesignalpwr', 'signal power', 'rsrp'],
   congested: ['congested', 'is_congested', 'congestion_flag', 'alarm_congestion'],
   severity: ['severity', 'alarm_severity', 'priority'],
@@ -431,6 +429,12 @@ function scoreAliasMatch(headerRaw, aliasRaw) {
   return Math.min(1, score)
 }
 
+/** Header names without spaces, signs and capitals, see normalizeText. */
+const isActiveUsersHeader = (name) => name.includes('activeuser') && name.includes('dl')
+const isRrcUsersHeader = (name) => name.includes('rrcconnected')
+const isThroughputHeader = (name) => name.includes('dluserthrput') || name.includes('dluserthroughput')
+const isTrafficVolumeHeader = (name) => name.includes('dltrafficvolume')
+
 function applyFieldPenalty(fieldKey, headerNormalized, baseScore) {
   let score = baseScore
   if (!Number.isFinite(score) || score <= 0) return 0
@@ -469,20 +473,24 @@ function applyFieldPenalty(fieldKey, headerNormalized, baseScore) {
     score *= 0.3
   }
 
+  if (fieldKey === 'throughput' && isThroughputHeader(headerNormalized)) {
+    score = Math.max(score, 0.95)
+  }
+
   if (fieldKey === 'active_users') {
-    if (headerNormalized.includes('kpicolumn')) {
-      score = Math.min(1, score + 0.05)
+    if (isActiveUsersHeader(headerNormalized)) {
+      score = Math.max(score, 0.95)
     }
-    if (headerNormalized.includes('kpicolumn')) {
+    if (isRrcUsersHeader(headerNormalized)) {
       score *= 0.45
     }
   }
 
   if (fieldKey === 'rrc_users') {
-    if (headerNormalized.includes('kpicolumn')) {
+    if (isRrcUsersHeader(headerNormalized)) {
       score = Math.min(1, score + 0.08)
     }
-    if (headerNormalized.includes('kpicolumn')) {
+    if (isActiveUsersHeader(headerNormalized)) {
       score *= 0.5
     }
   }
@@ -513,7 +521,7 @@ function detectImportType(headers) {
   const hasLatitudeSector = normalizedHeaders.has('latitudesector')
   const hasTime = normalizedHeaders.has('time')
   const hasTimestamp = normalizedHeaders.has('timestamp') || normalizedHeaders.has('datetime')
-  const hasTrafficVolume = normalizedHeaders.has('kpicolumn')
+  const hasTrafficVolume = [...normalizedHeaders].some(isTrafficVolumeHeader)
 
   if (hasLongitudeSector || hasLatitudeSector) {
     if (hasLongitudeSector) detectionReasons.push('Found longitude_sector header')
@@ -526,7 +534,7 @@ function detectImportType(headers) {
 
   if ((hasTime || hasTimestamp) && hasTrafficVolume) {
     detectionReasons.push(hasTimestamp ? 'Found timestamp header' : 'Found time header')
-    detectionReasons.push('Found kpi_column header')
+    detectionReasons.push('Found traffic volume header')
     return {
       detectedType: IMPORT_TYPE_KPI,
       detectionReasons,
@@ -765,12 +773,15 @@ function resolveKpiCellName(cellName, localCellId, lookup) {
   return String(cellName || '').trim()
 }
 
-function findHeaderByNormalizedName(rows, expectedName) {
+function findHeader(rows, matches) {
   const firstRow = Array.isArray(rows) && rows.length ? rows[0] : null
   if (!firstRow || typeof firstRow !== 'object') return ''
 
-  const header = Object.keys(firstRow).find((key) => normalizeText(key) === normalizeText(expectedName))
-  return header || ''
+  return Object.keys(firstRow).find((key) => matches(normalizeText(key))) || ''
+}
+
+function findHeaderByNormalizedName(rows, expectedName) {
+  return findHeader(rows, (name) => name === normalizeText(expectedName))
 }
 
 function buildRowTimestamp(row, timestampHeader, dateHeader, timeHeader) {
@@ -824,11 +835,11 @@ function applyCsvMapping(payload) {
       : ''
   const canonicalActiveUsersHeader =
     normalizedImportType === IMPORT_TYPE_KPI
-      ? String(findHeaderByNormalizedName(rows, 'kpi_column') || '').trim()
+      ? String(findHeader(rows, isActiveUsersHeader) || '').trim()
       : ''
   const canonicalRrcUsersHeader =
     normalizedImportType === IMPORT_TYPE_KPI
-      ? String(findHeaderByNormalizedName(rows, 'kpi_column') || '').trim()
+      ? String(findHeader(rows, isRrcUsersHeader) || '').trim()
       : ''
   const mappedActiveUsersHeader =
     normalizedImportType === IMPORT_TYPE_KPI ? String(mapping.active_users || '').trim() : ''
