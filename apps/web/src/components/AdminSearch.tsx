@@ -11,6 +11,8 @@ interface AdminSearchProps {
   onOpenCommandPalette?: () => void;
 }
 
+const ADMIN_DATA_MISSING = "Les limites administratives ne sont pas publiées sur ce serveur : recherche par nom indisponible";
+
 function parseCoordinates(query: string): [number, number] | null {
   const parts = query.split(",").map((v) => Number(v.trim()));
   if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
@@ -48,6 +50,16 @@ export function AdminSearch({
     setFeedback("Résultats effacés");
   }
 
+  /** An empty answer means nothing on a server where no boundary is loaded at all. */
+  async function hasAdminData(): Promise<boolean> {
+    try {
+      const response = await fetch(`${apiUrl}/v1/admin/search?q=tunis`);
+      return !response.ok || ((await response.json()) as { results: AdminUnit[] }).results.length > 0;
+    } catch {
+      return true;
+    }
+  }
+
   async function executeCoordinateSearch(lat: number, lon: number) {
     if (lat < 30.0 || lat > 37.8 || lon < 7.0 || lon > 12.0) {
       announce("Les coordonnées sont en dehors de la zone Smart CapEx Tunisie.");
@@ -67,6 +79,12 @@ export function AdminSearch({
       if (requestId !== requestSequence.current) return;
       setSearchResults(payload.results);
       if (payload.results.length === 0) {
+        if (!(await hasAdminData())) {
+          if (requestId !== requestSequence.current) return;
+          onCoordinateFly(lon, lat);
+          announce(ADMIN_DATA_MISSING);
+          return;
+        }
         announce("Les coordonnées sont en dehors de la zone Smart CapEx Tunisie.");
         return;
       }
@@ -96,8 +114,11 @@ export function AdminSearch({
       const payload = (await response.json()) as { results: AdminUnit[] };
       if (requestId !== requestSequence.current) return;
       setSearchResults(payload.results);
-      if (silent) setFeedback(`${payload.results.length} résultat(s) administratif(s)`);
-      else announce(`${payload.results.length} résultat(s) administratif(s)`);
+      const missing = payload.results.length === 0 && !(await hasAdminData());
+      if (requestId !== requestSequence.current) return;
+      const text = missing ? ADMIN_DATA_MISSING : `${payload.results.length} résultat(s) administratif(s)`;
+      if (silent) setFeedback(text);
+      else announce(text);
     } catch (err) {
       if (requestId === requestSequence.current && !silent) {
         announce(err instanceof Error ? err.message : "Recherche impossible");

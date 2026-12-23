@@ -32,9 +32,9 @@ export async function verifySatellitePreflight(satelliteUrl: string): Promise<Sa
       } catch { credibleImage = false; }
     }
     if (!preflight.ok || !credibleImage) {
-      const detail = contentType.includes("json") || contentType.startsWith("text/")
+      const detail = preflight.ok
         ? "La réponse ArcGIS n’est pas une image valide"
-        : `La vérification de l’imagerie a retourné ${preflight.status}`;
+        : `L’imagerie satellite n’est pas disponible sur ce serveur (HTTP ${preflight.status})`;
       throw new Error(preflight.status === 503 ? "Le jeton d’accès ArcGIS n’est pas configuré" : detail);
     }
     payloadBytes = blob?.size ?? 0;

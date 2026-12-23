@@ -2,6 +2,7 @@ import type { Map } from "maplibre-gl";
 import type { OverlayState } from "../types/overlay";
 import { TECHNICAL_VECTOR_FIXTURE } from "../overlay/fixtures";
 import { ADMIN_SELECTION_OVERLAYS } from "../territorialSelection";
+import { PLAN_GROUND } from "./orangeMapPalette";
 import { installBuildingLayers, installTerrainSource } from "./threeD";
 import { addAdminLabelLevel, addInsThematicAdminLevel, addNormalAdminLevel, addSelectionAdminLevel } from "./adminLayers";
 
@@ -27,7 +28,7 @@ export function installBaseLayers(map: Map, options: BaseLayerOptions): void {
   // Neutral geographic context keeps Tunisia legible without erasing its neighbours.
   for (const layer of map.getStyle().layers ?? []) {
     if (layer.type === "background") {
-      map.setPaintProperty(layer.id, "background-color", "#f8fafc");
+      map.setPaintProperty(layer.id, "background-color", PLAN_GROUND);
       map.setPaintProperty(layer.id, "background-opacity", 1);
     }
   }

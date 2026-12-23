@@ -77,6 +77,9 @@ export function orangeMapPalette(mode: MapMode, theme: AppTheme): OrangeMapPalet
   };
 }
 
+/** Ground colour of the Plan basemap, under its own layers. */
+export const PLAN_GROUND = "#f8fafc";
+
 const ADMIN_LEVELS = ["governorate", "delegation", "imada"] as const;
 
 /** Repaints the base map layers that exist; missing layers are skipped. */
@@ -85,10 +88,10 @@ export function applyOrangeMapPalette(map: Map, mode: MapMode, theme: AppTheme):
   const paint = (layer: string, property: string, value: unknown) => {
     if (map.getLayer(layer)) map.setPaintProperty(layer, property, value);
   };
-  if (mode === "territory") {
-    for (const layer of map.getStyle().layers ?? []) {
-      if (layer.type === "background") paint(layer.id, "background-color", palette.background);
-    }
+  // The view that was left may have painted the ground in its own colour.
+  const ground = mode === "territory" ? palette.background : PLAN_GROUND;
+  for (const layer of map.getStyle().layers ?? []) {
+    if (layer.type === "background") paint(layer.id, "background-color", ground);
   }
   paint("territory-canvas-fill", "fill-color", palette.canvas);
   paint("tunisia-mask-fill", "fill-color", palette.mask);

@@ -119,7 +119,7 @@ export function useInsChoropleth({
       }
     }
 
-    if (!insOverlayVisible || !activeInsStyle || !activeLevel || maskState !== "ready") return;
+    if (!insOverlayVisible || !activeInsStyle || !activeLevel || (maskState !== "ready" && maskState !== "unavailable")) return;
 
     if (zoomRange && (currentZoom < zoomRange.min || currentZoom >= zoomRange.max)) {
       setOverlayStates((prev) => ({

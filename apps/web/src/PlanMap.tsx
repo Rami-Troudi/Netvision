@@ -33,7 +33,7 @@ import { installBaseLayers } from "./map/baseLayers";
 import { registerFeatureInteractions } from "./map/featureInteractions";
 import { collectSelectionResults } from "./map/workspaceSelection";
 import { deriveEffectiveOverlayStates } from "./overlay/effectiveStates";
-import { registerSourceLifecycle } from "./map/sourceLifecycle";
+import { MASK_UNAVAILABLE_MESSAGE, registerSourceLifecycle } from "./map/sourceLifecycle";
 import { applyMapFilters } from "./map/applyMapFilters";
 import type { CoverageMode, NetworkFilterState, NetworkSiteFeature } from "./types/network";
 import { DEFAULT_NETWORK_FILTERS } from "./overlay/networkFilters";
@@ -928,10 +928,11 @@ export function PlanMap() {
           if (rings.length === 0) throw new Error("Le masque tunisien ne contient aucun contour national");
           tunisiaRingsRef.current = rings;
         })
-        .catch((error) => {
-          setMaskState("failed");
-          setMapState("failed");
-          setMessage(error instanceof Error ? error.message : "Impossible de charger le masque tunisien");
+        .catch(() => {
+          // The outline is decoration computed from the administrative data. A
+          // server without that data still has a map that works.
+          setMaskState("unavailable");
+          setMessage(MASK_UNAVAILABLE_MESSAGE);
         });
 
       // Initial probes
@@ -1093,11 +1094,11 @@ export function PlanMap() {
 
 
   useEffect(() => {
-    // The engine is usable once the national mask is ready. Basemap failure is
+    // The engine is usable once the national mask is settled. Basemap failure is
     // tracked independently so startup remains fail-closed without leaving the
     // engine state stuck at "loading" forever.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- aggregate shell state follows two independently failing sources
-    if (maskState === "ready" && (contextState === "ready" || contextState === "failed")) setMapState("ready");
+    if ((maskState === "ready" || maskState === "unavailable") && (contextState === "ready" || contextState === "failed")) setMapState("ready");
   }, [contextState, maskState]);
 
   useEffect(() => {

@@ -65,7 +65,7 @@ export function useStartupReadiness({
     setTask("MAP_ENGINE", readinessStatusFromLoadState(engineState), `MapLibre: ${engineState}`);
     setTask("BASEMAP_STYLE", readinessStatusFromLoadState(contextState), basemapLabel);
     setTask("INITIAL_BASEMAP_VIEWPORT", initialBasemapViewportReady ? "READY" : mapState === "ready" ? "LOADING" : "PENDING", initialBasemapViewportReady ? "Vue initiale stabilisée" : "Vue initiale en cours de stabilisation");
-    setTask("TUNISIA_MASK", readinessStatusFromLoadState(maskState), "Masque national");
+    setTask("TUNISIA_MASK", maskState === "unavailable" ? "FAILED_OPTIONAL" : readinessStatusFromLoadState(maskState), "Masque national");
     setTask("DECK_RUNTIME", deckReady ? "READY" : mapState === "ready" ? "LOADING" : "PENDING", deckFirstRenderReady ? "Runtime deck.gl et premier rendu prêts" : "Runtime deck.gl");
     setTask("NETWORK_DATA", networkReadiness.data.status, networkReadiness.data.detail);
     setTask("NETWORK_CLUSTER_SOURCE", networkReadiness.clusterSource.status, networkReadiness.clusterSource.detail);
