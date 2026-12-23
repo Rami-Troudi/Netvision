@@ -56,7 +56,7 @@ describe("imported cells", () => {
   it("gives a name of one or two parts its own site", () => {
     expect(parseCellName("D_1").siteName).toBe("D_1");
     expect(parseCellName("TN-1-S1-L800").siteName).toBe("TN-1-S1-L800");
-    expect(parseCellName("GAB_01_B2")).toEqual({ siteName: "GAB_01", antenna: "b", cellNum: 2 });
+    expect(parseCellName("DEMO_01_B2")).toEqual({ siteName: "DEMO_01", antenna: "b", cellNum: 2 });
   });
 });
 
