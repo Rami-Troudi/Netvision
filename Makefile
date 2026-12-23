@@ -1,4 +1,4 @@
-.PHONY: bootstrap dev dev-stage7 down logs prepare-stage2-data prepare-stage4-data rebuild-stage7 support-bundle observability-status verify verify-fast verify-rebuild verify-launch verify-buildings verify-roads verify-map-foundation verify-stage1 verify-stage2 verify-stage3 verify-stage3-live verify-stage4 verify-full scope-check
+.PHONY: bootstrap dev dev-stage7 down logs prepare-stage2-data prepare-stage4-data rebuild-stage7 support-bundle observability-status verify verify-fast verify-rebuild verify-buildings verify-roads verify-map-foundation verify-stage1 verify-stage2 verify-stage3 verify-stage4 verify-full scope-check
 
 bootstrap:
 	pnpm install --frozen-lockfile
@@ -48,9 +48,6 @@ verify-rebuild:
 	uv run --project apps/api pytest -q apps/api/tests/unit/test_rebuild_contract.py apps/api/tests/unit/test_ins_housing_import.py apps/api/tests/unit/test_population_h3.py apps/api/tests/unit/test_local_morphology.py apps/api/tests/unit/test_stage7_2_foundation.py apps/api/tests/unit/test_stage7_gba_bundle.py apps/api/tests/unit/test_stage7_overture_bundle.py apps/api/tests/unit/test_stage7_overture_roads_bundle.py
 	git diff --check
 
-verify-launch:
-	./scripts/verify-launch.sh
-
 verify-buildings:
 	./scripts/verify-buildings.sh
 
@@ -68,9 +65,6 @@ verify-stage2:
 
 verify-stage3:
 	./scripts/verify-stage3.sh
-
-verify-stage3-live:
-	./scripts/verify-stage3-live.sh
 
 verify-stage4:
 	./scripts/verify-stage4.sh

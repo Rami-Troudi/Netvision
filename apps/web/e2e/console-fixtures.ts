@@ -101,6 +101,10 @@ const LEARNED = {
   ],
 };
 
+export const SYNTHETIC = { dataset_revision: "demo", is_synthetic: true, period_start: DAYS[0], period_end: DAYS[2], name: null, cells: CELLS.length, active: true };
+/** The import service before any file was sent. A test replaces it with its own answers. */
+const IMPORT: Record<string, unknown> = { state: { files: [], ready: false, publish: null, bands: ["L800", "L1800"] }, networks: [SYNTHETIC] };
+
 type Reply = (route: Route) => unknown;
 const V3: Record<string, Reply> = {
   "console/cells": () => ({
@@ -160,6 +164,8 @@ export async function mockApi(page: Page): Promise<MockApi> {
       failures.delete(v3);
       return route.fulfill({ status: 503, json: { detail } });
     }
+    const imported = IMPORT[path.replace("/api/v1/import/", "")];
+    if (imported) return route.fulfill({ json: imported });
     const evidence = EVIDENCE[path.replace("/api/v1/evidence/", "")];
     if (evidence) return route.fulfill({ json: evidence });
     if (!V3[v3]) {

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
 import { ACTIONS, ConsoleData, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, shareNeededText, timelineLabel, type Rules } from "./consoleData";
 import { buildSiteHierarchy, dayProperties } from "./cellModel";
-import { applyCsvMapping, classifyRow, parseTimestamp } from "./dataWorker";
+import { dayDate, explore } from "./explore";
 import { consoleMarkup } from "./markup";
 import { toEnglish } from "./translate";
 
@@ -86,7 +86,7 @@ it("refuses a day of another dataset than the network shown", async () => {
     const data = new ConsoleData("/api");
     await data.loadNetwork();
     expect((await data.loadDay("2026-01-02")).a.load).toBe(50);
-    await expect(data.loadDay("2026-01-01")).rejects.toThrow("changed on the server");
+    await expect(data.loadDay("2026-01-01")).rejects.toThrow("another network was loaded");
   } finally {
     vi.unstubAllGlobals();
   }
@@ -176,32 +176,28 @@ it("translates the reasons for giving no OPEX prediction", () => {
   expect(toEnglish("Pas de prédiction : cette cellule n’a pas les KPI nécessaires.")).toBe("No prediction: this cell lacks the KPIs needed.");
 });
 
-describe("data worker", () => {
+describe("days and sites", () => {
   it("reads the timeline's day-first dates", () => {
     expect(timelineLabel("2026-12-07")).toBe("07-12-2026");
-    expect(parseTimestamp("07-12-2026").getMonth()).toBe(11);
-    expect(parseTimestamp("2026-12-07T10:00:00+01:00").toISOString()).toBe("2026-12-07T09:00:00.000Z");
+    expect(dayDate("07-12-2026").getMonth()).toBe(11);
   });
 
   it("groups cells by the inventory's site and sector", () => {
-    const cell = { site_id: "TN-1", sector: "S1", enodeb_name: "One", place: "Tunis", longitude: 10, latitude: 36 };
-    const sites = buildSiteHierarchy({ a: { ...cell, frequency_band: "L800", cell_fdd_tdd_indication: "4G" }, b: { ...cell, frequency_band: "N3500", cell_fdd_tdd_indication: "5G" } });
+    const cell = { site_id: "TN-1", sector: "S1", site_label: "One", place: "Tunis", longitude: 10, latitude: 36 };
+    const sites = buildSiteHierarchy({ a: { ...cell, frequency_band: "L800", cell_technology: "4G" }, b: { ...cell, frequency_band: "N3500", cell_technology: "5G" } });
     expect(Object.keys(sites)).toEqual(["TN-1"]);
     expect(sites["TN-1"].antennas.S1).toMatchObject({ band: "L800, N3500", type: "4G + 5G" });
   });
 
-  it("calls an imported row congested only when load, throughput and users all cross their limits", () => {
-    const row = { load: 90, throughput: 2000, active_users: 3, cqi: 9, traffic: 90 };
-    expect(classifyRow(row)).toMatchObject({ congestion: true, trafficLossGb: 10 });
-    expect(classifyRow({ ...row, throughput: 4000 }).congestion).toBe(false);
-    expect(classifyRow({ ...row, active_users: 2 }).congestion).toBe(false);
-  });
-
-  it("attaches imported KPIs to the imported cells, one slice per timestamp", () => {
-    const rows = ["10:00", "11:00"].map((h) => ({ cell: "T_1_a1", ts: `01-12-2026 ${h}`, load: "92", thr: "1500", users: "6" }));
-    const out = applyCsvMapping({ rows, importType: "kpi", mapping: { cell_name: "cell", timestamp: "ts", load: "load", throughput: "thr", active_users: "users" }, existingBaseline: { T_1_a1: { localcell_id: "1" } } });
-    expect(out.slices).toHaveLength(2);
-    expect(out.observations.T_1_a1.congested).toBe(true);
+  it("groups the days in the trends", () => {
+    const day = (timestamp: string, congested: number) => ({ timestamp, stats: { congested } });
+    // 7 and 14 December 2026 are Mondays.
+    const days = [day("07-12-2026", 10), day("08-12-2026", 4), day("14-12-2026", 20)] as unknown as Parameters<typeof explore>[0];
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    expect(explore(days, "day", "congested", names)).toMatchObject({ values: [10, 4, 20], total: 34, max: 20, min: 4 });
+    const week = explore(days, "week", "congested", names);
+    expect(week.values[week.labels.indexOf("Mon")]).toBe(15);
+    expect(week.highest).toBe("Mon");
   });
 });
 

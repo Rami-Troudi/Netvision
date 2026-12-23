@@ -8,8 +8,8 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    // The NOC console and its worker are plain browser scripts.
-    files: ["src/noc/*.js"],
+    // The page code is plain browser scripts.
+    files: ["src/noc/**/*.js"],
     languageOptions: {
       globals: Object.fromEntries(
         ["window", "document", "console", "localStorage", "self", "Worker", "URL", "Blob", "FileReader", "MutationObserver", "HTMLElement", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "Event", "ResizeObserver", "TextDecoder", "structuredClone", "AbortController", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame"]

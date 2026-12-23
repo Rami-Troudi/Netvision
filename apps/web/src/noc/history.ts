@@ -3,6 +3,7 @@ import Chart from "chart.js/auto";
 import type { V3CellDetail } from "../radio/v3Model";
 import type { Rules } from "./consoleData";
 import { byId, h, type ConsoleHost } from "./host";
+import { decimal, locale, percent, t } from "./text";
 
 export type Metric = "load" | "throughput" | "users";
 type Series = V3CellDetail["series"];
@@ -17,13 +18,13 @@ export interface HistoryView {
 }
 
 export function historyView(series: Series, metric: Metric, technology: string, rules: Rules): HistoryView {
-  if (metric === "load") return { label: "PRB load", unit: "%", values: series.map((d) => d.prb), threshold: rules.prb_congested, bad: "above" };
-  if (metric === "users") return { label: "Active users", unit: "", values: series.map((d) => d.users), threshold: rules.users_high, bad: "above" };
+  if (metric === "load") return { label: t("PRB load"), unit: percent(0).slice(1), values: series.map((d) => d.prb), threshold: rules.prb_congested, bad: "above" };
+  if (metric === "users") return { label: t("Active users"), unit: "", values: series.map((d) => d.users), threshold: rules.users_high, bad: "above" };
   const low = rules.throughput_low_kbps[technology] ?? rules.throughput_low_kbps["4G"];
-  return { label: "Throughput", unit: " Mbps", values: series.map((d) => (d.throughput_kbps === null ? null : d.throughput_kbps / 1000)), threshold: low / 1000, bad: "below" };
+  return { label: t("Throughput"), unit: " Mbps", values: series.map((d) => (d.throughput_kbps === null ? null : d.throughput_kbps / 1000)), threshold: low / 1000, bad: "below" };
 }
 
-const METRICS: Array<[Metric, string]> = [["load", "Load"], ["throughput", "Throughput"], ["users", "Users"]];
+const METRICS: Array<[Metric, string]> = [["load", t("Load")], ["throughput", t("Throughput")], ["users", t("Users")]];
 
 export class CellHistory {
   private readonly root = byId("cell-history");
@@ -45,43 +46,41 @@ export class CellHistory {
     this.chart?.destroy();
     this.chart = null;
     this.redraw = null;
-    if (!key || this.host.imported()) {
+    if (!key) {
       this.root.replaceChildren();
       return;
     }
-    const title = h("h3", {}, key);
-    this.root.replaceChildren(title, h("div", { class: "history-note" }, "Loading history…"));
+    this.root.replaceChildren(h("div", { class: "history-note" }, t("Loading history…")));
     try {
       const detail = await this.host.api.detail(key);
       const rules = this.host.api.thresholds;
       if (request !== this.request || !rules) return;
-      if (!detail.series.length) this.root.replaceChildren(title, h("div", { class: "history-note" }, "No daily measurement for this cell."));
-      else this.render(title, detail, rules);
+      if (!detail.series.length) this.root.replaceChildren(h("div", { class: "history-note" }, t("No daily measurement for this cell.")));
+      else this.render(detail, rules);
     } catch (err) {
-      if (request === this.request) this.root.replaceChildren(title, h("div", { class: "history-note" }, `History unavailable: ${(err as Error).message}`));
+      if (request === this.request) this.root.replaceChildren(h("div", { class: "history-note" }, t("History unavailable: {0}", (err as Error).message)));
     }
   }
 
-  private render(title: HTMLElement, detail: V3CellDetail, rules: Rules) {
+  private render(detail: V3CellDetail, rules: Rules) {
     const { series } = detail;
     const note = h("div", { class: "history-note" });
     const canvas = h("canvas", { role: "img" });
     const tabs = METRICS.map(([metric, label]) => h("button", { type: "button", class: "toggle-btn", onclick: () => { this.metric = metric; draw(); } }, label));
     const days = series.filter((d) => d.congested).length;
     this.root.replaceChildren(
-      title,
-      h("div", { class: "history-days" }, h("strong", {}, `${days} of ${series.length}`), " days congested"),
-      h("div", { class: "toggle-group", role: "group", "aria-label": "History metric" }, ...tabs),
+      h("div", { class: "history-days" }, h("strong", {}, t("{0} of {1}", days, series.length)), ` ${t("days congested")}`),
+      h("div", { class: "toggle-group", role: "group", "aria-label": t("Figure shown") }, ...tabs),
       h("div", { class: "history-chart" }, canvas),
       note,
     );
     const draw = () => {
       const view = historyView(series, this.metric, detail.config.technology, rules);
-      const limit = `${view.threshold}${view.unit}`;
+      const limit = `${view.threshold.toLocaleString(locale)}${view.unit}`;
       tabs.forEach((tab, i) => { tab.classList.toggle("active", METRICS[i][0] === this.metric); tab.setAttribute("aria-pressed", String(METRICS[i][0] === this.metric)); });
-      note.replaceChildren(h("span", { class: "key-congested" }), "Congested day", h("span", { class: "key-limit" }), `Threshold ${limit}`);
+      note.replaceChildren(h("span", { class: "key-limit" }), t("Dashed line: {0} limit", limit));
       const seen = view.values.filter((v): v is number => v !== null);
-      canvas.setAttribute("aria-label", !seen.length ? `${view.label}: not measured.` : `${view.label} per day over ${series.length} days, from ${Math.min(...seen).toFixed(1)} to ${Math.max(...seen).toFixed(1)}${view.unit}. ${days} days congested.`);
+      canvas.setAttribute("aria-label", !seen.length ? t("{0}: not measured.", view.label) : t("{0} per day over {1} days, from {2} to {3}. {4} days congested.", view.label, series.length, decimal(Math.min(...seen)), decimal(Math.max(...seen)) + view.unit, days));
       const now = this.host.day();
       this.chart?.destroy();
       this.chart = new Chart(canvas, {
@@ -102,7 +101,7 @@ export class CellHistory {
             legend: { display: false },
             tooltip: {
               filter: (item) => item.datasetIndex === 0,
-              callbacks: { label: (item) => `${view.label}: ${item.raw === null ? "no data" : Number(item.raw).toFixed(1) + view.unit}${series[item.dataIndex].congested ? " (congested)" : ""}` },
+              callbacks: { label: (item) => `${view.label}: ${item.raw === null ? t("no data") : decimal(Number(item.raw)) + view.unit}${series[item.dataIndex].congested ? ` (${t("congested")})` : ""}` },
             },
           },
           scales: {

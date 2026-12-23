@@ -1,12 +1,8 @@
-// The site tree and the state of each cell on the day shown. These run on the
-// page: for the whole network, copying the data to the worker and back took
-// several times longer than the work itself.
+// The site tree and the state of each cell on the day shown.
 import type { BaselineCell, Observation } from "./consoleData";
-import { parseCellName } from "./importShared";
 
 export interface SiteCell {
   cellName: string;
-  cellNum: number;
   frequency_band: string;
   type: string;
   localcell_id: string;
@@ -15,7 +11,7 @@ export interface SiteCell {
 
 export interface SiteTree {
   name: string;
-  enodeb_name: string;
+  site_label: string;
   place: string;
   longitude: number;
   latitude: number;
@@ -26,24 +22,23 @@ export function buildSiteHierarchy(baseline: Record<string, Partial<BaselineCell
   const hierarchy: Record<string, SiteTree> = {};
   for (const [cellName, cell] of Object.entries(baseline || {})) {
     const info = cell as BaselineCell;
-    const parsed = parseCellName(cellName);
-    const siteName = info.site_id || parsed.siteName;
-    const antenna = info.sector || parsed.antenna;
-    const type = info.cell_fdd_tdd_indication || "FDD";
+    const siteName = info.site_id || cellName;
+    const antenna = info.sector || "";
+    const type = info.cell_technology || "FDD";
     const site = (hierarchy[siteName] ??= {
       name: siteName,
-      enodeb_name: info.enodeb_name,
+      site_label: info.site_label,
       place: info.place || "",
       longitude: info.longitude,
       latitude: info.latitude,
       antennas: {},
     });
     const sector = (site.antennas[antenna] ??= { id: antenna, azimuth: info.azimuth, band: info.frequency_band, type, cells: [] });
-    sector.cells.push({ cellName, cellNum: parsed.cellNum, frequency_band: info.frequency_band, type, localcell_id: info.localcell_id, azimuth: info.azimuth });
+    sector.cells.push({ cellName, frequency_band: info.frequency_band, type, localcell_id: info.localcell_id, azimuth: info.azimuth });
   }
   for (const site of Object.values(hierarchy)) {
     for (const antenna of Object.values(site.antennas)) {
-      antenna.cells.sort((left, right) => left.cellNum - right.cellNum || left.cellName.localeCompare(right.cellName));
+      antenna.cells.sort((left, right) => left.cellName.localeCompare(right.cellName));
       antenna.type = [...new Set(antenna.cells.map((cell) => cell.type))].join(" + ");
       antenna.band = [...new Set(antenna.cells.map((cell) => cell.frequency_band))].join(", ");
     }
@@ -51,7 +46,6 @@ export function buildSiteHierarchy(baseline: Record<string, Partial<BaselineCell
   return hierarchy;
 }
 
-/** An observation from the API, or from an imported file with its own KPI names. */
 type DayObservation = Partial<Observation> & Record<string, unknown>;
 
 function cellStatus(obs: DayObservation | null | undefined, cqiThreshold: number): string {

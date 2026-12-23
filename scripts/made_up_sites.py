@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTLINES = ROOT / "apps" / "web" / "src" / "assets" / "tunisiaGeography.ts"
+OUTLINES = ROOT / "scripts" / "data" / "tunisiaGeography.ts"
 POPULATION = ROOT / "data" / "ins" / "rgph_delegation_population.csv"
 
 # The outlines are Web Mercator drawings (x = X0 + SCALE * lon, y = Y0 - SCALE * lat).

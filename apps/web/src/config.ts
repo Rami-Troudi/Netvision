@@ -5,7 +5,6 @@ export interface RuntimeConfig {
   satelliteUrl: string;
   /** MapLibre style for the Plan basemap: a same-origin path (self-hosted) or an https URL. */
   basemapStyleUrl: string;
-  diagnosticEnabled: boolean;
 }
 
 export const DEFAULT_BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -17,11 +16,6 @@ function basemapStyleUrl(value: string | undefined): string {
   if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
   if (candidate.startsWith("https://")) return candidate;
   throw new Error("basemapStyleUrl must be a same-origin absolute path or an https URL");
-}
-
-/** True when the Plan basemap is served by this Smart CapEx host (no third-party requests). */
-export function isSelfHostedBasemap(styleUrl: string): boolean {
-  return styleUrl.startsWith("/") && !styleUrl.startsWith("//");
 }
 
 function sameOriginPath(value: string, name: string): string {
@@ -48,6 +42,5 @@ export function getRuntimeConfig(): RuntimeConfig {
       "satelliteUrl",
     ),
     basemapStyleUrl: basemapStyleUrl(config.basemapStyleUrl ?? import.meta.env.VITE_BASEMAP_STYLE_URL),
-    diagnosticEnabled: config.diagnosticEnabled ?? import.meta.env.DEV,
   };
 }

@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "data/stage2/provisional/governorates.geojson"
-OUTPUT = ROOT / "apps/web/src/assets/tunisiaGeography.ts"
+OUTPUT = ROOT / "scripts/data/tunisiaGeography.ts"
 WIDTH = 400.0
 HEIGHT = 850.0
 PADDING = 20.0

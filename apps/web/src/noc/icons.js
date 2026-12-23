@@ -20,6 +20,7 @@ const P = {
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>',
     trending_up: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
     trending_down: '<path d="M3 7l6 6 4-4 8 8M15 17h6v-6"/>',
+    check: '<path d="M4 12l6 6L20 6"/>',
     check_circle: '<circle cx="12" cy="12" r="9"/><path d="M7.5 12.5l3 3 6-7"/>',
     speed: '<path d="M4 18a9 9 0 1 1 16 0M12 14l4-5"/><circle cx="12" cy="14" r="1.4"/>',
     assessment: '<path d="M4 4h16v16H4zM8 16v-4M12 16V8M16 16v-6"/>',

@@ -42,8 +42,5 @@ MARTIN_BASE_URL="http://localhost:3000" \
 uv run --project apps/api pytest -q \
   apps/api/tests/integration/test_operational_sites.py
 
-# Stage 4 adds the complete Plan/evidence/deck.gl browser suite beyond the
-# targeted Stage 3 satellite regressions.
-pnpm --filter @smart-capex/web test:e2e
 
 echo "Stage 4 verification: PASS"

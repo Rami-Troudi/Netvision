@@ -5,23 +5,24 @@ import { distanceMeters, formatArea, formatDistance, pathDistanceMeters, polygon
 import { insideRing, shapeRing, type LngLat, type SelectShape } from "./geo";
 import { byId, h, setGeoJson, type ConsoleHost } from "./host";
 import { closePopovers, mapStatus } from "./panels";
+import { plural, t } from "./text";
 import type { CellFacts } from "./network";
 
 export type Tool = "distance" | "area" | SelectShape;
 
 const HELP: Record<Tool, string> = {
-  distance: "Click each point. Double-click or Enter to finish.",
-  area: "Click each corner. Double-click or Enter to finish.",
-  rectangle: "Click two opposite corners.",
-  polygon: "Click each corner. Double-click or Enter to finish.",
-  radius: "Click the center, then the edge.",
+  distance: t("Click each point. Double-click or Enter to finish."),
+  area: t("Click each corner. Double-click or Enter to finish."),
+  rectangle: t("Click two opposite corners."),
+  polygon: t("Click each corner. Double-click or Enter to finish."),
+  radius: t("Click the center, then the edge."),
 };
 const isSelect = (tool: Tool): tool is SelectShape => tool === "rectangle" || tool === "polygon" || tool === "radius";
 
 export function reading(tool: Tool, points: LngLat[]): string {
   if (tool === "distance") return points.length > 1 ? formatDistance(pathDistanceMeters(points)) : "";
-  if (tool === "area") return points.length > 2 ? `${formatArea(polygonAreaSquareMeters(points))}, perimeter ${formatDistance(pathDistanceMeters([...points, points[0]]))}` : "";
-  if (tool === "radius") return points.length > 1 ? `Radius ${formatDistance(distanceMeters(points[0], points[1]))}` : "";
+  if (tool === "area") return points.length > 2 ? t("{0}, perimeter {1}", formatArea(polygonAreaSquareMeters(points)), formatDistance(pathDistanceMeters([...points, points[0]]))) : "";
+  if (tool === "radius") return points.length > 1 ? t("Radius {0}", formatDistance(distanceMeters(points[0], points[1]))) : "";
   return "";
 }
 
@@ -80,7 +81,7 @@ export class MapTools {
     const { tool } = this;
     if (!this.drawing || !tool) return;
     const enough = tool === "distance" || tool === "rectangle" || tool === "radius" ? 2 : 3;
-    if (this.points.length < enough) return this.host.notify(`Add at least ${enough} points first.`);
+    if (this.points.length < enough) return this.host.notify(t("Add at least {0} points first.", enough));
     this.drawing = false;
     this.cursor = null;
     this.host.map.getCanvas().style.cursor = "";
@@ -90,10 +91,10 @@ export class MapTools {
     const cells = ring ? insideRing(this.host.filteredCells(), ring) : [];
     if (!cells.length) {
       this.clear();
-      this.host.notify("No visible cell inside this shape.");
+      this.host.notify(t("No visible cell inside this shape."));
       return;
     }
-    this.onSelect(cells, `Selection: ${cells.length.toLocaleString("en-US")} cell${cells.length > 1 ? "s" : ""}`);
+    this.onSelect(cells, plural(cells.length, "Selection: {0} cell", "Selection: {0} cells"));
   }
 
   /** True when there was something to cancel. */
@@ -137,9 +138,9 @@ export class MapTools {
     const value = reading(tool, points);
     mapStatus(
       "tool",
-      h("strong", {}, value || (isSelect(tool) ? "Select cells" : "Measure")),
+      h("strong", {}, value || (isSelect(tool) ? t("Select cells") : t("Measure"))),
       ...(this.drawing ? [h("span", {}, HELP[tool])] : []),
-      h("button", { type: "button", class: "link-btn", onclick: () => this.clear() }, this.drawing ? "Cancel" : "Clear"),
+      h("button", { type: "button", class: "link-btn", onclick: () => this.clear() }, this.drawing ? t("Cancel") : t("Clear")),
     );
   }
 }

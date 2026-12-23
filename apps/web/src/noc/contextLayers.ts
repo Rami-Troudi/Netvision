@@ -3,50 +3,51 @@
 // relief. Only what the server has is offered; the rest is named in one line.
 import type { ExpressionSpecification, Map as MapLibreMap } from "maplibre-gl";
 import { addInsThematicAdminLevel } from "../map/adminLayers";
-import { buildInsFillExpression, hasInsValue } from "../map/insStyle";
+import { buildInsFillExpression, hasInsValue, INS_PALETTES } from "../map/insStyle";
 import { addRasterOverlay, RASTER_STACK_CONFIG, resolveRasterTileRequest } from "../map/rasterLayers";
 import { installRoadLayers, ROAD_CASING_LAYER_IDS, ROAD_LABEL_LAYER_IDS, ROAD_LINE_LAYER_IDS, setRoadVisibility } from "../map/roads";
-import { INS_PALETTES } from "../i18n";
 import type { AdminLevel } from "../types/admin";
 import type { InsIndicator, InsValuesData, PopulationDotMetadata, RasterEvidenceSummary, RoadEvidenceMetadata } from "../types/overlay";
+import { LEVEL_NAMES } from "./areaIndex";
 import type { Areas } from "./areas";
 import { byId, fetchJson, h, showLayer, type ConsoleHost } from "./host";
+import { censusName } from "./censusNames";
 import { compact } from "./network";
+import { count, percent, t } from "./text";
 
 /** Share of congested cells: one hue, light to dark. */
 export const RATE_STEPS = [
   { from: 0, color: "#F2F2F2", label: "0%" },
-  { from: 0.01, color: "#F9D9CF", label: "under 2%" },
-  { from: 2, color: "#EFA48F", label: "2 to 5%" },
-  { from: 5, color: "#DE6B4B", label: "5 to 10%" },
-  { from: 10, color: "#A32C0B", label: "10% and more" },
+  { from: 0.01, color: "#F9D9CF", label: t("under 2%") },
+  { from: 2, color: "#EFA48F", label: t("2 to 5%") },
+  { from: 5, color: "#DE6B4B", label: t("5 to 10%") },
+  { from: 10, color: "#A32C0B", label: t("10% and more") },
 ];
 export const rateColor = (rate: number) => RATE_STEPS.reduce((color, step) => (rate >= step.from ? step.color : color), RATE_STEPS[0].color);
 
 /** The API adds the source or a French name in brackets; the year is on its own line. */
-export const insLabel = (label: string) => label.replace(/\s*\((?:RGPH|Taux|Ménages|Logements|Part)[^)]*\)/g, "");
-export const insValue = (value: number, unit: string) => (unit === "ratio" ? `${(value * 100).toFixed(1)}%` : compact(value));
+export const insValue = (value: number, unit: string) => (unit === "ratio" ? percent(value * 100, 1) : compact(value));
 
 /** Which area level carries the congestion colours at a zoom. */
 export const rateLevel = (zoom: number): AdminLevel => (zoom < 7.5 ? "governorate" : zoom < 10.5 ? "delegation" : "imada");
 
 const RASTER_NAMES: Record<string, string> = {
-  "ins-constrained-pop-2024": "Population grid (INS 2024)",
-  "ghsl-pop-2025": "Population grid (GHS-POP)",
-  "ghsl-builts-2025": "Built-up surface",
-  "ghsl-smod-2025": "Degree of urbanization",
-  "esa-worldcover-2021": "Land cover",
-  elevation_m: "Elevation",
-  slope_degrees: "Slope",
-  local_relief_m: "Local relief",
-  riley_tri_m: "Terrain ruggedness",
+  "ins-constrained-pop-2024": t("Population grid (INS 2024)"),
+  "ghsl-pop-2025": t("Population grid (GHS-POP)"),
+  "ghsl-builts-2025": t("Built-up surface"),
+  "ghsl-smod-2025": t("Degree of urbanization"),
+  "esa-worldcover-2021": t("Land cover"),
+  elevation_m: t("Elevation"),
+  slope_degrees: t("Slope"),
+  local_relief_m: t("Local relief"),
+  riley_tri_m: t("Terrain ruggedness"),
 };
 const HIDDEN_RASTERS = new Set(["copernicus-hillshade", "copernicus-terrain-rgb", "technical-raster-fixture"]);
 const rasterKey = (r: RasterEvidenceSummary) => (r as { representation_id?: string | null }).representation_id || r.overlay_id;
 
 const CLASSES: Record<string, Record<string, string>> = {
-  "esa-worldcover-2021": { 10: "Trees", 20: "Shrubs", 30: "Grass", 40: "Crops", 50: "Built-up", 60: "Bare or sparse", 80: "Water", 90: "Wetland" },
-  "ghsl-smod-2025": { 30: "Urban center", 23: "Dense cluster", 22: "Semi-dense cluster", 21: "Suburban", 13: "Rural cluster", 12: "Low density rural", 11: "Very low density", 10: "Water" },
+  "esa-worldcover-2021": { 10: t("Trees"), 20: t("Shrubs"), 30: t("Grass"), 40: t("Crops"), 50: t("Built-up"), 60: t("Bare or sparse"), 80: t("Water"), 90: t("Wetland") },
+  "ghsl-smod-2025": { 30: t("Urban center"), 23: t("Dense cluster"), 22: t("Semi-dense cluster"), 21: t("Suburban"), 13: t("Rural cluster"), 12: t("Low density rural"), 11: t("Very low density"), 10: t("Water") },
 };
 /** Steps shown in the legend for the raster server's named colour maps. */
 const RAMPS: Record<string, string[]> = {
@@ -134,27 +135,27 @@ export class ContextLayers {
     const name = (r: RasterEvidenceSummary) => RASTER_NAMES[rasterKey(r)] ?? r.name;
     const option = (value: string, text: string) => h("option", { value }, text);
     byId("context-surface").replaceChildren(
-      option("", "Nothing"),
-      ...(areaData ? [option("congestion", "Congested cells by area")] : []),
-      ...(areaData && this.indicators.length ? [option("ins", "Census indicator (INS)")] : []),
+      option("", t("Nothing")),
+      ...(areaData ? [option("congestion", t("Congested cells by area"))] : []),
+      ...(areaData && this.indicators.length ? [option("ins", t("Census indicator (INS)"))] : []),
       ...surfaces.filter((r) => r.status === "available").map((r) => option(r.artifact_id, name(r))),
     );
-    byId("context-indicator").replaceChildren(...this.indicators.map((i) => option(i.id, insLabel(i.label))));
+    byId("context-indicator").replaceChildren(...this.indicators.map((i) => option(i.id, censusName(i))));
     byId("boundary-field").hidden = !areaData;
     const has: Record<Toggle, boolean> = { population: Boolean(this.dots), roads: Boolean(this.roads), buildings: this.buildingsAvailable, relief: Boolean(this.hillshade) };
     (Object.keys(has) as Toggle[]).forEach((key) => {
       (byId(`context-${key}`).closest("label") as HTMLElement).hidden = !has[key];
     });
     const missing = [
-      ...(areaData ? [] : ["boundaries"]),
-      ...(this.indicators.length ? [] : ["census indicators"]),
-      ...(has.population ? [] : ["population dots"]),
-      ...(has.roads ? [] : ["roads"]),
-      ...(has.buildings ? [] : ["buildings"]),
-      ...(has.relief ? [] : ["relief shading"]),
+      ...(areaData ? [] : [t("boundaries")]),
+      ...(this.indicators.length ? [] : [t("census indicators")]),
+      ...(has.population ? [] : [t("population dots")]),
+      ...(has.roads ? [] : [t("roads")]),
+      ...(has.buildings ? [] : [t("buildings")]),
+      ...(has.relief ? [] : [t("relief shading")]),
       ...surfaces.filter((r) => r.status !== "available" && rasterKey(r) in RASTER_NAMES).map((r) => name(r).replace(/^./, (c) => c.toLowerCase())),
     ];
-    byId("context-missing").textContent = missing.length ? `Not on this server: ${missing.join(", ")}.` : "";
+    byId("context-missing").textContent = missing.length ? t("Not on this server: {0}.", missing.join(", ")) : "";
     this.syncInputs();
   }
 
@@ -183,7 +184,7 @@ export class ContextLayers {
     try {
       this.values.set(indicator, await fetchJson<InsValuesData>(`${this.host.runtime.apiUrl}/v1/evidence/ins/indicators/${indicator}/values`));
     } catch (err) {
-      this.loadError = `This indicator could not be loaded (${(err as Error).message}).`;
+      this.loadError = t("This indicator could not be loaded ({0}).", (err as Error).message);
     }
     if (request === this.request) this.draw();
   }
@@ -283,7 +284,7 @@ export class ContextLayers {
     const kind = CLASSES[raster.overlay_id] ? "categorical" : "continuous";
     const request = resolveRasterTileRequest(raster.overlay_id, { name: raster.name, legend: { kind } }, stackConfig, raster, true);
     if (!request.ok) {
-      this.host.notify("This layer has no valid colors on the server.", "error");
+      this.host.notify(t("This layer has no valid colors on the server."), "error");
       return;
     }
     addRasterOverlay(map, {
@@ -297,18 +298,18 @@ export class ContextLayers {
     const ins = this.state.surface === "ins" ? this.values.get(this.state.indicator) : undefined;
     if (!ins || !hasInsValue(ins.values, code)) return null;
     const bare = code.replace(/^TN/, "");
-    return `${insLabel(ins.indicator.label)}: ${insValue(ins.values[bare] ?? ins.values[`TN${bare}`], ins.unit)}`;
+    return `${censusName(ins.indicator)}: ${insValue(ins.values[bare] ?? ins.values[`TN${bare}`], ins.unit)}`;
   }
 
   names(): string[] {
     const { state } = this;
     const surface = byId<HTMLSelectElement>("context-surface").selectedOptions[0];
     return [
-      ...(state.surface ? [state.surface === "ins" ? byId<HTMLSelectElement>("context-indicator").selectedOptions[0]?.textContent ?? "Census" : surface?.textContent ?? ""] : []),
-      ...(state.population ? ["Population dots"] : []),
-      ...(state.roads ? ["Roads"] : []),
-      ...(state.buildings ? ["Buildings"] : []),
-      ...(state.relief ? ["Relief shading"] : []),
+      ...(state.surface ? [state.surface === "ins" ? byId<HTMLSelectElement>("context-indicator").selectedOptions[0]?.textContent ?? t("Census indicator") : surface?.textContent ?? ""] : []),
+      ...(state.population ? [t("Population dots")] : []),
+      ...(state.roads ? [t("Roads")] : []),
+      ...(state.buildings ? [t("Buildings")] : []),
+      ...(state.relief ? [t("Relief shading")] : []),
     ];
   }
 
@@ -322,24 +323,24 @@ export class ContextLayers {
     const sections: Node[] = [];
 
     if (state.surface === "congestion") {
-      sections.push(section(`Congested cells per ${rateLevel(zoom)}`, list(...RATE_STEPS.map((s) => swatch(s.color, s.label)))));
+      sections.push(section(t("Congested cells per {0}", LEVEL_NAMES[rateLevel(zoom)].toLowerCase()), list(...RATE_STEPS.map((s) => swatch(s.color, s.label)))));
     } else if (state.surface === "ins") {
       const ins = this.values.get(state.indicator);
       if (ins) {
         const palette = INS_PALETTES[ins.indicator.id];
-        const steps = ins.legend_breaks.map((b, i) => swatch(palette?.[i] ?? b.color, b.max === null ? `${insValue(b.min, ins.unit)} and more` : `${insValue(b.min, ins.unit)} to ${insValue(b.max, ins.unit)}`));
+        const steps = ins.legend_breaks.map((b, i) => swatch(palette?.[i] ?? b.color, b.max === null ? t("{0} and more", insValue(b.min, ins.unit)) : t("{0} to {1}", insValue(b.min, ins.unit), insValue(b.max, ins.unit))));
         const tooFar = ins.source_admin_level !== "governorate" && zoom < 5;
-        sections.push(section(insLabel(ins.indicator.label), list(...steps), note(tooFar ? "Zoom in to see this layer." : `INS ${ins.reference_year}, per ${ins.source_admin_level}`)));
-      } else sections.push(section("Census indicator", note(this.loadError || "Loading…")));
+        sections.push(section(censusName(ins.indicator), list(...steps), note(tooFar ? t("Zoom in to see this layer.") : t("INS {0}, per {1}", ins.reference_year, LEVEL_NAMES[ins.source_admin_level].toLowerCase()))));
+      } else sections.push(section(t("Census indicator"), note(this.loadError || t("Loading…"))));
     } else if (state.surface) {
       const raster = this.rasters.find((r) => r.artifact_id === state.surface);
-      if (raster) sections.push(section(RASTER_NAMES[rasterKey(raster)] ?? raster.name, zoom < (raster.display_zoom_range?.[0] ?? 0) ? note("Zoom in to see this layer.") : null, ...this.rasterLegend(raster, swatch, list)));
+      if (raster) sections.push(section(RASTER_NAMES[rasterKey(raster)] ?? raster.name, zoom < (raster.display_zoom_range?.[0] ?? 0) ? note(t("Zoom in to see this layer.")) : null, ...this.rasterLegend(raster, swatch, list)));
     }
     const extras: Node[] = [];
-    if (state.population) extras.push(swatch("#085EBD", zoom < (this.dots?.min_zoom ?? 0) ? "Population (zoom in)" : `1 dot = ${DOTS.find((d) => zoom < d.max)?.people.toLocaleString("en-US")} people`, "legend-dot"));
-    if (state.roads) extras.push(swatch("#EA580C", "Motorway", "legend-line"), swatch("#FBBF24", "Main road", "legend-line"), swatch("#94A3B8", "Other road", "legend-line"));
-    if (state.buildings) extras.push(swatch("#8C8C8C", zoom < 15 ? "Buildings (zoom in)" : "Building"));
-    if (extras.length) sections.push(section("Context", list(...extras)));
+    if (state.population) extras.push(swatch("#085EBD", zoom < (this.dots?.min_zoom ?? 0) ? t("Population (zoom in)") : t("1 dot = {0} people", count(DOTS.find((d) => zoom < d.max)?.people ?? 0)), "legend-dot"));
+    if (state.roads) extras.push(swatch("#EA580C", t("Motorway"), "legend-line"), swatch("#FBBF24", t("Main road"), "legend-line"), swatch("#94A3B8", t("Other road"), "legend-line"));
+    if (state.buildings) extras.push(swatch("#8C8C8C", zoom < 15 ? t("Buildings (zoom in)") : t("Building")));
+    if (extras.length) sections.push(section(t("Context"), list(...extras)));
     byId("context-legend").replaceChildren(...sections);
   }
 

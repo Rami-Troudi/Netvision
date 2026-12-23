@@ -3,6 +3,7 @@ import type { BoundaryMode } from "./areas";
 import type { ContextState } from "./contextLayers";
 import { byId, h, icon, type ConsoleHost, type ConsoleView } from "./host";
 import { closePopovers } from "./panels";
+import { t } from "./text";
 
 const KEY = "netvision.saved-views.v1";
 const LIMIT = 30;
@@ -48,7 +49,7 @@ export class SavedViews {
       const { map } = host;
       const { lng, lat } = map.getCenter();
       const camera = { center: [lng, lat] as [number, number], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
-      if (this.store(withView(this.views, { name, camera, console: host.view(), ...read() }))) host.notify(`View "${name}" saved in this browser.`, "success");
+      if (this.store(withView(this.views, { name, camera, console: host.view(), ...read() }))) host.notify(t("View “{0}” saved in this browser.", name), "success");
       input.value = "";
     });
   }
@@ -69,7 +70,7 @@ export class SavedViews {
     try {
       localStorage.setItem(KEY, JSON.stringify(views));
     } catch {
-      this.host.notify("This browser does not allow saving views.", "error");
+      this.host.notify(t("This browser does not allow saving views."), "error");
       return false;
     }
     this.views = views;
@@ -80,8 +81,8 @@ export class SavedViews {
   private render() {
     byId("view-list").replaceChildren(...(this.views.length ? this.views.map((view) => h("div", { class: "view-row" },
       h("button", { type: "button", class: "menu-item", onclick: () => void this.open(view) }, view.name),
-      h("button", { type: "button", class: "view-delete", title: `Delete ${view.name}`, "aria-label": `Delete ${view.name}`, onclick: () => { this.store(this.views.filter((v) => v !== view)); byId("view-name").focus(); } }, icon("close")),
-    )) : [h("div", { class: "menu-note" }, "No saved view yet.")]));
+      h("button", { type: "button", class: "view-delete", title: t("Delete {0}", view.name), "aria-label": t("Delete {0}", view.name), onclick: () => { this.store(this.views.filter((v) => v !== view)); byId("view-name").focus(); } }, icon("close")),
+    )) : [h("div", { class: "menu-note" }, t("No saved view yet."))]));
   }
 
   private async open(view: SavedView) {
@@ -89,7 +90,7 @@ export class SavedViews {
     try {
       await this.apply(view);
     } catch (err) {
-      this.host.notify(`The view could not be opened: ${(err as Error).message}`, "error");
+      this.host.notify(t("The view could not be opened: {0}", (err as Error).message), "error");
     }
   }
 }

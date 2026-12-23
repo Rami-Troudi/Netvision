@@ -31,7 +31,6 @@ export interface ConsoleHost {
   selectedCell(): string | null;
   day(): string;
   dayLabel(): string;
-  imported(): boolean;
   sites(): Array<{ id: string; name: string; place: string; lon: number; lat: number }>;
   view(): ConsoleView;
   applyView(view: ConsoleView): Promise<void>;

@@ -55,7 +55,3 @@ export function writeSatellitePreflight(
   storage?.setItem(STORAGE_KEY, JSON.stringify(stored));
   return stored;
 }
-
-export function clearSatellitePreflight(storage: Storage | null = getSessionStorage()): void {
-  storage?.removeItem(STORAGE_KEY);
-}

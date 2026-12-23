@@ -1,15 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type maplibregl from "maplibre-gl";
-import {
-  getTerrainTileUrl,
-  installTerrainSource,
-  enableTerrain,
-  disableTerrain,
-  isTerrainActive,
-  TERRAIN_SOURCE_ID,
-  TERRAIN_BOUNDS,
-  DEFAULT_TERRAIN_ARTIFACT_ID,
-} from "./terrain";
+import { getTerrainTileUrl, installTerrainSource, enableTerrain, disableTerrain, TERRAIN_SOURCE_ID, TERRAIN_BOUNDS, DEFAULT_TERRAIN_ARTIFACT_ID } from "./terrain";
 import {
   installBuildingExtrusionLayer,
   syncBuildingLayersForMode,
@@ -18,12 +9,6 @@ import {
   BUILDING_LINE_LAYER_ID,
 } from "./buildings3d";
 import { transitionTo3D, transitionTo2D } from "./camera3d";
-import {
-  encodeMapLink,
-  decodeMapLink,
-  recoverWorkspace,
-  WORKSPACE_SCHEMA_VERSION,
-} from "../../workspace/persistence";
 
 describe("3D Terrain Module", () => {
   it("generates correct Terrain-RGB tile URL", () => {
@@ -34,7 +19,9 @@ describe("3D Terrain Module", () => {
     const customUrl = getTerrainTileUrl("http://custom-raster:8001");
     expect(customUrl).toBe(`http://custom-raster:8001/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?artifact=${DEFAULT_TERRAIN_ARTIFACT_ID}&resampling=nearest`);
   });
+});
 
+describe("Terrain", () => {
   it("installs and enables terrain on MapLibre map", () => {
     const sources: Record<string, unknown> = {};
     let currentTerrain: unknown = null;
@@ -63,7 +50,6 @@ describe("3D Terrain Module", () => {
       source: TERRAIN_SOURCE_ID,
       exaggeration: 1.2,
     });
-    expect(isTerrainActive(mockMap)).toBe(true);
 
     disableTerrain(mockMap);
     expect(mockMap.setTerrain).toHaveBeenCalledWith(null);
@@ -159,52 +145,5 @@ describe("3D Camera Controller", () => {
       duration: 500,
       essential: true,
     });
-  });
-});
-
-describe("3D Workspace & Saved Views Persistence", () => {
-  it("encodes and decodes 3D map links", () => {
-    const camera = { longitude: 10.1815, latitude: 36.8065, zoom: 14.5, bearing: -12.5, pitch: 48.0 };
-    const link = encodeMapLink(camera, {
-      basemap: "satellite",
-      taskMode: "visualiser",
-      viewMode3D: "3d",
-      territory: "TN11",
-    });
-
-    expect(link).toContain("mode3d=1");
-    expect(link).toContain("bearing=-12.5");
-    expect(link).toContain("pitch=48.0");
-    expect(link).toContain("fond=satellite");
-
-    const decoded = decodeMapLink(link);
-    expect(decoded).not.toBeNull();
-    expect(decoded?.viewMode3D).toBe("3d");
-    expect(decoded?.camera.pitch).toBe(48.0);
-    expect(decoded?.camera.bearing).toBe(-12.5);
-    expect(decoded?.basemap).toBe("satellite");
-  });
-
-  it("recovers saved views with 3D exploration properties", () => {
-    const rawWorkspace = JSON.stringify({
-      version: WORKSPACE_SCHEMA_VERSION,
-      views: [
-        {
-          id: "view-3d-1",
-          name: "Vue 3D Tunis",
-          camera: { longitude: 10.18, latitude: 36.8, zoom: 14, bearing: -8, pitch: 50 },
-          basemap: "satellite",
-          viewMode3D: "3d",
-          taskMode: "visualiser",
-          visibleLayers: ["roads", "overture-buildings"],
-        },
-      ],
-    });
-
-    const workspace = recoverWorkspace(rawWorkspace);
-    expect(workspace.views).toHaveLength(1);
-    expect(workspace.views[0].viewMode3D).toBe("3d");
-    expect(workspace.views[0].camera.pitch).toBe(50);
-    expect(workspace.views[0].camera.bearing).toBe(-8);
   });
 });

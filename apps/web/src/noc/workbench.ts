@@ -1,7 +1,7 @@
-// Puts the map functions together. console.js calls `install` after every
+// Puts the map functions together. page/map.js calls `install` after every
 // basemap change and hands over the clicks that did not hit a cell.
 import type { MapMouseEvent } from "maplibre-gl";
-import { captureMapPng, downloadBlob, ENGLISH_EXPORT_LABELS } from "../workspace/mapExport";
+import { captureMapPng, downloadBlob } from "../workspace/mapExport";
 import { Areas } from "./areas";
 import type { ConsoleSimResult } from "./consoleData";
 import { ContextLayers } from "./contextLayers";
@@ -12,6 +12,7 @@ import { closePopovers, installPopover } from "./panels";
 import { SavedViews } from "./savedViews";
 import { SearchBox } from "./search";
 import { SimOverlay } from "./simOverlay";
+import { count, t } from "./text";
 import { MapTools } from "./tools";
 import { View3d } from "./view3d";
 import { WorklistDialog } from "./worklistDialog";
@@ -31,7 +32,6 @@ export interface Workbench {
   simulated(cell: string, title: string, result: ConsoleSimResult): void;
   clearSimulation(): void;
   dataChanged(): void;
-  datasetChanged(): void;
 }
 
 /** Bottom to top: rasters, area colours, roads, then lines and the network. */
@@ -62,7 +62,6 @@ export function createWorkbench(host: ConsoleHost): Workbench {
   areas.onList = () => worklist.open("all");
   areas.onClearSelection = () => tools.clear();
   tools.onSelect = (cells, label) => {
-    byId("sidebar-left").classList.remove("collapsed");
     byId("sidebar-left").scrollTo({ top: 0 });
     areas.select(label, new Set(cells.map((c) => c.key)));
   };
@@ -107,16 +106,16 @@ export function createWorkbench(host: ConsoleHost): Workbench {
       const { basemap, viz } = host.view();
       const blob = await captureMapPng(map, {
         title: `NetVision, ${host.dayLabel()}, ${areas.label()}`,
-        activeLayers: [byId<HTMLSelectElement>("basemap-select").selectedOptions[0]?.textContent ?? basemap, viz === "heatmap" ? "Load heatmap" : "Site and sector status", ...context.names()],
-        filters: [`${host.filteredCells().length.toLocaleString("en-US")} of ${host.cells().length.toLocaleString("en-US")} cells shown`],
-        provenance: host.api.synthetic ? "Synthetic data" : "Orange Tunisia network data",
+        activeLayers: [byId<HTMLSelectElement>("basemap-select").selectedOptions[0]?.textContent ?? basemap, viz === "heatmap" ? t("Load heatmap") : t("Site and sector status"), ...context.names()],
+        filters: [t("{0} of {1} cells shown", count(host.filteredCells().length), count(host.cells().length))],
+        provenance: host.api.synthetic ? t("Synthetic data") : t("Orange Tunisia network data"),
         confidential,
-      }, ENGLISH_EXPORT_LABELS);
+      });
       downloadBlob(blob, `netvision-map-${host.day()}${confidential ? "-CONFIDENTIAL" : ""}.png`);
-      host.notify("Map image ready.", "success");
+      host.notify(t("Map image ready."), "success");
     } catch (err) {
       console.error("Map image failed:", err);
-      host.notify("The map image could not be created. Try again once the map has finished loading.", "error");
+      host.notify(t("The map image could not be created. Try again once the map has finished loading."), "error");
     }
   }
 
@@ -160,11 +159,6 @@ export function createWorkbench(host: ConsoleHost): Workbench {
       areas.render();
       context.draw();
       history.refresh();
-    },
-    datasetChanged: () => {
-      overlay.clear();
-      areas.reset();
-      void history.show(selected);
     },
   };
 }

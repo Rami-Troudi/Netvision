@@ -1,5 +1,6 @@
 // Which site belongs to which governorate, delegation and imada, and the
 // share of congested cells per area.
+import { t } from "./text";
 import type { AdminLevel } from "../types/admin";
 import type { CellFacts } from "./network";
 
@@ -18,7 +19,7 @@ export interface AreaPayload {
 }
 
 const LEVELS: AdminLevel[] = ["governorate", "delegation", "imada"];
-export const LEVEL_NAMES: Record<AdminLevel, string> = { governorate: "Governorate", delegation: "Delegation", imada: "Imada" };
+export const LEVEL_NAMES: Record<AdminLevel, string> = { governorate: t("Governorate"), delegation: t("Delegation"), imada: t("Imada") };
 
 export class AreaIndex {
   readonly units = new Map<string, AreaUnit>();

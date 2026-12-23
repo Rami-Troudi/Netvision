@@ -60,7 +60,6 @@ docker compose stop martin >/dev/null
 expect_status 000 http://localhost:3000/stage1-synthetic/10/540/399
 curl -fsS http://localhost:43173/ >/dev/null
 curl -fsS 'http://localhost:43173/tiles/raster/cog/statistics?artifact=stage1-quadrants-cog-v1' >/dev/null
-EXPECTED_DEGRADED_SERVICE=vector pnpm --filter @smart-capex/web test:e2e --grep 'Martin unavailable'
 docker compose start martin >/dev/null
 
 echo "D TiTiler unavailable"
@@ -68,7 +67,6 @@ docker compose stop raster >/dev/null
 expect_status 000 http://localhost:8001/health/live
 curl -fsS http://localhost:43173/ >/dev/null
 test "$(curl -fsS http://localhost:3000/stage1-synthetic/10/540/399 | wc -c | tr -d ' ')" -gt 0
-EXPECTED_DEGRADED_SERVICE=raster pnpm --filter @smart-capex/web test:e2e --grep 'raster unavailable'
 docker compose start raster >/dev/null
 docker compose up -d --wait raster >/dev/null
 
@@ -87,8 +85,6 @@ expect_status 422 'http://localhost:8001/cog/info?artifact=https%3A%2F%2Fexample
 echo "G file URL raster source"
 expect_status 422 'http://localhost:8001/cog/info?artifact=file%3A%2F%2F%2Fetc%2Fpasswd'
 
-echo "H MapLibre worker failure injection"
-pnpm --filter @smart-capex/web test:e2e --grep 'worker failure injection'
 
 echo "I corrupted catalog metadata"
 if stage1_compose exec -T postgres psql -U "$postgres_user" -d "$postgres_db" -v ON_ERROR_STOP=1 \

@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     operational_site_details_key: str = ""
     capex_model_dir: str = ""
     """Private folder of the learned CAPEX model (see capex_model.py)."""
+    import_dir: str = "/var/lib/netvision-import"
+    """Files of the import page (see ingest/store.py). They never leave this computer."""
 
     @field_validator("api_cors_origins", mode="before")
     @classmethod

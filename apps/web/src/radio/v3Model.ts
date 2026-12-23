@@ -93,13 +93,6 @@ export interface V3Recommendation {
   advised_newly_congested?: string[];
 }
 
-export interface V3RecommendationPage {
-  dataset_revision: string;
-  is_synthetic: boolean;
-  total: number;
-  items: V3Recommendation[];
-}
-
 export interface V3Alternative {
   action_id: string;
   family: V3Family;
@@ -186,58 +179,8 @@ export interface V3CellDetail {
   }>;
 }
 
-export interface V3Filters {
-  technology: "all" | "4G" | "5G";
-  priority: "all" | V3Priority;
-  family: "all" | V3Family;
-  /** Free text: site, delegation or governorate. */
-  q?: string;
-  /** Only the chronic cells where capacity would not help (coverage or core). */
-  excludedOnly?: boolean;
-}
-
-export const V3_DEFAULT_FILTERS: V3Filters = { technology: "all", priority: "all", family: "all", q: "" };
-
-export const V3_EXCLUSION_LABELS: Record<string, string> = {
-  coverage_limited: "Limitée en couverture (CQI bas)",
-  core_limited: "Limitée par le cœur de réseau (S1)",
-};
-
-export function recommendationsQuery(filters: V3Filters, limit = 100): string {
-  const params = new URLSearchParams({ limit: String(limit) });
-  if (filters.technology !== "all") params.set("technology", filters.technology);
-  if (filters.priority !== "all") params.set("priority", filters.priority);
-  if (filters.family !== "all") params.set("family", filters.family);
-  if (filters.q?.trim()) params.set("q", filters.q.trim());
-  if (filters.excludedOnly) params.set("excluded_only", "true");
-  return params.toString();
-}
-
-/** Short cell label: sector and band, e.g. "S2 · L1800". */
-export function cellShortLabel(cellKey: string): string {
-  const match = /-S(\d+)-([A-Z0-9]+)$/.exec(cellKey);
-  return match ? `S${match[1]} · ${match[2]}` : cellKey;
-}
-
 export function siteOfCell(cellKey: string): string {
   return cellKey.replace(/-S\d+-[A-Z0-9]+$/, "");
-}
-
-export function recommendationPoints(items: V3Recommendation[]) {
-  return {
-    type: "FeatureCollection" as const,
-    features: items.map((item) => ({
-      type: "Feature" as const,
-      id: item.cell_key,
-      geometry: { type: "Point" as const, coordinates: [item.longitude, item.latitude] },
-      properties: {
-        id: item.cell_key,
-        priority: item.priority ?? "P1",
-        family: item.family ?? "NONE",
-        users: item.recovered_users_month ?? 0,
-      },
-    })),
-  };
 }
 
 export interface V3ValidationAction {
@@ -377,22 +320,6 @@ export function simParam(actionId: string, shareRange?: [number, number] | null)
   return { ...param, min, max, fallback: Math.min(max, Math.max(min, param.fallback)) };
 }
 
-export const V3_ACTION_LABELS: Record<string, string> = {
-  interband_balancing: "Équilibrage de charge inter-bandes",
-  neighbour_offload: "Délestage vers les voisines",
-  uptilt_facing: "Uptilt du site en vis-à-vis",
-  downtilt: "Downtilt de la cellule",
-  tilt_power: "Ajustement tilt / puissance",
-  add_band: "Ajout de bande / porteuse",
-  add_sector: "Ajout de secteur",
-  new_site: "Nouveau site",
-};
-
-export function meanOf(values: Array<number | null>): number | null {
-  const valid = values.filter((v): v is number => v !== null && Number.isFinite(v));
-  return valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
-}
-
 export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3SimRequest, signal?: AbortSignal): Promise<V3SimResult | V3LearnedResult> {
   const res = await fetch(`${apiUrl}/v1/v3/cells/${encodeURIComponent(cellKey)}/simulate`, {
     method: "POST",
@@ -405,12 +332,4 @@ export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3S
     throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
   }
   return (await res.json()) as V3SimResult | V3LearnedResult;
-}
-
-/** "001914 · S1 · L2100", or the added carrier / sector / site for a virtual cell. */
-export function simCellLabel(key: string): string {
-  const [base, extra] = key.split("+");
-  const site = siteOfCell(base).replace(/^TN-MOCK-/, "");
-  if (extra) return `${site} · ${extra === "S" ? "nouveau secteur" : extra === "SITE" ? "nouveau site" : `nouvelle ${extra}`}`;
-  return `${site} · ${cellShortLabel(base)}`;
 }

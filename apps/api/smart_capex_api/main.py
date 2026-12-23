@@ -29,6 +29,7 @@ from .forecast_proxy import (
     validate_hours,
     validate_kpi,
 )
+from .import_routes import router as import_router
 from .infrastructure import cache_aside_json, database_pool, shared_pool
 from .materialize import MaterializationCoordinator
 from .models import (
@@ -381,6 +382,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Smart CapEx geospatial API", version="0.2.0", lifespan=lifespan)
 # Registered route by route so app.routes keeps plain APIRoute entries.
 app.router.routes.extend(v3_router.routes)
+app.router.routes.extend(import_router.routes)
 configure_observability(app, "smart-capex-api")
 settings = get_settings()
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
@@ -567,14 +569,17 @@ async def population_dot_metadata(request: Request) -> PopulationDotMetadata:
         f"{row['dataset_revision']}:{row['output_checksum_sha256']}:{row['base_dot_count']}".encode()
     ).hexdigest()[:20]
     try:
-        h3_row = await pool.fetchrow("""
+        h3_row = await pool.fetchrow(
+            """
             SELECT h3_resolution, h3_cell_count, input_dot_count,
                    population_mass, output_checksum_sha256, method_version,
                    dataset_revision
             FROM stage4.population_h3_publication
             WHERE dataset_id = 'stage4.ghsl.population-dots'
               AND dataset_revision = $1
-        """, row["dataset_revision"])
+        """,
+            row["dataset_revision"],
+        )
     except asyncpg.UndefinedTableError:
         h3_row = None
     h3_cache_identity = None
@@ -706,11 +711,13 @@ async def building_evidence_metadata(request: Request) -> BuildingEvidenceMetada
         height_known_count=int(row["height_known_count"] or 0),
         height_coverage_ratio=(
             float(row["height_coverage_ratio"])
-            if row["height_coverage_ratio"] is not None else None
+            if row["height_coverage_ratio"] is not None
+            else None
         ),
         height_coverage_area_km2=(
             float(row["height_coverage_area_km2"])
-            if row["height_coverage_area_km2"] is not None else None
+            if row["height_coverage_area_km2"] is not None
+            else None
         ),
         min_zoom=int(row["min_zoom"]),
         max_zoom=int(row["max_zoom"]),
@@ -747,7 +754,8 @@ async def building_source_metadata(request: Request) -> BuildingEvidenceCollecti
         if not isinstance(limitations, list):
             limitations = list(limitations or [])
         limitations = [
-            item if isinstance(item, str)
+            item
+            if isinstance(item, str)
             else str(item.get("description") or item.get("code") or "Limitation non spécifiée")
             for item in limitations
         ]
@@ -761,28 +769,39 @@ async def building_source_metadata(request: Request) -> BuildingEvidenceCollecti
             if row["source_provider"] == "TUM / Global Building Atlas"
             else "buildings-v1"
         )
-        sources.append(BuildingEvidenceMetadata(
-            status="available" if count > 0 else "deferred",
-            dataset_id=row["dataset_id"], source_provider=row["source_provider"],
-            source_dataset=row["source_dataset"], source_release=row["source_release"],
-            dataset_revision=revision, tile_schema_version=row["tile_schema_version"],
-            cache_identity=cache_identity, artifact_checksum_sha256=row["artifact_checksum_sha256"],
-            feature_count=count, min_zoom=int(row["min_zoom"]), max_zoom=int(row["max_zoom"]),
-            height_known_count=int(row["height_known_count"] or 0),
-            height_coverage_ratio=(
-                float(row["height_coverage_ratio"])
-                if row["height_coverage_ratio"] is not None else None
-            ),
-            height_coverage_area_km2=(
-                float(row["height_coverage_area_km2"])
-                if row["height_coverage_area_km2"] is not None else None
-            ),
-            tile_url=_versioned_tile_template(
-                f"/tiles/vector/{tile_family}/{{z}}/{{x}}/{{y}}", cache_identity
-            ),
-            provenance=row["provenance"], limitations=limitations,
-            deferred_reason="Publication sans entité" if count == 0 else None,
-        ))
+        sources.append(
+            BuildingEvidenceMetadata(
+                status="available" if count > 0 else "deferred",
+                dataset_id=row["dataset_id"],
+                source_provider=row["source_provider"],
+                source_dataset=row["source_dataset"],
+                source_release=row["source_release"],
+                dataset_revision=revision,
+                tile_schema_version=row["tile_schema_version"],
+                cache_identity=cache_identity,
+                artifact_checksum_sha256=row["artifact_checksum_sha256"],
+                feature_count=count,
+                min_zoom=int(row["min_zoom"]),
+                max_zoom=int(row["max_zoom"]),
+                height_known_count=int(row["height_known_count"] or 0),
+                height_coverage_ratio=(
+                    float(row["height_coverage_ratio"])
+                    if row["height_coverage_ratio"] is not None
+                    else None
+                ),
+                height_coverage_area_km2=(
+                    float(row["height_coverage_area_km2"])
+                    if row["height_coverage_area_km2"] is not None
+                    else None
+                ),
+                tile_url=_versioned_tile_template(
+                    f"/tiles/vector/{tile_family}/{{z}}/{{x}}/{{y}}", cache_identity
+                ),
+                provenance=row["provenance"],
+                limitations=limitations,
+                deferred_reason="Publication sans entité" if count == 0 else None,
+            )
+        )
     return BuildingEvidenceCollection(sources=sources)
 
 
@@ -1260,9 +1279,7 @@ async def admin_search(
             q.strip(),
         )
     current_codes = {unit["code"] for unit in rows}
-    combined_rows = rows + [
-        row for row in special_rows if row["code"] not in current_codes
-    ]
+    combined_rows = rows + [row for row in special_rows if row["code"] not in current_codes]
     ranked_rows = rank_admin_rows(combined_rows, q)
     return AdminSearchResponse(
         query=q,
@@ -1287,8 +1304,7 @@ async def coordinate_search(
         lat,
     )
     special_rows = await pool.fetch(
-        SPECIAL_ADMIN_SUMMARY_SQL
-        + " AND ST_Covers(geom, ST_SetSRID(ST_Point($1, $2), 4326))",
+        SPECIAL_ADMIN_SUMMARY_SQL + " AND ST_Covers(geom, ST_SetSRID(ST_Point($1, $2), 4326))",
         lon,
         lat,
     )
@@ -1400,8 +1416,7 @@ async def admin_detail(request: Request, code: str) -> AdminUnitDetail:
             "geometry_source_revision": "stage2-admin-2022-provisional-v1",
             "census_2024_value_status": "unavailable",
             "note": (
-                "Administrative territory is not a populated-sector row "
-                "in the RGPH 2024 workbook."
+                "Administrative territory is not a populated-sector row in the RGPH 2024 workbook."
             ),
         }
     else:
@@ -1772,11 +1787,9 @@ async def admin_territorial_summary(request: Request, code: str) -> TerritorialS
 
 def _metric_legend_breaks(values: list[float | None]) -> list[float]:
     """Build deterministic quantile breaks without NULL or duplicate classes."""
-    ordered = sorted({
-        float(value)
-        for value in values
-        if value is not None and math.isfinite(float(value))
-    })
+    ordered = sorted(
+        {float(value) for value in values if value is not None and math.isfinite(float(value))}
+    )
     if not ordered:
         return []
     if len(ordered) <= 5:
@@ -1832,16 +1845,19 @@ async def stage7_metric_catalog(request: Request) -> Stage7MetricCatalogResponse
     )
     grouped: dict[str, dict[str, Any]] = {}
     for row in rows:
-        metric = grouped.setdefault(row["metric_id"], {
-            "metric_id": row["metric_id"],
-            "label": row["label"],
-            "theme": row["theme"],
-            "unit": row["unit"],
-            "dataset": row["dataset"],
-            "derivation_version": row["derivation_version"],
-            "available_admin_levels": [],
-            "admin_levels": [],
-        })
+        metric = grouped.setdefault(
+            row["metric_id"],
+            {
+                "metric_id": row["metric_id"],
+                "label": row["label"],
+                "theme": row["theme"],
+                "unit": row["unit"],
+                "dataset": row["dataset"],
+                "derivation_version": row["derivation_version"],
+                "available_admin_levels": [],
+                "admin_levels": [],
+            },
+        )
         expected_units = int(row["expected_units"])
         available_units = int(row["available_units"])
         non_null_units = int(row["non_null_units"])
@@ -1856,14 +1872,10 @@ async def stage7_metric_catalog(request: Request) -> Stage7MetricCatalogResponse
             unavailable_units=int(row["unavailable_units"]),
             status=status,
             coverage_ratio_min=(
-                float(row["coverage_ratio_min"])
-                if row["coverage_ratio_min"] is not None
-                else None
+                float(row["coverage_ratio_min"]) if row["coverage_ratio_min"] is not None else None
             ),
             coverage_ratio_max=(
-                float(row["coverage_ratio_max"])
-                if row["coverage_ratio_max"] is not None
-                else None
+                float(row["coverage_ratio_max"]) if row["coverage_ratio_max"] is not None else None
             ),
             coverage_ratio_mean=(
                 float(row["coverage_ratio_mean"])
@@ -1898,7 +1910,8 @@ async def stage7_metric_collection(
            FROM stage4.stage7_metric_public
            WHERE metric_id = $1 AND ($2::text IS NULL OR admin_level = $2)
            ORDER BY admin_level, admin_code""",
-        metric_id, admin_level,
+        metric_id,
+        admin_level,
     )
     values: list[Stage7Metric] = []
     for row in rows:
@@ -1914,9 +1927,15 @@ async def stage7_metric_collection(
         raise HTTPException(status_code=404, detail=f"Metric not published: {metric_id}")
     breaks = _metric_legend_breaks([item.value for item in values])
     return Stage7MetricCollectionResponse(
-        metric_id=metric_id, label=first.label, theme=first.theme,
-        admin_level=admin_level, unit=first.unit, dataset=first.dataset,
-        derivation_version=first.derivation_version, values=values, legend_breaks=breaks,
+        metric_id=metric_id,
+        label=first.label,
+        theme=first.theme,
+        admin_level=admin_level,
+        unit=first.unit,
+        dataset=first.dataset,
+        derivation_version=first.derivation_version,
+        values=values,
+        legend_breaks=breaks,
     )
 
 
@@ -2570,9 +2589,7 @@ async def get_tunisia_boundary(request: Request) -> dict[str, Any]:
     """Return the provisional national union used as the processing cutline."""
     pool = await ensure_pool(request)
     async with pool.acquire() as conn:
-        geojson_str = await conn.fetchval(
-            f"SELECT ST_AsGeoJSON(({_TUNISIA_FILLED_GEOMETRY_SQL}))"
-        )
+        geojson_str = await conn.fetchval(f"SELECT ST_AsGeoJSON(({_TUNISIA_FILLED_GEOMETRY_SQL}))")
     if not geojson_str:
         raise HTTPException(status_code=503, detail="No administrative boundaries are loaded")
     return {
@@ -3085,8 +3102,6 @@ async def _generated_revision(pool: asyncpg.Pool, revision: str) -> bool:
         revision,
     )
     return flag == "true"
-
-
 
 
 async def _real_performance_periods(pool: asyncpg.Pool, revision: str) -> list[str]:
@@ -4006,9 +4021,7 @@ async def forecast_history(
         params["cell"] = cell
     if not site and not cell:
         raise HTTPException(status_code=400, detail="query parameter 'site' or 'cell' is required")
-    return await _forecast_fetch(
-        request, "/api/history", params, FORECAST_COMPUTE_TIMEOUT_SECONDS
-    )
+    return await _forecast_fetch(request, "/api/history", params, FORECAST_COMPUTE_TIMEOUT_SECONDS)
 
 
 @app.get("/api/v1/forecast/forecast")
@@ -4036,9 +4049,7 @@ async def forecast_forecast(
         params["site"] = site
     if cell:
         params["cell"] = cell
-    return await _forecast_fetch(
-        request, "/api/forecast", params, FORECAST_COMPUTE_TIMEOUT_SECONDS
-    )
+    return await _forecast_fetch(request, "/api/forecast", params, FORECAST_COMPUTE_TIMEOUT_SECONDS)
 
 
 @app.get("/api/v1/forecast/severity")
@@ -4057,9 +4068,7 @@ async def forecast_severity(
         params["site"] = site
     if cell:
         params["cell"] = cell
-    return await _forecast_fetch(
-        request, "/api/severity", params, FORECAST_COMPUTE_TIMEOUT_SECONDS
-    )
+    return await _forecast_fetch(request, "/api/severity", params, FORECAST_COMPUTE_TIMEOUT_SECONDS)
 
 
 @app.get("/api/v1/forecast/kpis")

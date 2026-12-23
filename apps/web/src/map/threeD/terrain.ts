@@ -43,12 +43,3 @@ export function disableTerrain(map: maplibregl.Map): void {
     console.warn("Failed to disable 3D terrain on map:", err);
   }
 }
-
-export function isTerrainActive(map: maplibregl.Map): boolean {
-  try {
-    const terrain = map.getTerrain();
-    return Boolean(terrain && terrain.source === TERRAIN_SOURCE_ID);
-  } catch {
-    return false;
-  }
-}

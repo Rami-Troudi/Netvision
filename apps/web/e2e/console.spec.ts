@@ -1,8 +1,8 @@
-// The main paths of the console at /netvision. Needs only the web server:
+// The main paths of the page. Needs only the web server:
 // console-fixtures.ts answers the API and the map tiles.
 import { readFile } from "node:fs/promises";
 import { test as base, expect, type Download, type Page } from "@playwright/test";
-import { BALANCED, CELL_5G, DAYS, mockApi, NEW_BAND, type MockApi } from "./console-fixtures";
+import { BALANCED, CELL_5G, DAYS, mockApi, NEW_BAND, SYNTHETIC, type MockApi } from "./console-fixtures";
 
 /** Every test also fails on a console error, a page error or an unknown request. */
 const test = base.extend<{ api: MockApi }>({
@@ -23,15 +23,24 @@ const test = base.extend<{ api: MockApi }>({
 const stat = (page: Page, id: string) => page.locator(`#${id} .stat-value`);
 
 async function open(page: Page) {
-  await page.goto("/netvision");
+  await page.goto("/");
   await expect(page.locator("#loading-overlay")).toBeHidden();
   await expect(stat(page, "stat-total")).toHaveText("8");
 }
 
+/** Opens a section of a side panel, if it is closed. */
+async function unfold(page: Page, panel: string) {
+  const button = page.locator(`#${panel} .panel-fold`);
+  if (await button.getAttribute("aria-expanded") === "false") await button.click();
+}
+
 async function pick(page: Page, cell: string) {
+  await unfold(page, "search-panel");
   await page.locator("#cell-search").fill(cell);
   await page.locator("#search-results").getByRole("button", { name: cell }).click();
-  await expect(page.locator("#cell-history")).toContainText(cell);
+  await expect(page.locator("#cell-select")).toHaveValue(cell);
+  await expect(page.locator("#cell-history .history-note")).not.toContainText("…");
+  await unfold(page, "recommendation-panel");
 }
 
 async function csv(download: Download): Promise<string[]> {
@@ -42,7 +51,7 @@ async function csv(download: Download): Promise<string[]> {
 
 test("shows the network, and the totals follow the day", async ({ page }) => {
   await open(page);
-  await expect(page.locator("#data-badge")).toBeVisible();
+  await expect(page.locator("#network-name")).toHaveText("Synthetic network");
   await expect(page.locator("#time-current-label")).toHaveText("07-01-2026");
   await expect(stat(page, "stat-congested")).toHaveText("3");
   await expect(stat(page, "stat-high-load")).toHaveText("1");
@@ -98,6 +107,7 @@ test("the cell panel and the map controls never cover each other", async ({ page
 
 test("search finds a cell and selects it", async ({ page }) => {
   await open(page);
+  await unfold(page, "search-panel");
   const input = page.locator("#cell-search");
   const results = page.locator("#search-results");
   await input.fill("medina"); // The site is written with an accent.
@@ -119,6 +129,7 @@ test("search finds a cell and selects it", async ({ page }) => {
 
 test("the worklist ranks, filters, exports and opens a cell", async ({ page }) => {
   await open(page);
+  await unfold(page, "alerts-panel");
   await page.locator("#btn-worklist").click();
   const cells = page.locator("#worklist-rows .link-btn");
   await expect(cells).toHaveText([BALANCED, NEW_BAND, CELL_5G]);
@@ -135,7 +146,7 @@ test("the worklist ranks, filters, exports and opens a cell", async ({ page }) =
   await expect(cells).toHaveText([NEW_BAND]);
   await cells.click();
   await expect(page.locator("#worklist-modal")).toBeHidden();
-  await expect(page.locator("#cell-history")).toContainText(NEW_BAND);
+  await expect(page.locator("#cell-select")).toHaveValue(NEW_BAND);
   await expect(page.locator("#reco-list")).toContainText("Band missing on the site: L800");
 });
 
@@ -163,7 +174,7 @@ test("an action without a validated effect answers No prediction, not a failure"
 test("the simulator never sends a value out of range, nor an action that cannot apply", async ({ page }) => {
   await open(page);
   await pick(page, BALANCED);
-  await page.locator("#action-panel .panel-fold").click();
+  await unfold(page, "action-panel");
   const action = page.locator("#action-select");
   const value = page.locator("#param-value");
   const run = page.locator("#action-run");
@@ -188,7 +199,7 @@ test("the simulator never sends a value out of range, nor an action that cannot 
 test("a share typed for one cell is not kept for the next one", async ({ page }) => {
   await open(page);
   await pick(page, BALANCED);
-  await page.locator("#action-panel .panel-fold").click();
+  await unfold(page, "action-panel");
   await page.locator("#action-select").selectOption("interband_balancing");
   const value = page.locator("#param-value");
   await expect(value).toHaveValue("32");
@@ -214,9 +225,9 @@ test("the share simulated stays in the box when the list of actions arrives late
 test.describe("when the API fails", () => {
   test.beforeEach(({ api }) => { api.expectedErrors.push(/status of 503/, /Failed to load historical slice/, /Initialization failed/); });
 
-  test("at the start, the reason is shown and Refresh recovers", async ({ page, api }) => {
+  test("at the start, the reason is shown and a second try works", async ({ page, api }) => {
     api.failNext("console/cells", "Aucun jeu de données NetVision V3 n'est chargé.");
-    await page.goto("/netvision");
+    await page.goto("/");
     const overlay = page.locator("#loading-overlay");
     await expect(overlay).toContainText("The network data could not be loaded.");
     await expect(overlay).toContainText("No NetVision dataset is loaded.");
@@ -256,6 +267,7 @@ test.describe("when the API fails", () => {
 
 test("the data export is a CSV with one row per cell", async ({ page }) => {
   await open(page);
+  await page.locator("#btn-network").click();
   await page.locator("#btn-export").click();
   const saved = page.waitForEvent("download");
   await page.locator("#export-csv").click();
@@ -265,31 +277,86 @@ test("the data export is a CSV with one row per cell", async ({ page }) => {
   expect(lines[1]).toContain(`${DAYS[2]},${BALANCED},Médina Demo,"Demo Center, Demo North",4G,L1800,90,1500,5,10,1,3,3,30,120,Load Rebalancing,OPEX`);
 });
 
-test("a small CSV is imported, then left", async ({ page }) => {
+test("the card shows the worst cell of a site and leads to the simulator", async ({ page }) => {
   await open(page);
-  await pick(page, BALANCED);
-  await page.locator("#btn-import").click();
-  await page.locator("#import-csv-file").setInputFiles({
-    name: "my-cells.csv",
-    mimeType: "text/csv",
-    buffer: Buffer.from("cell_name,longitude,latitude,site,azimuth,band\nMY_SITE_a1,10.2,36.8,My site,0,L1800\nMY_SITE_b1,10.2,36.8,My site,120,L1800\n"),
-  });
-  await expect(page.locator("#import-file-info")).toContainText("my-cells.csv");
-  await expect(page.locator("#import-type-select")).toHaveValue("reference");
-  await page.locator("#btn-apply-import").click();
-  await page.locator("#btn-import-confirm").click();
-  await expect(page.locator("#import-modal")).toBeHidden();
-  await expect(stat(page, "stat-total")).toHaveText("2");
-  await expect(page.locator("#reco-list")).not.toContainText("Simulate this action");
+  await unfold(page, "search-panel");
+  await page.locator("#cell-search").fill("medina");
+  await page.locator("#search-results").getByRole("button").click();
+  await expect(page.locator("#cell-info-place")).toHaveText("Demo Center, Demo North · 3 cells, 1 congested");
+  await expect(page.locator("#cell-select")).toHaveValue(BALANCED);
+  await expect(page.locator("#cell-select option").first()).toHaveText("S1 · L1800 (4G), congested");
+  await expect(page.locator("#cell-suggestion")).toContainText("Load Rebalancing");
+  await page.getByRole("button", { name: "Open the simulator" }).click();
+  await expect(page.locator("#action-select")).toHaveValue("interband_balancing");
+  await expect(page.locator("#action-select")).toBeFocused();
+  await expect(page.locator("#action-result")).not.toContainText("Before"); // Nothing runs by itself.
 
-  await page.locator("#btn-import").click();
-  await page.locator("#btn-import-exit-session").click();
-  await expect(stat(page, "stat-total")).toHaveText("8");
-  await expect(stat(page, "stat-congested")).toHaveText("3");
-  await expect(page.locator("#time-current-label")).toHaveText("07-01-2026");
-  await page.keyboard.press("Escape");
+  await page.locator("#cell-select").selectOption("DEMO-A-S2-L800");
+  await expect(page.locator("#cell-suggestion")).toContainText("No action needed");
+  await expect(page.locator("#cell-actions")).toBeHidden();
+});
+
+test("the page speaks French and remembers it", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Français" }).click();
+  await expect(page.locator("#network-name")).toHaveText("Réseau synthétique");
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await expect(page.locator("#stat-healthy")).toContainText("Saines");
+  await page.reload();
+  await expect(page.locator("#btn-import")).toHaveText("Importer des données");
   await pick(page, BALANCED);
-  await expect(page.getByRole("button", { name: "Simulate this action" })).toBeVisible();
+  await expect(page.locator("#cell-history")).toContainText("3 sur 3 jours congestionnés");
+  await expect(page.locator("#reco-list")).toContainText("sous 70 % PRB");
+});
+
+test("files are checked, a question is answered and the network opens", async ({ page }) => {
+  const sites = { id: "a", name: "sites.csv", section: "sites", size: 9, state: "ready", error: null, kind: "lists", reports: [{ kind: "cells", index: 0, counts: { read: 8 }, cells: 8 }] };
+  const kpi = { id: "b", name: "kpi.csv", section: "kpi", size: 9, state: "asking", error: null, kind: "kpi", reports: [{ kind: "kpi", index: 0, rows: { read: 9, bad_time: 0, no_cell: 0, kept: 9 }, cells: 8, days: 3, questions: [{ kind: "column", field: "prb", options: [{ column: 2, header: "Load A", sample: "41" }, { column: 3, header: "Load B", sample: "38" }] }] }] };
+  const state = { files: [] as unknown[], ready: false, publish: null as unknown, bands: ["L800"] };
+  const sent: unknown[] = [];
+  await page.route("**/api/v1/import/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace("/api/v1/import/", "");
+    if (request.method() === "GET") return path === "state" ? route.fulfill({ json: state }) : route.fulfill({ json: [SYNTHETIC] });
+    expect(request.headers()["x-netvision"]).toBeTruthy();
+    if (request.method() === "PUT") {
+      state.files.push(new URL(request.url()).searchParams.get("section") === "sites" ? sites : kpi);
+      return route.fulfill({ status: 201, json: {} });
+    }
+    sent.push(request.postDataJSON());
+    if (path.endsWith("/answers")) {
+      state.files = [sites, { ...kpi, state: "ready", reports: [{ ...kpi.reports[0], questions: [] }] }];
+      state.ready = true;
+    } else state.publish = { state: "done", name: "Test", cells: 8, sites: 3, days_used: 3, first: DAYS[0], last: DAYS[2], checks: [{ code: "days_missing", status: "pass", count: 0, of: 3 }] };
+    return route.fulfill({ status: 202, json: {} });
+  });
+  await open(page);
+  await page.locator("#btn-import").click();
+  const root = page.locator("#import-page");
+  await expect(root.getByRole("heading", { name: "Import data" })).toBeFocused();
+  await expect(page.locator("#import-prepare")).toBeDisabled();
+  for (const section of ["sites", "kpi"]) {
+    await page.locator(`input[data-section=${section}]`).setInputFiles({ name: `${section}.csv`, mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n") });
+  }
+  await expect(root).toContainText("sites.csv");
+  await root.getByLabel("Which column is the PRB load (%)?").selectOption({ label: "Load B (38)" });
+  await root.getByRole("button", { name: "Confirm" }).click();
+  await page.getByLabel("Name of this network").fill("Test");
+  await page.locator("#import-prepare").click();
+  await expect(root).toContainText("Test is ready.");
+  expect(sent).toEqual([{ table: 0, columns: { prb: 3 }, units: {} }, { name: "Test" }]);
+  await page.locator("#import-open").click();
+  await expect(root).toBeHidden();
+  await expect(stat(page, "stat-total")).toHaveText("8");
+  expect(new URL(page.url()).hash).toBe("");
+});
+
+test("the back button leaves the import page", async ({ page }) => {
+  await open(page);
+  await page.locator("#btn-import").click();
+  await expect(page.locator("#import-page")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#import-page")).toBeHidden();
 });
 
 test("without boundaries no area can be opened", async ({ page }) => {
@@ -301,13 +368,16 @@ test("without boundaries no area can be opened", async ({ page }) => {
   // A click beside the network asks for no area: the request would be unexpected.
   await page.locator("#map canvas.maplibregl-canvas").click({ position: { x: 30, y: 400 } });
   await expect(page.locator("#cell-info-panel")).toBeHidden();
+  await unfold(page, "alerts-panel");
   await page.locator("#btn-worklist").click();
-  await expect(page.locator("#worklist-area option")).toHaveText(["Whole country"]);
+  await expect(page.locator("#worklist-area option")).toHaveText(["All Tunisia"]);
 });
 
 test("Escape closes every dialog and gives the focus back", async ({ page }) => {
   await open(page);
-  for (const [button, dialog] of [["btn-analytics", "analytics-modal"], ["btn-explore", "explore-modal"], ["btn-import", "import-modal"], ["btn-export", "export-modal"], ["btn-worklist", "worklist-modal"]]) {
+  await unfold(page, "charts-panel");
+  await unfold(page, "alerts-panel");
+  for (const [button, dialog] of [["btn-analytics", "analytics-modal"], ["btn-explore", "explore-modal"], ["btn-worklist", "worklist-modal"]]) {
     await page.locator(`#${button}`).click();
     await expect(page.locator(`#${dialog}`).getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");

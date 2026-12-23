@@ -54,8 +54,4 @@ docker run --rm --network "${compose_project}_data" \
   "mc alias set check http://minio:9000 '$access_key' '$secret_key' >/dev/null && mc anonymous get check/$resolved_bucket" \
   | grep -q 'private'
 
-# This gate owns alternate Compose configuration, not the Phase-2 evidence
-# suite. Exercise the real browser pipeline here; verify-stage4 runs the full
-# E2E suite after restoring defaults and publishing accepted Phase-2 data.
-pnpm --filter @smart-capex/web test:e2e --grep 'renders and queries both real Stage 1 pipelines'
 echo "non-default S3 configuration test: PASS"

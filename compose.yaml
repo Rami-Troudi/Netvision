@@ -136,8 +136,10 @@ services:
     environment:
       <<: *api-environment
       CAPEX_MODEL_DIR: /capex-model
+      IMPORT_DIR: /var/lib/netvision-import
     volumes:
       - prepared-cache:/var/cache/smart-capex-prepared
+      - import-data:/var/lib/netvision-import
       - ${STAGE7_BUNDLE_ROOT:-.}/data/stage4/phase2:/stage4-data:ro
       - ${CAPEX_MODEL_DIR:-./data/local/capex_model}:/capex-model:ro
     ports:
@@ -168,7 +170,6 @@ services:
     volumes:
       - ./scripts:/repo/scripts:ro
       - ./data:/repo/data:ro
-      - ./apps/web/src/assets:/repo/apps/web/src/assets:ro
     command:
       - /bin/sh
       - -ec
@@ -239,7 +240,6 @@ services:
       VITE_SATELLITE_URL: ${VITE_SATELLITE_URL:-/tiles/satellite}
       VITE_BASEMAP_STYLE_URL: ${VITE_BASEMAP_STYLE_URL:-https://tiles.openfreemap.org/styles/liberty}
       BASEMAP_CSP_ORIGIN: ${BASEMAP_CSP_ORIGIN-https://tiles.openfreemap.org}
-      VITE_DIAGNOSTIC_ENABLED: ${VITE_DIAGNOSTIC_ENABLED:-true}
       BUILD_SHA: ${BUILD_SHA:-development}
       ARCGIS_ACCESS_TOKEN: ${ARCGIS_ACCESS_TOKEN:-}
     volumes:
@@ -323,6 +323,7 @@ volumes:
   postgres-data:
   object-data:
   prepared-cache:
+  import-data:
   prometheus-data:
   loki-data:
   tempo-data:

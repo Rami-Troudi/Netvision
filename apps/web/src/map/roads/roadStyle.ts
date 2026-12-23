@@ -302,7 +302,3 @@ export function setRoadVisibility(map: Map, visible: boolean): void {
     }
   }
 }
-
-export function renderedRoadLineLayers(map: Map): string[] {
-  return ROAD_LINE_LAYER_IDS.filter((layerId) => Boolean(map.getLayer(layerId)));
-}

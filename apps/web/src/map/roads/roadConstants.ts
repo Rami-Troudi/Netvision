@@ -5,13 +5,6 @@ export const ROAD_REGIONAL_SOURCE_ID = "roads-regional-source";
 export const ROAD_DETAIL_SOURCE_ID = "roads-detail-source";
 export const ROAD_SELECTION_SOURCE_ID = "roads-selection-source";
 
-export const ROAD_SOURCE_IDS = [
-  ROAD_MAJOR_SOURCE_ID,
-  ROAD_REGIONAL_SOURCE_ID,
-  ROAD_DETAIL_SOURCE_ID,
-  ROAD_SELECTION_SOURCE_ID,
-] as const;
-
 export const ROAD_MAJOR_LAYER_ID = "roads-major-line";
 export const ROAD_MAJOR_CASING_ID = "roads-major-casing";
 export const ROAD_MAJOR_LABEL_ID = "roads-major-label";
@@ -43,18 +36,6 @@ export const ROAD_LABEL_LAYER_IDS = [
   ROAD_MAJOR_LABEL_ID,
   ROAD_REGIONAL_LABEL_ID,
   ROAD_DETAIL_LABEL_ID,
-] as const;
-
-export const ROAD_SELECTION_LAYER_IDS = [
-  ROAD_SELECTION_CASING_ID,
-  ROAD_SELECTION_LINE_ID,
-] as const;
-
-export const ROAD_ALL_LAYER_IDS = [
-  ...ROAD_CASING_LAYER_IDS,
-  ...ROAD_LINE_LAYER_IDS,
-  ...ROAD_LABEL_LAYER_IDS,
-  ...ROAD_SELECTION_LAYER_IDS,
 ] as const;
 
 export const ROAD_BASE_COLORS: ExpressionSpecification = [

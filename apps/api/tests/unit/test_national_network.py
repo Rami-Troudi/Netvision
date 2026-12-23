@@ -45,16 +45,6 @@ def test_public_site_contract_rejects_radio_detail(field):
         )
 
 
-def test_national_renderer_uses_tiles_and_generic_identifiers():
-    hook = (ROOT / "apps/web/src/overlay/useNetworkOverlay.ts").read_text()
-    assert "cog/tiles/WebMercatorQuad" in hook
-    assert "generateCoverageCanvas" not in hook
-    assert "toDataURL" not in hook
-    assert "sousse-" not in hook
-    assert "point_count" in hook
-    assert "SOUSSE_BOUNDS" not in (ROOT / "apps/web/src/overlay/networkCoverage.ts").read_text()
-
-
 def test_constrained_generation_is_deterministic(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     generator = importlib.import_module("generate_national_network")

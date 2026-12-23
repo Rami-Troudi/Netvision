@@ -63,8 +63,6 @@ if [[ "$full_validation" == "1" ]]; then
       exit 1
     fi
 
-    # Run browser E2E tests for satellite delivery
-    pnpm --filter @smart-capex/web test:e2e --grep 'satellite|mode-switch'
   fi
 fi
 

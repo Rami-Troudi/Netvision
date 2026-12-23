@@ -3,6 +3,7 @@ import { ACTIONS } from "./consoleData";
 import type { Areas } from "./areas";
 import { byId, h, saveCsv, type ConsoleHost } from "./host";
 import { actionName, cellsCsv, compact, summarize, worklist, WORKLIST_DEFAULT, type WorklistFilter } from "./network";
+import { count, percent, t } from "./text";
 
 const PAGE = 100;
 
@@ -31,9 +32,9 @@ export class WorklistDialog {
     });
     byId("worklist-export").addEventListener("click", () => {
       const cells = this.rows();
-      if (!cells.length) return host.notify("The list is empty.");
+      if (!cells.length) return host.notify(t("The list is empty."));
       saveCsv(`netvision-worklist-${host.day()}.csv`, cellsCsv(cells, host.day(), areas.label()));
-      host.notify(`CSV export ready: ${cells.length} cells.`, "success");
+      host.notify(t("CSV export ready: {0} cells.", count(cells.length)), "success");
     });
   }
 
@@ -54,27 +55,27 @@ export class WorklistDialog {
     byId<HTMLSelectElement>("worklist-family").value = filter.family;
     const present = new Set(areas.cells().map((c) => c.rec?.action_id).filter(Boolean));
     if (filter.action && !present.has(filter.action)) filter.action = "";
-    byId("worklist-action").replaceChildren(h("option", { value: "" }, "Every action"), ...Object.entries(ACTIONS).filter(([id]) => present.has(id)).map(([id, a]) => h("option", { value: id }, a.name)));
+    byId("worklist-action").replaceChildren(h("option", { value: "" }, t("Every action")), ...Object.entries(ACTIONS).filter(([id]) => present.has(id)).map(([id, a]) => h("option", { value: id }, a.name)));
     byId<HTMLSelectElement>("worklist-action").value = filter.action;
     this.renderAreas();
 
     const rows = this.rows();
     const total = summarize(rows);
-    byId("worklist-count").textContent = `${rows.length.toLocaleString("en-US")} cells. Estimated recovery: ${compact(total.gainUe)} users and ${compact(total.gainGb)} GB per month.`;
+    byId("worklist-count").textContent = t("{0} cells. Estimated recovery: {1} users and {2} GB per month.", count(rows.length), compact(total.gainUe), compact(total.gainGb));
     const cell = (text: string, number = false) => h("td", number ? { class: "num" } : {}, text);
     byId("worklist-rows").replaceChildren(...(rows.length ? rows.slice(0, this.shown).map((c, i) => h("tr", {},
       cell(String(i + 1), true),
       h("td", {}, h("button", { type: "button", class: "link-btn", onclick: () => { this.host.closeDialog("worklist-modal"); this.host.selectCell(c.key); } }, c.key), h("div", { class: "cell-place" }, c.place || c.siteName)),
-      cell(c.load === null ? "--" : `${c.load.toFixed(0)}%`, true),
-      cell(c.daysCongested === null ? "--" : `${c.daysCongested} of ${c.daysObserved}`, true),
-      cell(actionName(c.rec) || "None"),
+      cell(c.load === null ? "--" : percent(c.load), true),
+      cell(c.daysCongested === null ? "--" : t("{0} of {1}", c.daysCongested, c.daysObserved), true),
+      cell(actionName(c.rec) || t("None")),
       cell(c.rec?.action_id ? c.rec.family ?? "" : ""),
       cell(compact(c.lostUe), true),
       cell(c.rec?.action_id ? compact(c.rec.recovered_users_month) : "--", true),
       cell(c.rec?.action_id ? compact(c.rec.recovered_gb_month) : "--", true),
-    )) : [h("tr", {}, h("td", { colspan: 9 }, "No cell matches these filters."))]));
+    )) : [h("tr", {}, h("td", { colspan: 9 }, t("No cell matches these filters.")))]));
     const more = byId("worklist-more");
-    more.replaceChildren(...(rows.length > this.shown ? [h("button", { type: "button", class: "btn-secondary", onclick: () => { this.shown += PAGE; this.render(); } }, `Show ${Math.min(PAGE, rows.length - this.shown)} more`)] : []));
+    more.replaceChildren(...(rows.length > this.shown ? [h("button", { type: "button", class: "btn-secondary", onclick: () => { this.shown += PAGE; this.render(); } }, t("Show {0} more", Math.min(PAGE, rows.length - this.shown)))] : []));
   }
 
   private renderAreas() {
@@ -85,7 +86,7 @@ export class WorklistDialog {
     const governorates = index?.children(null) ?? [];
     const options = [...path, ...inside, ...governorates.filter((g) => !path.includes(g))];
     select.replaceChildren(
-      h("option", { value: "" }, "Whole country"),
+      h("option", { value: "" }, t("All Tunisia")),
       ...(scope.kind === "selection" ? [h("option", { value: "selection" }, scope.label)] : []),
       ...options.map((u) => h("option", { value: u.code }, `${"\u2003".repeat(["governorate", "delegation", "imada"].indexOf(u.level))}${u.name}`)),
     );

@@ -1,17 +1,18 @@
 import { useEffect } from "react";
 
-import { startConsole } from "./console";
+import { startConsole } from "./page/start";
 import { consoleMarkup } from "./markup";
+import { language } from "./text";
 import "./noc.css";
 
 const page = { __html: consoleMarkup };
 
-/** NetVision's NOC Live Operations Console. It is light only, whatever theme the map workspace uses. */
+/** The whole page; page/start.js runs it once its markup is there. */
 export function NocConsole() {
   useEffect(() => {
     document.documentElement.dataset.theme = "light";
-    document.documentElement.lang = "en";
-    document.title = "NetVision | NOC Live Operations Console";
+    document.documentElement.lang = language;
+    document.title = "NetVision";
     void startConsole();
   }, []);
   return <div className="noc" dangerouslySetInnerHTML={page} />;

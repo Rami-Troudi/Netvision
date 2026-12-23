@@ -1,11 +1,10 @@
 # NetVision
 
-NetVision is a radio network console for Tunisia. It finds congested 4G and 5G cells, recommends OPEX actions and simulates them on a map. The design follows the Orange Design System web rules (Boosted 5.3.8).
+NetVision is a digital twin of a 4G and 5G radio network in Tunisia, for one computer. It shows congested cells day by day on a map, recommends actions and simulates them. The design follows the Orange Design System web rules (Boosted 5.3.8). The page is in English and French.
 
-There are two pages:
+It opens with a synthetic network. "Import data" replaces it with yours: sites, then KPIs, then optional antenna settings, as CSV, Excel or ZIP. The files stay on the computer. There is no login: do not open it to people who may not see your data.
 
-- `/netvision`: the "NOC Live Operations Console", with daily playback, a priority worklist, recommendations, an action simulator, site planning, filters, analytics, exports and CSV import. Its code is in `apps/web/src/noc/` and it reads `/api/v1/v3`. Map layers the server has not published are named in the Layers panel and not offered.
-- `/`: the territorial map, with administrative areas, population, buildings, roads and relief, and a Radio tab.
+The page is in `apps/web/src/noc/`; it reads `/api/v1/v3` and `/api/v1/import`. Map layers the server has not published are named in the Layers section and not offered.
 
 This repository holds application code only: no operator data, trained models, governed datasets or reports. The network you see after the steps below is synthetic.
 
@@ -19,7 +18,7 @@ docker compose up --build --wait
 docker compose run --rm demo-network
 ```
 
-Then open http://localhost:5173/netvision.
+Then open http://localhost:5173.
 
 The last command generates about 1,500 made-up sites (14,000 cells, 28 days) and loads them. It takes about a minute. Run it once: the data stays in the database. Running it again replaces that network and makes it the one shown. To stop, run `docker compose down`; add `-v` to delete the data too.
 
@@ -80,7 +79,7 @@ A real dataset never uses this path: its KPIs always come from the CSV files. Th
 
 ## Stack
 
-- `apps/web`: React, Vite, MapLibre GL and deck.gl
+- `apps/web`: React, Vite, MapLibre GL
 - `apps/api`: FastAPI on Python 3.12, managed with uv
 - `apps/raster`: raster tiles with TiTiler
 - `infra`: PostGIS migrations, Martin vector tiles, monitoring
@@ -97,14 +96,34 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 (cd apps/raster && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
 ```
 
-CI also runs `console.spec.ts`, the browser tests of `/netvision`, which bring their own data. The other browser tests in `apps/web/e2e` open the map page `/` and need the running stack with the synthetic network:
+CI also runs the browser tests, which bring their own data and need only the web server:
 
 ```sh
 pnpm --filter @smart-capex/web exec playwright install chromium
 PLAYWRIGHT_BASE_URL=http://localhost:5173 pnpm test:e2e
 ```
 
-Tests that need data the server does not have (areas, census, roads, rasters, site inventory, satellite) are skipped, and `--reporter=list,html` shows the reason for each.
+## Updating
+
+```sh
+git pull
+./scripts/update.sh            # build, start and check; the old version comes back if the new one does not answer
+./scripts/update.sh rollback   # go back to the version before
+./scripts/update.sh status
+```
+
+Imported networks and the database stay. The update stops when less than 4 GB of disk is free.
+
+## Importing a network
+
+`apps/api/smart_capex_api/ingest` reads the files:
+
+- Columns are recognised by their name and checked against their values. When it is not sure, the page asks.
+- Rows without a readable date or cell, repeated hours and impossible values are left out and counted. Nothing is dropped in silence.
+- Each cell keeps one busy hour a day: the hour with the most traffic, among the hours when the network is busiest.
+- Quality checks run on the whole network before it is loaded. A failed check stops the load and the network on the map stays.
+
+Every network stays in the database; the menu in the header changes the one shown.
 
 ## Data
 

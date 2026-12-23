@@ -3,7 +3,7 @@
 import type { V3Recommendation } from "../radio/v3Model";
 import { ACTIONS } from "./consoleData";
 import { csvText } from "./csv";
-import { toEnglish } from "./translate";
+import { decimal, serverText } from "./text";
 
 export interface CellFacts {
   key: string;
@@ -128,7 +128,7 @@ export function cellsCsv(cells: CellFacts[], day: string, scope: string): string
     i + 1, scope, day, c.key, c.siteName, c.place, c.technology, c.band, round(c.lat, 5), round(c.lon, 5),
     round(c.load), round(c.throughput), round(c.users), round(c.cqi), c.load === null ? null : Number(c.congested),
     c.daysCongested, c.daysObserved, round(c.lostUe), round(c.lostGb),
-    actionName(c.rec), c.rec?.action_id ? c.rec.family : null, round(c.rec?.recovered_users_month), round(c.rec?.recovered_gb_month), toEnglish(c.rec?.reason),
+    actionName(c.rec), c.rec?.action_id ? c.rec.family : null, round(c.rec?.recovered_users_month), round(c.rec?.recovered_gb_month), serverText(c.rec?.reason),
   ].map(csvText).join(","));
   return [header.join(","), ...rows].join("\r\n");
 }
@@ -137,7 +137,7 @@ export function cellsCsv(cells: CellFacts[], day: string, scope: string): string
 export function compact(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "--";
   const size = Math.abs(value);
-  if (size >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (size >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  if (size >= 1_000_000) return `${decimal(value / 1_000_000)}M`;
+  if (size >= 1_000) return `${decimal(value / 1_000)}K`;
+  return Number.isInteger(value) ? String(value) : decimal(value);
 }

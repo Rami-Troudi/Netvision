@@ -1,8 +1,4 @@
-import type { Map } from "maplibre-gl";
 import { readSatellitePreflight, writeSatellitePreflight } from "../satellitePreflight";
-import { satelliteProvider } from "./basemap";
-
-export const SATELLITE_SOURCE_ID = "satellite-context--source";
 
 export interface SatellitePreflightResult {
   contentType: string;
@@ -46,25 +42,4 @@ export async function verifySatellitePreflight(satelliteUrl: string): Promise<Sa
     });
   }
   return { contentType, payloadBytes, cached: Boolean(cachedPreflight) };
-}
-
-/** Add (or re-show) the satellite raster below the analytical rasters. Returns its source id. */
-export function showSatelliteLayer(map: Map, satelliteUrl: string): string {
-  const sourceId = SATELLITE_SOURCE_ID;
-  if (!map.getSource(sourceId)) {
-    map.addSource(sourceId, {
-      type: "raster",
-      tiles: [`${satelliteUrl}/{z}/{y}/{x}`],
-      tileSize: 256,
-      minzoom: satelliteProvider.minzoom,
-      maxzoom: satelliteProvider.maxzoom,
-      attribution: satelliteProvider.attribution,
-    });
-  }
-  if (!map.getLayer("satellite-context")) {
-    map.addLayer({ id: "satellite-context", type: "raster", source: sourceId, paint: { "raster-fade-duration": 0 } }, "anchor-rasters");
-  } else {
-    map.setLayoutProperty("satellite-context", "visibility", "visible");
-  }
-  return sourceId;
 }

@@ -63,14 +63,14 @@ describe("simulation on the map", () => {
 
 describe("context layers", () => {
   it("steps the congestion colours and the area level", async () => {
-    const { insLabel, insValue, rateColor, rateLevel, RATE_STEPS } = await import("./contextLayers");
+    const { insValue, rateColor, rateLevel, RATE_STEPS } = await import("./contextLayers");
     expect(rateColor(0)).toBe(RATE_STEPS[0].color);
     expect(rateColor(5)).toBe(RATE_STEPS[3].color);
     expect(rateColor(40)).toBe(RATE_STEPS[4].color);
+    const { censusName } = await import("./censusNames");
+    expect(censusName({ id: "unemployment_rate", label: "Unemployment Rate (Taux de chômage)" })).toBe("Unemployment rate");
+    expect(censusName({ id: "new", label: "New figure" })).toBe("New figure");
     expect([6, 9, 12].map(rateLevel)).toEqual(["governorate", "delegation", "imada"]);
-    expect(insLabel("Total Population (RGPH 2024)")).toBe("Total Population");
-    expect(insLabel("Unemployment Rate (Taux de chômage)")).toBe("Unemployment Rate");
-    expect(insLabel("Population Aged 65+ (Seniors)")).toBe("Population Aged 65+ (Seniors)");
     expect(insValue(0.125, "ratio")).toBe("12.5%");
   });
 });
@@ -78,7 +78,7 @@ describe("context layers", () => {
 describe("network layers", () => {
   const cell = (id: number, sector: string, load: number, congested = false) => ({
     id, geometry: { type: "Point" as const, coordinates: [10, 36] },
-    properties: { cell_name: `C${id}`, site_name: "S", enodeb_name: "Site", color: congested ? "red" : "green", congested, load, status: "normal", sector },
+    properties: { cell_name: `C${id}`, site_name: "S", site_label: "Site", color: congested ? "red" : "green", congested, load, status: "normal", sector },
   });
   const cells = [cell(0, "S1", 95), cell(1, "S1", 60, true), cell(2, "S2", 20)];
   let layers: typeof import("./networkLayers");

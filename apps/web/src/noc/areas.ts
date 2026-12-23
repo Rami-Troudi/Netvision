@@ -6,6 +6,7 @@ import type { AdminLevel, AdminUnit } from "../types/admin";
 import { AreaIndex, areaForClick, LEVEL_NAMES, type AreaPayload, type AreaUnit } from "./areaIndex";
 import { byId, fetchJson, h, saveCsv, setGeoJson, showLayer, type ConsoleHost } from "./host";
 import { actionName, byGain, cellsCsv, compact, worklist, WORKLIST_DEFAULT, type CellFacts } from "./network";
+import { count, t } from "./text";
 
 export type BoundaryMode = "auto" | AdminLevel | "none";
 
@@ -47,9 +48,9 @@ export class Areas {
     byId("scope-list").addEventListener("click", () => this.onList());
     byId("scope-export").addEventListener("click", () => {
       const cells = this.cells().sort(byGain);
-      if (!cells.length) return host.notify("There is no cell to export here.");
+      if (!cells.length) return host.notify(t("There is no cell to export here."));
       saveCsv(`netvision-${this.label().toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${host.day()}.csv`, cellsCsv(cells, host.day(), this.label()));
-      host.notify(`CSV export ready: ${cells.length} cells.`, "success");
+      host.notify(t("CSV export ready: {0} cells.", count(cells.length)), "success");
     });
     this.render();
   }
@@ -68,14 +69,9 @@ export class Areas {
     return Boolean(this.index);
   }
 
-  /** Cells of an imported file are not matched to areas, so none can be opened. */
-  get usable() {
-    return this.available && !this.host.imported();
-  }
-
   label(): string {
     const { scope } = this;
-    return scope.kind === "country" ? "Whole country" : scope.kind === "area" ? scope.unit.name : scope.label;
+    return scope.kind === "country" ? t("All Tunisia") : scope.kind === "area" ? scope.unit.name : scope.label;
   }
 
   cells(): CellFacts[] {
@@ -87,7 +83,7 @@ export class Areas {
   }
 
   async open(code: string, fit = true) {
-    const unit = this.usable ? this.index?.units.get(code) : undefined;
+    const unit = this.available ? this.index?.units.get(code) : undefined;
     if (!unit) return;
     if (this.scope.kind === "selection") this.onClearSelection();
     this.scope = { kind: "area", unit };
@@ -102,7 +98,7 @@ export class Areas {
       const [w, s, e, n] = focus.territory.bbox;
       if (fit) this.host.map.fitBounds([w, s, e, n], { padding: { top: 100, right: 60, bottom: 50, left: 60 }, maxZoom: 14 });
     } catch (err) {
-      if (request === this.request) this.host.notify(`The outline of ${unit.name} could not be loaded: ${(err as Error).message}`, "error");
+      if (request === this.request) this.host.notify(t("The outline of {0} could not be loaded: {1}", unit.name, (err as Error).message), "error");
     }
   }
 
@@ -125,7 +121,7 @@ export class Areas {
 
   /** A click that hit no cell: open the area under it. */
   async click(e: MapMouseEvent) {
-    if (!this.usable || this.mode === "none") return;
+    if (!this.available || this.mode === "none") return;
     const request = ++this.request;
     try {
       const { lng, lat } = e.lngLat;
@@ -146,18 +142,19 @@ export class Areas {
 
   render() {
     const { scope, index } = this;
-    byId("scope-bar").hidden = !this.usable && scope.kind !== "selection";
+    byId("scope-bar").hidden = !this.available && scope.kind !== "selection";
+    byId("scope-nav").hidden = scope.kind === "country";
     const path = byId("scope-path");
     const trail = scope.kind === "area" && index ? index.path(scope.unit.code) : [];
     const crumb = (text: string, action: (() => void) | null) => h("li", {}, action
       ? h("button", { type: "button", onclick: action }, text)
       : h("span", { "aria-current": "true" }, text));
     path.replaceChildren(
-      crumb("Tunisia", scope.kind === "country" ? null : () => { this.reset(); this.host.map.fitBounds([[7.4, 30.1], [11.7, 37.6]], { padding: { top: 100, right: 20, bottom: 20, left: 20 } }); }),
+      crumb(t("Tunisia"), () => { this.reset(); this.host.map.fitBounds([[7.4, 30.1], [11.7, 37.6]], { padding: { top: 100, right: 20, bottom: 20, left: 20 } }); }),
       ...trail.map((u, i) => crumb(u.name, i === trail.length - 1 ? null : () => void this.open(u.code))),
       ...(scope.kind === "selection" ? [crumb(scope.label, null)] : []),
     );
-    const children = scope.kind === "selection" || !this.usable ? [] : index?.children(scope.kind === "area" ? scope.unit.code : null) ?? [];
+    const children = scope.kind === "selection" || !this.available ? [] : index?.children(scope.kind === "area" ? scope.unit.code : null) ?? [];
     const select = byId<HTMLSelectElement>("scope-children");
     select.hidden = !children.length;
     // Filled again only for another area: a day that plays must not close the open list.
@@ -165,7 +162,7 @@ export class Areas {
     if (children.length && (select.dataset.parent !== parent || select.value)) {
       select.dataset.parent = parent;
       select.replaceChildren(
-        h("option", { value: "" }, `Go to ${LEVEL_NAMES[children[0].level].toLowerCase()}…`),
+        h("option", { value: "" }, scope.kind === "country" ? t("All Tunisia") : t("Go to {0}…", LEVEL_NAMES[children[0].level].toLowerCase())),
         ...children.map((u) => h("option", { value: u.code }, u.name)),
       );
     }
@@ -173,10 +170,10 @@ export class Areas {
     if (scope.kind === "country") return;
     const top = worklist(this.cells(), WORKLIST_DEFAULT).slice(0, 3);
     byId("scope-top").replaceChildren(
-      h("div", { class: "scope-top-title" }, top.length ? "Treat first" : "No cell needs an action here."),
+      h("div", { class: "scope-top-title" }, top.length ? t("Treat first") : t("No cell needs an action here.")),
       ...top.map((c) => h("button", { type: "button", class: "scope-cell", onclick: () => this.host.selectCell(c.key) },
         h("span", { class: "scope-cell-name" }, c.key),
-        h("span", {}, `${actionName(c.rec)}, +${compact(c.rec?.recovered_users_month)} users, +${compact(c.rec?.recovered_gb_month)} GB / month`))),
+        h("span", {}, t("{0}, +{1} users, +{2} GB / month", actionName(c.rec), compact(c.rec?.recovered_users_month), compact(c.rec?.recovered_gb_month))))),
     );
   }
 

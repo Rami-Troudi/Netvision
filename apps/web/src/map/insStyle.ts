@@ -1,7 +1,16 @@
 import type { ExpressionSpecification } from "maplibre-gl";
-import type { AdminLevel } from "../types/admin";
+
 import type { InsValuesData } from "../types/overlay";
-import { INS_PALETTES } from "../i18n";
+
+export const INS_PALETTES: Record<string, string[]> = {
+  // Diverging: decline in red, growth in blue.
+  population_growth_2014_2024: ["#b2182b", "#f4a582", "#f7f7f7", "#92c5de", "#2166ac"],
+  female_population: ["#fff1f7", "#fbcfe8", "#f472b6", "#db2777", "#831843"],
+  internet_usage_rate: ["#ecfeff", "#a5f3fc", "#22d3ee", "#0891b2", "#164e63"],
+  household_size_avg: ["#fffbeb", "#fde68a", "#fbbf24", "#d97706", "#78350f"],
+  activity_rate: ["#f0fdf4", "#bbf7d0", "#4ade80", "#16a34a", "#14532d"],
+  unemployment_rate: ["#fff7ed", "#fed7aa", "#fb923c", "#dc2626", "#7f1d1d"],
+};
 
 export function buildInsFillExpression(data: InsValuesData): ExpressionSpecification | null {
   const palette = INS_PALETTES[data.indicator.id];
@@ -29,10 +38,4 @@ export function hasInsValue(values: Record<string, number> | undefined, code: un
   const raw = String(code ?? "");
   const bare = raw.startsWith("TN") ? raw.slice(2) : raw;
   return bare in values || `TN${bare}` in values;
-}
-
-export function insIndicatorZoom(level: AdminLevel): { min: number; max: number; target: number } {
-  if (level === "imada") return { min: 5, max: 24, target: 5.5 };
-  if (level === "delegation") return { min: 5, max: 12, target: 5.5 };
-  return { min: 0, max: 8, target: 5.5 };
 }

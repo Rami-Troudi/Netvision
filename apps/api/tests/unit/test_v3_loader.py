@@ -1,12 +1,11 @@
 import asyncio
 import gzip
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[4] / "scripts" / "load_v3_dataset.py"
+from smart_capex_api import v3_load
+
 CELLS = (
     "cell_key,site_id,sector,technology,band,azimuth_deg,tilt_deg,height_m,power_dbm,"
     "max_power_dbm,bandwidth_mhz,longitude,latitude\n"
@@ -24,11 +23,8 @@ DAYS = "cell_key,day,prb,throughput_kbps,users,traffic_gb\n"
     ],
 )
 def test_files_without_measured_cells_never_reach_the_database(tmp_path, cells, days) -> None:
-    spec = importlib.util.spec_from_file_location("load_v3_dataset", SCRIPT)
-    loader = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(loader)
     (tmp_path / "manifest.json").write_text(json.dumps({"dataset_revision": "r"}))
     (tmp_path / "cells.csv").write_text(cells)
     (tmp_path / "cell_day.csv.gz").write_bytes(gzip.compress(days.encode()))
-    with pytest.raises(SystemExit, match="no measured cell"):
-        asyncio.run(loader.load(tmp_path, "postgresql://unused.invalid/none"))
+    with pytest.raises(v3_load.EmptyNetwork, match="no measured cell"):
+        asyncio.run(v3_load.load(tmp_path, "postgresql://unused.invalid/none"))

@@ -1,14 +1,3 @@
-// Raster source naming, TiTiler colormap encoding and stack configuration.
-
-export function rasterSourceId(overlayId: string): string {
-  return `${overlayId}--source`;
-}
-
-export function rasterOverlayId(sourceId: string): string | null {
-  const marker = "--source";
-  return sourceId.endsWith(marker) ? sourceId.slice(0, -marker.length) : null;
-}
-
 function toRgba(color: string | number[]): number[] | null {
   if (Array.isArray(color)) {
     return color.length === 3 ? [...color, 255] : color;
@@ -46,23 +35,6 @@ export function toTitilerColormapJson(
   for (const [k, v] of Object.entries(cmap)) {
     const rgba = toRgba(v);
     if (rgba) formatted[k] = rgba;
-  }
-  return JSON.stringify(formatted);
-}
-
-export function filteredCategoricalColormapJson(
-  cmap: Record<string, string | number[]>,
-  selectedValues: string[],
-  enabled: boolean,
-): string {
-  const selected = new Set(selectedValues);
-  const formatted: Record<string, number[]> = {};
-  for (const [value, color] of Object.entries(cmap)) {
-    const rgba = toRgba(color);
-    if (!rgba) continue;
-    formatted[value] = enabled && !selected.has(value)
-      ? [rgba[0], rgba[1], rgba[2], 0]
-      : rgba;
   }
   return JSON.stringify(formatted);
 }

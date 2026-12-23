@@ -34,7 +34,6 @@ if [[ "$full_validation" == "1" ]]; then
       -e RASTER_BASE_URL=http://raster:8001 \
       smart-capex-raster-test:stage1 \
       uv run --no-sync pytest -q tests/integration
-    pnpm --filter @smart-capex/web test:e2e --grep 'diagnostic|disabled diagnostics'
     ./scripts/test-migrations.sh
     ./scripts/test-catalog-uri.sh
     ./scripts/test-catalog-cache.sh

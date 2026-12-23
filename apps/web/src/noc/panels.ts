@@ -1,8 +1,8 @@
-// Page behaviour without data: foldable right panels, popovers of the map
+// Page behaviour without data: foldable side panels, popovers of the map
 // controls, and dialogs that keep the keyboard focus inside while open.
 import { byId, h, icon } from "./host";
 
-/** Turns each titled block of the right panel into a section that folds. */
+/** Turns each titled block of a side panel into a section that folds. */
 export function installAccordion(root: HTMLElement) {
   root.querySelectorAll<HTMLElement>(".panel[data-fold]").forEach((panel) => {
     const title = panel.querySelector<HTMLElement>(".panel-title");
@@ -31,7 +31,6 @@ function foldPanel(panel: HTMLElement, folded: boolean) {
 export function openPanel(id: string) {
   const panel = document.getElementById(id);
   if (panel?.querySelector(".panel-fold")) foldPanel(panel, false);
-  document.getElementById("sidebar-right")?.classList.remove("collapsed");
 }
 
 const popovers = new Map<HTMLElement, HTMLElement>();

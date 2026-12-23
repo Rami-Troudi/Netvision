@@ -3,6 +3,7 @@ import type { MapMouseEvent } from "maplibre-gl";
 import { formatDistance } from "../map/spatialMath";
 import { nearest, type LngLat } from "./geo";
 import { byId, h, type ConsoleHost } from "./host";
+import { t } from "./text";
 
 export class MapMenu {
   private readonly menu = byId("map-menu");
@@ -39,9 +40,9 @@ export class MapMenu {
     const item = (label: string, run: () => void, detail = "") =>
       h("button", { type: "button", class: "menu-item", role: "menuitem", onclick: () => { this.close(); run(); } }, h("span", {}, label), detail && h("span", { class: "menu-detail" }, detail));
     this.menu.replaceChildren(
-      item("Copy coordinates", () => void this.copy(text), text),
-      item("Measure from here", () => this.measureFrom(at)),
-      h("div", { class: "menu-title" }, "Nearest sites"),
+      item(t("Copy coordinates"), () => void this.copy(text), text),
+      item(t("Measure from here"), () => this.measureFrom(at)),
+      h("div", { class: "menu-title" }, t("Nearest sites")),
       ...nearest(this.host.sites(), at, 5).map((s) => item(s.name, () => this.host.showSite(s.id), formatDistance(s.distance))),
     );
     this.menu.hidden = false;
@@ -54,9 +55,9 @@ export class MapMenu {
   private async copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      this.host.notify(`Copied ${text}`, "success");
+      this.host.notify(t("Copied {0}", text), "success");
     } catch {
-      this.host.notify(`Copy is blocked by the browser. Coordinates: ${text}`);
+      this.host.notify(t("Copy is blocked by the browser. Coordinates: {0}", text));
     }
   }
 }

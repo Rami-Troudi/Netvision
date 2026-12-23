@@ -15,7 +15,7 @@ export interface CellShape {
 
 export interface CellFeature {
   id: number;
-  properties: { cell_name: string; site_name: string; enodeb_name: string; color: string; congested: boolean; load: number | null; status: string };
+  properties: { cell_name: string; site_name: string; site_label: string; color: string; congested: boolean; load: number | null; status: string };
   geometry: { type: "Point"; coordinates: number[] };
 }
 
@@ -57,8 +57,8 @@ export function networkWedge(key: string, zoom: number, scale = 1): { sector: st
 }
 
 const feature = (cell: CellFeature, geometry: GeoJSON.Geometry): GeoJSON.Feature => {
-  const { cell_name, enodeb_name, site_name, color, congested, load, status } = cell.properties;
-  return { type: "Feature", id: cell.id, properties: { id: cell.id, cell_name, site: enodeb_name || site_name, color, congested, load: load ?? 0, status }, geometry };
+  const { cell_name, site_label, site_name, color, congested, load, status } = cell.properties;
+  return { type: "Feature", id: cell.id, properties: { id: cell.id, cell_name, site: site_label || site_name, color, congested, load: load ?? 0, status }, geometry };
 };
 const worst = (cells: CellFeature[]) => worstOf(cells.map((cell) => ({ cell, congested: cell.properties.congested, load: cell.properties.load }))).cell;
 

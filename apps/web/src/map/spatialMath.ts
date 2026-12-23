@@ -16,15 +16,6 @@ export function pathDistanceMeters(points: LngLat[]): number {
   return points.slice(1).reduce((total, point, index) => total + distanceMeters(points[index], point), 0);
 }
 
-export function bearingDegrees(from: LngLat, to: LngLat): number {
-  const lat1 = radians(from[1]);
-  const lat2 = radians(to[1]);
-  const deltaLon = radians(to[0] - from[0]);
-  const y = Math.sin(deltaLon) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
-  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-}
-
 export function polygonAreaSquareMeters(points: LngLat[]): number {
   if (points.length < 3) return 0;
   const originLat = radians(points.reduce((sum, point) => sum + point[1], 0) / points.length);

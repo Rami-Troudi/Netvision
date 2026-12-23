@@ -4,6 +4,7 @@ import { LngLatBounds, type Map as MapLibreMap } from "maplibre-gl";
 import type { ConsoleSimResult } from "./consoleData";
 import { byId, h, setGeoJson, type ConsoleHost } from "./host";
 import { mapStatus } from "./panels";
+import { percent, plural, t } from "./text";
 import { dimNetwork, networkWedge } from "./networkLayers";
 
 /** Beyond this the labels cover each other. */
@@ -21,13 +22,13 @@ export function simCells(cellKey: string, result: ConsoleSimResult): SimCell[] {
   return [...target, ...result.affected.map((c) => ({ key: c.name, target: false, before: c.before, after: c.after }))];
 }
 
-export const loadChange = (c: Pick<SimCell, "before" | "after">) => `${c.before.toFixed(0)}% to ${c.after.toFixed(0)}%`;
+export const loadChange = (c: Pick<SimCell, "before" | "after">) => t("{0} to {1}", percent(c.before), percent(c.after));
 
 /** What the banner may say: two actions predict nothing about the neighbors. */
 export function affectedText(action: string, count: number): string {
-  if (action === "interband_balancing") return "Load of this cell, before to after. The other bands of the sector are listed in the result.";
-  if (action === "neighbour_offload") return "Load of this cell, before to after. Neighbors are not predicted.";
-  return count ? `${count} neighbor${count > 1 ? "s" : ""} affected. Load before to after, largest change per sector.` : "No neighbor affected.";
+  if (action === "interband_balancing") return t("Load of this cell, before to after. The other bands of the sector are listed in the result.");
+  if (action === "neighbour_offload") return t("Load of this cell, before to after. Neighbors are not predicted.");
+  return count ? plural(count, "{0} neighbor affected. Load before to after, largest change per sector.", "{0} neighbors affected. Load before to after, largest change per sector.") : t("No neighbor affected.");
 }
 
 const LOAD_UP = "#CD3C14";
@@ -60,11 +61,11 @@ export class SimOverlay {
     const neighbours = cells.filter((c) => !c.target).length;
     mapStatus(
       "simulation",
-      h("strong", {}, `Simulated: ${title}`),
+      h("strong", {}, t("Simulated: {0}", title)),
       h("span", {}, affectedText(result.action, neighbours)),
-      changeKey(LOAD_UP, "Load goes up"),
-      changeKey(LOAD_DOWN, "Load goes down"),
-      h("button", { type: "button", class: "link-btn", onclick: () => this.clear() }, "Clear"),
+      changeKey(LOAD_UP, t("Load goes up")),
+      changeKey(LOAD_DOWN, t("Load goes down")),
+      h("button", { type: "button", class: "link-btn", onclick: () => this.clear() }, t("Clear")),
     );
   }
 
