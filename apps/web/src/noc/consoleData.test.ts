@@ -100,6 +100,8 @@ it("reads the simulation on the day shown", () => {
   expect(shown.after.load).toBe(75);
   expect(shown.affected).toEqual([expect.objectContaining({ name: "B", delta: 8 })]);
   expect(shown.chancePct).toBe(44);
+  // No measurement on the third: the last day before it, not the first of the month.
+  expect(consoleSimResult(res, "2026-12-03")).toMatchObject({ dayLabel: "02-12-2026", before: { load: 95 } });
 });
 
 it("shows a learned CAPEX result as monthly load only", () => {

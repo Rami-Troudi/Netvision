@@ -124,6 +124,8 @@ const state = {
     sectorFeatures: [],
     filteredPointFeatures: [],
     filteredSectorFeatures: [],
+    /** Cells left out of the map only because the day shown has no measurement for them. */
+    unmeasuredFeatures: [],
     
     map: null,
     popup: null,
@@ -522,6 +524,12 @@ function updateFeaturesForTime(observations = {}) {
     state.pointFeatures.forEach((point, i) => {
         const day = dayProperties(observations[point.properties.cell_name], CONFIG.CQI_THRESHOLD, CONFIG.COLORS);
         Object.assign(point.properties, day);
+        // The month's loss of a cell stays the same on a day without a measurement.
+        if (day.status === 'no-data' && !observations[point.properties.cell_name]) {
+            const cell = state.baseline[point.properties.cell_name];
+            point.properties.traffic_loss_ue = cell?.lost_users_month ?? 0;
+            point.properties.traffic_loss_gb = cell?.lost_gb_month ?? 0;
+        }
         const { status, color, load, cqi, has_low_cqi, congested, severity, issue_type, dynamic_radius_supported } = day;
         Object.assign(state.sectorFeatures[i].properties, { status, color, load, cqi, has_low_cqi, congested, severity, issue_type, dynamic_radius_supported });
     });
@@ -568,7 +576,7 @@ function showSiteInfoPanel(siteName, focusCell = null) {
                     <span class="icon">cell_tower</span>
                     <div class="antenna-title">
                         <div>${escapeHtml(antennaId.toUpperCase())} • ${escapeHtml(ant.band)}</div>
-                        <div class="antenna-sub">Azimuth ${escapeHtml(ant.azimuth)}° - ${escapeHtml(ant.type)}</div>
+                        <div class="antenna-sub">Azimuth ${escapeHtml([...new Set(ant.cells.map((cell) => cell.azimuth))].join('°, '))}° - ${escapeHtml(ant.type)}</div>
                     </div>
                     <span class="icon expand-icon" id="expand-icon-${safeSiteId}-${safeAntennaId}">expand_more</span>
                 </button>
@@ -1185,15 +1193,19 @@ function selectCell(cellName, fly = true) {
 // --- Filtering ---
 function applyFilters() {
     const { status, loadRange, severityRange, showLowCQIOnly, bands, issueTypes } = state.filters;
+    // With every other status shown, a cell only missing today's measurement still counts in the monthly figures.
+    const wholeNetwork = Object.entries(status).every(([key, shown]) => key === 'no-data' || shown) && loadRange[0] <= 0 && loadRange[1] >= 100;
     const [minLoad, maxLoad] = loadRange;
     const [minSeverity, maxSeverity] = severityRange;
     const hideSectorsWithoutTa =
         state.customDataset.active &&
         Boolean(state.customDataset.realismPolicy?.hideSectorsWithoutTa);
     
+    const unmeasured = [];
     const points = state.pointFeatures.filter(f => {
         const p = f.properties;
-        if (!status[p.status]) return false;
+        const hiddenToday = !status[p.status];
+        if (hiddenToday && !(wholeNetwork && p.status === 'no-data')) return false;
         if (showLowCQIOnly && !p.has_low_cqi) return false;
         if (Object.keys(bands).length > 0 && bands[p.band] === false) return false;
         if (Object.keys(issueTypes).length > 0) {
@@ -1202,7 +1214,8 @@ function applyFilters() {
         }
         if (p.load !== null && (p.load < minLoad || p.load > maxLoad)) return false;
         if (p.severity !== null && p.severity !== undefined && (p.severity < minSeverity || p.severity > maxSeverity)) return false;
-        return true;
+        if (hiddenToday) unmeasured.push(f);
+        return !hiddenToday;
     });
     const visiblePointIds = new Set(points.map(p => p.id));
     const visibleSectors = state.sectorFeatures.filter((f) => {
@@ -1221,6 +1234,7 @@ function applyFilters() {
     });
     state.filteredPointFeatures = points;
     state.filteredSectorFeatures = sectors;
+    state.unmeasuredFeatures = unmeasured;
     updateMapData();
     updateScopedFigures();
     if (state.analyticsModalOpen) {
@@ -1230,8 +1244,9 @@ function applyFilters() {
 
 /** Impact summary and alerts for the area or selection shown on the left. */
 function updateScopedFigures() {
-    const points = state.scope ? state.filteredPointFeatures.filter((f) => state.scope.has(f.properties.cell_name)) : state.filteredPointFeatures;
-    updateNetworkSummary(points);
+    const inScope = (features) => (state.scope ? features.filter((f) => state.scope.has(f.properties.cell_name)) : features);
+    const points = inScope(state.filteredPointFeatures);
+    updateNetworkSummary([...points, ...inScope(state.unmeasuredFeatures)]);
     updateAlertsUI(points);
 }
 
@@ -1877,7 +1892,7 @@ function getImportMappingValidation(mapping = importState.mapping, type = import
         const hasTimestamp = Boolean(mapping?.timestamp);
         const hasDateTime = Boolean(mapping?.date) && Boolean(mapping?.time);
         if (!hasTimestamp && !hasDateTime) {
-            extraErrors.push('KPI Data requires a Timestamp mapping, or both Date and Time mappings.');
+            extraErrors.push('KPI Data requires a Timestamp mapping, or both Date and Time mappings. For daily KPIs, map the date column to Timestamp.');
         }
     }
 
@@ -2149,7 +2164,7 @@ function renderImportMappingUI() {
     statusRow.className = `import-mapping-status-row ${validation.isValid ? 'is-valid' : 'is-warning'}`;
     statusRow.textContent = validation.isValid
         ? 'All required fields are mapped. Ready to review the import summary.'
-        : `Missing required fields: ${validation.missingRequired.map((field) => field.label).join(', ')}`;
+        : validateImportMapping(importState.mapping);
     mappingGrid.appendChild(statusRow);
 
     const chipList = document.createElement('div');
@@ -3640,7 +3655,7 @@ function updateStatsUI(stats) {
     const gaugeFill = document.getElementById('gauge-fill');
     if (gaugeValue && gaugeFill) {
         const hs = health;
-        gaugeValue.textContent = Math.round(hs);
+        gaugeValue.textContent = graded.length ? Math.round(hs) : '--';
         const length = 157;
         const dash = (hs / 100) * length;
         gaugeFill.style.strokeDasharray = `${dash} ${length}`;
@@ -3987,9 +4002,9 @@ function resetView() {
     const features = state.filteredPointFeatures.length ? state.filteredPointFeatures : state.pointFeatures;
     features.forEach(f => bounds.extend(f.geometry.coordinates));
     if (features.length > 0) {
-        state.map.fitBounds(bounds, { padding: MAP_PADDING, maxZoom: 13 });
+        state.map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 13 });
     } else {
-        state.map.fitBounds(TUNISIA_BOUNDS, { padding: MAP_PADDING });
+        state.map.fitBounds(TUNISIA_BOUNDS, { padding: mapPadding() });
     }
 }
 
@@ -4109,8 +4124,11 @@ function workbenchHost() {
 // --- Map ---
 const STYLE_TIMEOUT_MS = 10000;
 const TUNISIA_BOUNDS = [[7.4, 30.1], [11.7, 37.6]];
-// Room for the map controls above the network.
-const MAP_PADDING = { top: 100, right: 20, bottom: 20, left: 20 };
+/** Room for the map controls above the network; on a phone they only take the left side. */
+function mapPadding() {
+    const rows = window.innerWidth > 992 ? document.querySelector('.map-controls')?.offsetHeight || 0 : 0;
+    return { top: Math.max(100, rows + 30), right: 20, bottom: 20, left: 20 };
+}
 
 function basemapStyle(key) {
     if (key === 'streets') return runtime.basemapStyleUrl;
@@ -4151,7 +4169,7 @@ function initMap() {
         container: 'map',
         style: basemapStyle('streets'),
         bounds: TUNISIA_BOUNDS,
-        fitBoundsOptions: { padding: MAP_PADDING },
+        fitBoundsOptions: { padding: mapPadding() },
         renderWorldCopies: false,
         attributionControl: false,
     });
