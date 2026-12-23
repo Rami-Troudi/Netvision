@@ -326,14 +326,14 @@ export interface V3LearnedResult {
   action_id: string;
   target: string;
   cells: Array<{ cell_key: string; role: "target" | "neighbour" | "helper"; prb_before: number; prb_after: number }>;
-  /** Average PRB error of the model in its test on unseen areas, in points; null when never tested. */
+  /** Average PRB error of the model in its test on unseen areas, in points; null when there is none to show. */
   error_points: number | null;
-  /** False for an estimate that no real change has confirmed (downtilt). */
+  /** False without a measured error: downtilt, or 5G offload when the error is not on the server. */
   validated?: boolean;
   notes: string[];
   /** Why this result deserves extra care. */
   warnings?: string[];
-  /** The load is the mean of the busiest hours, not an average over all hours. */
+  /** The load is a mean of busy hours (of each day for synthetic KPIs), not of all hours. */
   busy_hour?: boolean;
   /** Of the target, before and after; null when not predicted. */
   throughput_kbps?: [number, number] | null;

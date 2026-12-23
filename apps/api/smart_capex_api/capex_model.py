@@ -22,6 +22,7 @@ import csv
 import json
 import logging
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -73,15 +74,25 @@ class CapexPrediction:
     """Of the target, before and after; None when not predicted."""
 
 
+def load_trees(path: Path):
+    """A LightGBM model file. LightGBM ends the whole process on a cut file, so check it first."""
+    import lightgbm as lgb
+
+    text = path.read_bytes()
+    sizes = re.search(rb"^tree_sizes=([\d ]+)$", text, re.MULTILINE)
+    start, end = text.find(b"Tree=0"), text.find(b"end of trees")
+    if not sizes or start < 0 or sum(map(int, sizes[1].split())) != end - start:
+        raise ValueError(f"{path.name} is not a complete LightGBM model")
+    return lgb.Booster(model_str=text.decode("utf-8"))
+
+
 class CapexModel:
     def __init__(self, folder: Path) -> None:
-        import lightgbm as lgb
-
         meta = json.loads((folder / "model.json").read_text(encoding="utf-8"))
         self._models = {
             action: (
                 list(m["features"]),
-                [lgb.Booster(model_file=str(folder / f)) for f in m["files"]],
+                [load_trees(folder / f) for f in m["files"]],
                 float(m["test_error_points"]),
             )
             for action, m in meta["actions"].items()
@@ -193,7 +204,8 @@ def _load(folder: str) -> CapexModel:
 
 def capex_model(folder: str) -> CapexModel:
     """The model of a private folder, read once. Raises when none is installed."""
-    if not folder or not (Path(folder) / "model.json").is_file():
+    # A folder made for a synthetic dataset holds the OPEX trees only, without cells.csv.
+    if not folder or not all((Path(folder) / f).is_file() for f in ("model.json", "cells.csv")):
         raise PredictionUnavailable("le modèle CAPEX n’est pas installé sur ce serveur.")
     try:
         return _load(folder)

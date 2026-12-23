@@ -210,10 +210,36 @@ export interface ConsoleSimResult {
   learnedError?: number | null;
   /** Why this result deserves extra care. */
   warnings?: string[];
-  /** Which load a learned result is about. */
-  loadName?: string;
+  /** Why a learned result has no test error to show. */
+  unproven?: string;
+  /** What a learned result is based on and what it does not say. */
+  note?: string;
+  /** The KPIs before the action are synthetic. */
+  synthetic: boolean;
   /** Active users before and after, when a learned result gives them. */
   activeUsers?: [number, number];
+}
+
+/** How a learned result was tested, which load it is about and what is not predicted. */
+function learnedNote(res: V3LearnedResult, error: number | null): string {
+  if (res.action_id === "downtilt") {
+    return "Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.";
+  }
+  const parts: string[] = [];
+  if (error !== null) {
+    parts.push(`Tested on real before/after cases, with an average error of ${error.toFixed(1)} load points.`);
+    if (!res.busy_hour) parts.push("The load is an average over all hours, not the busy hour.");
+    else if (!res.is_synthetic) parts.push("These are averages over the 4 busiest hours.");
+  }
+  if (res.action_id === "interband_balancing") {
+    parts.push(`The users go to the other bands in proportion to ${res.is_synthetic ? "their active users" : "those they already have"}.`);
+  }
+  const missing = [
+    res.action_id === "neighbour_offload" && "load added to the neighbors",
+    !res.throughput_kbps && "throughput",
+    "congested days",
+  ].filter(Boolean);
+  return [...parts, `Not predicted: ${missing.join(", ")}.`].join(" ");
 }
 
 /** Busy-hour or average load of the target and the cells around it, learned from past cases. */
@@ -223,6 +249,10 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   const side = (load: number, throughput?: number) => ({ load, throughput: throughput ?? null, days: 0, lostUsers: 0 });
   const delta = target.prb_after - target.prb_before;
   const loadName = res.busy_hour ? "Busy-hour load" : res.action_id === "neighbour_offload" ? "Average load" : "Monthly average load";
+  const error = res.validated === false ? null : res.error_points;
+  const unproven = res.action_id === "downtilt"
+    ? "Not validated: no real tilt change was available to check it."
+    : "Load in proportion to users. The measured error is not installed on this server.";
   return {
     action: res.action_id,
     before: side(target.prb_before, res.throughput_kbps?.[0]),
@@ -232,9 +262,11 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
     affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before, before: c.prb_before, after: c.prb_after })),
     newlyCongested: [],
     verdict: `${loadName} ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
-    learnedError: res.validated === false ? null : res.error_points,
+    learnedError: error,
+    ...(error === null ? { unproven } : {}),
+    note: learnedNote(res, error),
+    synthetic: res.is_synthetic,
     warnings: (res.warnings ?? []).map(toEnglish),
-    loadName,
     ...(res.active_users ? { activeUsers: res.active_users } : {}),
   };
 }
@@ -258,6 +290,7 @@ export function consoleSimResult(res: V3SimResult, day: string): ConsoleSimResul
   else if (after > before) verdict = "This action makes the congestion worse.";
   return {
     action: res.action_id,
+    synthetic: res.is_synthetic,
     before: { load: target.prb_before[at], throughput: target.throughput_before[at], days: before, lostUsers: target.lost_users_before },
     after: { load: target.prb_after[at], throughput: target.throughput_after[at], days: after, lostUsers: target.lost_users_after },
     chancePct: res.ensemble ? Math.round(res.ensemble.p_solved * 100) : null,

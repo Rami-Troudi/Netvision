@@ -14,7 +14,14 @@ OPEX actions show only what real data supports, see `apps/api/smart_capex_api/op
 - Tilt adjustment in 4G is one average effect per degree, seen between sectors with different tilts. It is always shown as not validated.
 - Power, uptilt of the facing site and every other OPEX action in 5G show no number.
 
-These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `busy_cells_4g.csv`, `busy_bands_4g.csv`, `sectors_5g.csv` and an `opex` entry in `model.json`.
+These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `busy_cells_4g.csv`, `busy_bands_4g.csv`, `sectors_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
+
+With a synthetic dataset, none of these CSV files is needed or read. The KPIs of a cell are its means over the days of the dataset, one busy hour a day, and the result says that they are synthetic:
+
+- 4G rebalancing and offload need `model.json` and its tree files. Tilt adjustment only needs `model.json`. Without them there is no prediction.
+- 5G offload needs no private folder. The measured error is then not shown.
+
+A real dataset never uses this path: its KPIs always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
 
 This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
 

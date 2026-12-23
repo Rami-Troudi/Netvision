@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import shared_pool
-from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, evidence, opex_model
+from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, evidence, opex_model, synthetic_inputs
 from .v3_engine import (
     ACTION_PRIORS,
     CHRONIC_MIN_DAYS,
@@ -686,7 +686,12 @@ def _action_list(configs, days, cell_key: str, compare: bool = False) -> list[di
 
 
 def _run_simulation(
-    configs, days, cell_key: str, body: SimulationRequest, model_dir: str = ""
+    configs,
+    days,
+    cell_key: str,
+    body: SimulationRequest,
+    model_dir: str = "",
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     cfg, sim, candidates, _, ranked = _candidates(configs, days, cell_key)
     cand = candidates.get(body.action_id)
@@ -704,8 +709,13 @@ def _run_simulation(
         try:
             if evidence(body.action_id, cfg.technology) == "none":  # with or without a model
                 raise PredictionUnavailable(NOT_VALIDATED)
-            predicted = opex_model(model_dir).predict(
-                configs, cell_key, body.action_id, body.share, body.tilt_delta_deg
+            predicted = opex_model(model_dir, is_synthetic).predict(
+                configs,
+                cell_key,
+                body.action_id,
+                body.share,
+                body.tilt_delta_deg,
+                synthetic_inputs(configs, days, cell_key) if is_synthetic else None,
             )
         except PredictionUnavailable as exc:
             raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
@@ -762,7 +772,9 @@ async def v3_simulate(
     if not any(c.cell_key == cell_key for c in configs):
         raise HTTPException(status_code=404, detail="Cellule inconnue.")
     model_dir = request.app.state.settings.capex_model_dir
-    payload = await asyncio.to_thread(_run_simulation, configs, days, cell_key, body, model_dir)
+    payload = await asyncio.to_thread(
+        _run_simulation, configs, days, cell_key, body, model_dir, ds["is_synthetic"]
+    )
     _no_store(response)
     return {
         "dataset_revision": ds["dataset_revision"],
