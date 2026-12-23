@@ -31,6 +31,23 @@ jobs:
       - run: pnpm --filter @smart-capex/web typecheck
       - run: pnpm --filter @smart-capex/web test
       - run: pnpm --filter @smart-capex/web build
+      - name: Console in a browser (made-up data, no API or database)
+        working-directory: apps/web
+        timeout-minutes: 5
+        env:
+          PLAYWRIGHT_BASE_URL: http://localhost:4173
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm exec vite preview --port 4173 --strictPort &
+          curl --silent --fail --output /dev/null --retry 15 --retry-delay 1 --retry-connrefused "$PLAYWRIGHT_BASE_URL"
+          pnpm exec playwright test console.spec.ts --reporter=list,html --trace retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: console-browser-report
+          path: apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
       - name: API checks
         working-directory: apps/api
         run: |

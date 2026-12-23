@@ -7,7 +7,7 @@ const browserArgs = process.env.PLAYWRIGHT_GPU === "1"
       "--enable-gpu-rasterization",
       "--ignore-gpu-blocklist",
     ]
-  : [];
+  : ["--enable-unsafe-swiftshader"]; // The maps need WebGL, also on a machine without a GPU.
 
 export default defineConfig({
   testDir: "./e2e",
