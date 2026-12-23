@@ -61,3 +61,4 @@ analysis/phase3/visual_qa/
 analysis/phase6/stage6_3_validation.json
 analysis/phase6/*_runtime.json
 *.xlsx
+dump.rdb
