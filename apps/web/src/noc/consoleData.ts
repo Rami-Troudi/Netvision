@@ -305,7 +305,8 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
 
 /** The target before and after the action on the timeline's day, and its neighbors. */
 export function consoleSimResult(res: V3SimResult, day: string): ConsoleSimResult {
-  const at = Math.max(0, res.days.indexOf(day));
+  // A day without a measurement shows the last one before it.
+  const at = Math.max(0, res.days.filter((d) => d <= day).length - 1);
   const target = res.cells.find((c) => c.role === "target");
   if (!target) throw new Error("The simulation returned no result for this cell");
   const affected = res.cells

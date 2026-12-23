@@ -78,7 +78,7 @@ export class SearchBox {
     if (at) {
       return this.show([{ type: "Point", label: `${at[1].toFixed(5)}, ${at[0].toFixed(5)}`, detail: "Coordinates", run: () => this.onPoint(at) }], 1, "");
     }
-    const sites = matchNames(this.host.sites(), text, (s) => [s.name, s.id], 8);
+    const sites = matchNames(this.host.sites(), text, (s) => (this.areas.usable ? [s.name, s.id] : [s.name, s.id, s.place]), 8);
     const cells = matchNames(this.host.cells(), text, (c) => [c.key], 8);
     const local: SearchHit[] = [
       ...sites.hits.map((s): SearchHit => ({ type: "Site", label: s.name, detail: s.place, run: () => this.host.showSite(s.id) })),

@@ -66,12 +66,44 @@ test("shows the network, and the totals follow the day", async ({ page }) => {
   await expect(page.locator("#time-prev")).toBeDisabled();
 });
 
+test("a day without a measurement of a cell leaves the monthly figures alone", async ({ page }) => {
+  await page.route(`**/api/v1/v3/console/days/${DAYS[1]}`, (route) => {
+    const quiet = Array.from({ length: 8 }, () => 30);
+    return route.fulfill({ json: { day: DAYS[1], prb: [null, ...quiet.slice(1)], throughput_kbps: quiet, users: quiet, traffic_gb: quiet, cqi: quiet, ta_p90_m: quiet, congested: quiet.map(() => false) } });
+  });
+  await open(page);
+  await expect(page.locator("#summary-lost-ue")).toHaveText("60");
+  await page.locator("#time-prev").click();
+  await expect(page.locator("#time-current-label")).toHaveText("06-01-2026");
+  await expect(stat(page, "stat-healthy")).toHaveText("7");
+  await expect(page.locator("#summary-lost-ue")).toHaveText("60");
+  await expect(page.locator("#summary-to-treat")).toHaveText("3");
+});
+
+test("the cell panel and the map controls never cover each other", async ({ page }) => {
+  await open(page);
+  await pick(page, BALANCED);
+  await page.getByRole("button", { name: "Simulate this action" }).click();
+  await expect(page.locator("#action-result")).toContainText("Busy-hour load falls");
+  for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const panel = (await page.locator("#cell-info-panel").boundingBox())!;
+    for (const box of await page.locator("#map-wrapper :is(.control-group, .map-status-line):visible").all()) {
+      const b = (await box.boundingBox())!;
+      const apart = b.x + b.width <= panel.x || b.y + b.height <= panel.y;
+      expect(apart, `${await box.innerText()} at ${width} px`).toBe(true);
+    }
+  }
+});
+
 test("search finds a cell and selects it", async ({ page }) => {
   await open(page);
   const input = page.locator("#cell-search");
   const results = page.locator("#search-results");
   await input.fill("medina"); // The site is written with an accent.
   await expect(results.getByRole("button")).toHaveCount(1);
+  await input.fill("demo coast"); // Without boundaries, a place finds its sites.
+  await expect(results.getByRole("button")).toHaveText([/Harbour Demo/]);
   await input.fill("no such cell");
   await expect(results).toContainText("Nothing found");
 
