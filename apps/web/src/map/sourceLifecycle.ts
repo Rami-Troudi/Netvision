@@ -142,7 +142,8 @@ export function registerSourceLifecycle(map: Map, ctx: SourceLifecycleContext): 
       const level = event.sourceId.replace("stage2-", "") as AdminLevel;
       if (adminLevels.includes(level)) {
         ctx.setAdminStates((curr) => {
-          if (curr[level] === "failed") return curr;
+          // A source of empty tiles is "loaded" too: keep what the probe found.
+          if (curr[level] === "failed" || curr[level] === "unavailable") return curr;
           return { ...curr, [level]: "ready" };
         });
       }

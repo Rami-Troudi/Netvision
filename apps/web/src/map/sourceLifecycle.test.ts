@@ -1,5 +1,6 @@
 import type { Map } from "maplibre-gl";
 import { describe, expect, it, vi } from "vitest";
+import type { AdminLevel } from "../types/admin";
 import type { LoadState } from "../types/overlay";
 import { registerSourceLifecycle, type SourceLifecycleContext } from "./sourceLifecycle";
 
@@ -10,6 +11,7 @@ function setup() {
     getStyle: () => ({ layers: [{ id: "tunisia-mask-fill" }, { id: "anchor-ins-thematic" }] }),
   } as unknown as Map;
   let mask: LoadState = "loading";
+  let admin: Record<AdminLevel, LoadState> = { governorate: "unavailable", delegation: "pending", imada: "failed" };
   const setMapState = vi.fn();
   registerSourceLifecycle(map, {
     rasterSourceIds: { current: {} },
@@ -21,9 +23,9 @@ function setup() {
     setSatelliteState: vi.fn(),
     setMaskState: (next) => { mask = typeof next === "function" ? next(mask) : next; },
     setMapState,
-    setAdminStates: vi.fn(),
+    setAdminStates: (next) => { admin = typeof next === "function" ? next(admin) : next; },
   } satisfies SourceLifecycleContext);
-  return { handlers, setMapState, mask: () => mask };
+  return { handlers, setMapState, mask: () => mask, admin: () => admin };
 }
 
 const maskLoaded = { sourceId: "tunisia-mask", isSourceLoaded: true };
@@ -44,4 +46,12 @@ describe("national mask on a server without administrative data", () => {
     handlers.sourcedata(maskLoaded);
     expect(mask()).toBe("ready");
   });
+});
+
+it("does not call an area layer without data ready when its empty tiles load", () => {
+  const { handlers, admin } = setup();
+  for (const level of ["governorate", "delegation", "imada"]) {
+    handlers.sourcedata({ sourceId: `stage2-${level}`, isSourceLoaded: true });
+  }
+  expect(admin()).toEqual({ governorate: "unavailable", delegation: "ready", imada: "failed" });
 });
