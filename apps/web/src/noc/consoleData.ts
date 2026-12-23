@@ -74,6 +74,7 @@ interface CellColumns {
 }
 
 interface DayColumns {
+  dataset_revision: string;
   prb: Array<number | null>;
   throughput_kbps: Array<number | null>;
   users: Array<number | null>;
@@ -337,6 +338,7 @@ export function consoleSimResult(res: V3SimResult, day: string): ConsoleSimResul
 export class ConsoleData {
   private readonly base: string;
   private keys: string[] = [];
+  private revision = "";
   private baseline: Record<string, BaselineCell> = {};
   private rules: Rules | null = null;
   private readonly days = new Map<string, Record<string, Observation>>();
@@ -361,7 +363,7 @@ export class ConsoleData {
 
   async loadNetwork() {
     const [net, timeline, summary, recs] = await Promise.all([
-      getJson<{ is_synthetic: boolean; cells: CellColumns; sites: Record<string, Array<string | null>> }>(`${this.base}/console/cells`),
+      getJson<{ dataset_revision: string; is_synthetic: boolean; cells: CellColumns; sites: Record<string, Array<string | null>> }>(`${this.base}/console/cells`),
       getJson<{ days: Array<Omit<DayStats, "congestion_rate"> & { day: string }> }>(`${this.base}/console/days`).then((res) => {
         const day = res.days.at(-1)?.day;
         if (day) {
@@ -375,6 +377,7 @@ export class ConsoleData {
     ]);
     const c = net.cells;
     this.keys = c.cell_key ?? [];
+    this.revision = net.dataset_revision;
     this.synthetic = net.is_synthetic;
     this.rules = summary.rules;
     this.recommendations = new Map(recs.items.map((r) => [r.cell_key, r]));
@@ -415,6 +418,8 @@ export class ConsoleData {
     const early = this.latest?.day === day ? this.latest.data : null;
     this.latest = null;
     const d = await (early ?? this.fetchDay(day, signal));
+    // The columns have no cell names: those of another dataset would go to the wrong cells.
+    if (d.dataset_revision !== this.revision) throw new Error("the network data changed on the server. Refresh the page.");
     const out: Record<string, Observation> = {};
     this.keys.forEach((key, i) => {
       if (d.prb[i] == null) return;

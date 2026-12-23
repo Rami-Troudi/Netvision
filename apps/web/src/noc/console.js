@@ -1036,10 +1036,12 @@ function buildActionParamsUI(actionId) {
     const known = cellActions.get(actionId);
     const blocked = known?.applicable === false ? known.reason || 'Not applicable to this cell' : '';
     // Keep a value the person already typed when only the applicability changed.
-    const previous = container.dataset.action === actionId ? document.getElementById('param-value') : null;
+    const cell = state.selectedCellName || '';
+    const previous = container.dataset.action === actionId && container.dataset.cell === cell ? document.getElementById('param-value') : null;
     const typed = previous?.dataset.typed ? previous.value : undefined;
     const share = known?.share_needed;
     container.dataset.action = actionId;
+    container.dataset.cell = cell;
     const param = V3_SIM_PARAMS[actionId];
     const scale = param?.unit === '%' ? 100 : 1;
     // These need the share of users that leaves the cell; they have no automatic setting.
@@ -1087,8 +1089,10 @@ function collectActionParams(actionId) {
     if (!param || !raw || !Number.isFinite(Number(raw))) return {};
     const scale = param.unit === '%' ? 100 : 1;
     const value = Math.max(param.min, Math.min(param.max, Number(raw) / scale));
-    // Show the value simulated when the one typed was out of range.
-    document.getElementById('param-value').value = String(Number((value * scale).toFixed(2)));
+    // Show the value simulated when the one typed was out of range, and keep it next to its
+    // result when the list of actions arrives after the run.
+    input.value = String(Number((value * scale).toFixed(2)));
+    input.dataset.typed = '1';
     return { [param.key]: value };
 }
 

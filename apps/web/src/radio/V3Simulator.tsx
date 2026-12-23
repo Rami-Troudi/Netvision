@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { fetchCellActions, type NvAction, type NvShareNeeded } from "./v3Actions";
 
@@ -87,7 +87,11 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
   const share = offered?.find((a) => a.action_id === actionId)?.share_needed ?? null;
   const value = chosenValue ?? share?.needed ?? param?.fallback ?? 0;
 
+  /** Counts the runs and choices: an answer to an older one is not shown. */
+  const request = useRef(0);
+
   const choose = (id: string) => {
+    request.current += 1;
     setActionId(id);
     const p = V3_SIM_PARAMS[id];
     setValue(null);
@@ -98,17 +102,20 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
   };
 
   const run = () => {
+    const current = ++request.current;
     setState("running");
     setError(null);
     const body: Parameters<typeof runV3Simulation>[2] = { action_id: actionId, ensemble: 16 };
     if (param && !(param.auto && auto)) body[param.key] = value;
     runV3Simulation(apiUrl, cellKey, body)
       .then((res) => {
+        if (current !== request.current) return;
         setResult(isLearned(res) ? null : res);
         setLearned(isLearned(res) ? res : null);
         setState("done");
       })
       .catch((err: unknown) => {
+        if (current !== request.current) return;
         setError(err instanceof Error ? err.message : String(err));
         setState("error");
       });

@@ -153,6 +153,32 @@ test("the simulator never sends a value out of range, nor an action that cannot 
   }
 });
 
+test("a share typed for one cell is not kept for the next one", async ({ page }) => {
+  await open(page);
+  await pick(page, BALANCED);
+  await page.locator("#action-panel .panel-fold").click();
+  await page.locator("#action-select").selectOption("interband_balancing");
+  const value = page.locator("#param-value");
+  await expect(value).toHaveValue("32");
+  await value.fill("50");
+  await pick(page, NEW_BAND);
+  await expect(value).toHaveValue("32");
+});
+
+test("the share simulated stays in the box when the list of actions arrives late", async ({ page }) => {
+  let release = () => {};
+  const late = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/actions\?/, async (route) => { await late; await route.fallback(); });
+  await open(page);
+  await pick(page, BALANCED);
+  await page.getByRole("button", { name: "Simulate this action" }).click();
+  await expect(page.locator("#action-result")).toContainText("Busy-hour load falls by 20.0 points.");
+  await expect(page.locator("#param-value")).toHaveValue("40");
+  release();
+  await expect(page.locator("[data-share-needed]")).toBeVisible();
+  await expect(page.locator("#param-value")).toHaveValue("40");
+});
+
 test.describe("when the API fails", () => {
   test.beforeEach(({ api }) => { api.expectedErrors.push(/status of 503/, /Failed to load historical slice/, /Initialization failed/); });
 

@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
-import { ACTIONS, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, shareNeededText, timelineLabel, type Rules } from "./consoleData";
+import { ACTIONS, ConsoleData, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, shareNeededText, timelineLabel, type Rules } from "./consoleData";
 import { buildSiteHierarchy, dayProperties } from "./cellModel";
 import { applyCsvMapping, classifyRow, parseTimestamp } from "./dataWorker";
 import { consoleMarkup } from "./markup";
@@ -69,6 +69,27 @@ describe("recommendationCards", () => {
     expect(recommendationCards({ congestion, recommendation: excluded }).message).toContain("radio quality");
     expect(recommendationCards({ congestion, recommendation: null }).message).toContain("20 of 28 days");
   });
+});
+
+it("refuses a day of another dataset than the network shown", async () => {
+  const answers: Record<string, unknown> = {
+    "/console/cells": { dataset_revision: "r1", is_synthetic: true, sites: {}, cells: { cell_key: ["a"], site_id: ["A"], sector: [1], technology: ["4G"], band: ["L800"], azimuth_deg: [0], longitude: [10], latitude: [36], days_congested: [0], days_observed: [2], lost_users_month: [0], lost_gb_month: [0] } },
+    "/console/days": { days: [{ day: "2026-01-01", cells_observed: 1, congested: 0 }, { day: "2026-01-02", cells_observed: 1, congested: 0 }] },
+    "/summary": { rules },
+    "/recommendations": { items: [] },
+  };
+  const day = (dataset_revision: string) => ({ dataset_revision, prb: [50], throughput_kbps: [9000], users: [1], traffic_gb: [1], cqi: [10], ta_p90_m: [null], congested: [false] });
+  answers["/console/days/2026-01-02"] = day("r1");
+  answers["/console/days/2026-01-01"] = day("r2");
+  vi.stubGlobal("fetch", async (url: string) => ({ ok: true, json: async () => answers[url.replace("/api/v1/v3", "").split("?")[0]] }));
+  try {
+    const data = new ConsoleData("/api");
+    await data.loadNetwork();
+    expect((await data.loadDay("2026-01-02")).a.load).toBe(50);
+    await expect(data.loadDay("2026-01-01")).rejects.toThrow("changed on the server");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("reads the simulation on the day shown", () => {
