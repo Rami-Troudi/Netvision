@@ -151,7 +151,8 @@ describe("StartupLoader readiness semantics", () => {
 
 describe("AdminSearch authoritative coordinate handling", () => {
   it("rejects bbox-inside coordinates when no Tunisian unit contains the point", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ results: [] })));
+    // The server has boundaries ("tunis" is found), none of them around the point.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => jsonResponse({ results: url.endsWith("?q=tunis") ? [{ code: "TN11" }] : [] })));
     const onCoordinateFly = vi.fn();
     const onMessage = vi.fn();
 
