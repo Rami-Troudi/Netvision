@@ -5,7 +5,9 @@ import { registerSourceLifecycle, type SourceLifecycleContext } from "./sourceLi
 
 function setup() {
   const handlers: Record<string, (event: unknown) => void> = {};
+  const triggerRepaint = vi.fn();
   const map = {
+    triggerRepaint,
     on: (type: string, handler: (event: unknown) => void) => { handlers[type] = handler; },
     getStyle: () => ({ layers: [{ id: "tunisia-mask-fill" }, { id: "anchor-ins-thematic" }] }),
   } as unknown as Map;
@@ -23,7 +25,7 @@ function setup() {
     setMapState,
     setAdminStates: vi.fn(),
   } satisfies SourceLifecycleContext);
-  return { handlers, setMapState, mask: () => mask };
+  return { handlers, setMapState, triggerRepaint, mask: () => mask };
 }
 
 const maskLoaded = { sourceId: "tunisia-mask", isSourceLoaded: true };
@@ -43,5 +45,19 @@ describe("national mask on a server without administrative data", () => {
     const { handlers, mask } = setup();
     handlers.sourcedata(maskLoaded);
     expect(mask()).toBe("ready");
+  });
+});
+
+describe("a failed tile", () => {
+  it("asks for one more frame, so the layers waiting for idle can finish", () => {
+    const { handlers, triggerRepaint } = setup();
+    handlers.error({ sourceId: "stage2-imada", error: new Error("AJAXError: 502") });
+    expect(triggerRepaint).toHaveBeenCalledOnce();
+  });
+
+  it("does nothing for a cancelled request", () => {
+    const { handlers, triggerRepaint } = setup();
+    handlers.error({ sourceId: "stage2-imada", error: new DOMException("aborted", "AbortError") });
+    expect(triggerRepaint).not.toHaveBeenCalled();
   });
 });

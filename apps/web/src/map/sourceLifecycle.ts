@@ -36,6 +36,10 @@ export function registerSourceLifecycle(map: Map, ctx: SourceLifecycleContext): 
     // must not invalidate healthy basemaps, roads or administrative layers.
     if ((event.error as { name?: string } | undefined)?.name === "AbortError" || /\b(?:aborterror|aborted)\b/i.test(event.error?.message ?? "")) return;
     const sourceId = (event as ErrorEvent & { sourceId?: string }).sourceId ?? "";
+    // MapLibre draws no frame after a failed tile. When that was the last
+    // outstanding request, `idle` would never fire and the healthy layers
+    // waiting for it would stay "loading".
+    if (sourceId) map.triggerRepaint();
     if (isBasemapSource(sourceId)) {
       ctx.setContextState("failed");
     }
