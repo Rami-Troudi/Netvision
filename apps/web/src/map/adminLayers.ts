@@ -159,6 +159,7 @@ export function addSelectionAdminLevel(map: Map, level: AdminLevel) {
 export function deriveAdminState(states: Record<AdminLevel, LoadState>): LoadState {
   const values = Object.values(states);
   if (values.includes("failed")) return "failed";
+  if (values.includes("unavailable")) return "unavailable";
   if (values.every((state) => state === "ready")) return "ready";
   return "pending";
 }
@@ -213,7 +214,8 @@ export async function probeAdminSource(martinUrl: string, level: AdminLevel): Pr
   try {
     const response = await fetch(`${martinUrl}/${adminProbeTiles[level]}`);
     if (!response.ok) return "failed";
-    return (await response.arrayBuffer()).byteLength > 20 ? "ready" : "failed";
+    // An empty tile means that no boundaries were loaded, not that the service is broken.
+    return (await response.arrayBuffer()).byteLength > 20 ? "ready" : "unavailable";
   } catch {
     return "failed";
   }

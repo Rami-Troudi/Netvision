@@ -91,6 +91,7 @@ from .network_performance import (
     parse_metric_number,
 )
 from .observability import configure_observability
+from .v3_routes import DATABASE_LOST, is_database_lost
 from .v3_routes import router as v3_router
 
 logger = logging.getLogger(__name__)
@@ -404,6 +405,18 @@ async def service_failure_handler(_: Request, exc: ServiceFailure) -> JSONRespon
             }
         },
     )
+
+
+async def lost_database_handler(request: Request, exc: Exception) -> JSONResponse:
+    if not is_database_lost(exc):
+        raise exc
+    logger.warning("database lost during %s: %r", request.url.path, exc)
+    failure = ServiceFailure("postgres", "database connection lost")
+    return await service_failure_handler(request, failure)
+
+
+for _error in DATABASE_LOST:
+    app.add_exception_handler(_error, lost_database_handler)
 
 
 @app.get("/health/live", response_model=HealthResponse)
@@ -2555,15 +2568,13 @@ async def start_bootstrap(request: Request) -> dict[str, Any]:
 @app.get("/api/v1/evidence/tunisia-boundary")
 async def get_tunisia_boundary(request: Request) -> dict[str, Any]:
     """Return the provisional national union used as the processing cutline."""
-    pool = request.app.state.pool
-    if pool is None:
-        raise HTTPException(status_code=503, detail="Database pool unavailable")
+    pool = await ensure_pool(request)
     async with pool.acquire() as conn:
         geojson_str = await conn.fetchval(
             f"SELECT ST_AsGeoJSON(({_TUNISIA_FILLED_GEOMETRY_SQL}))"
         )
     if not geojson_str:
-        raise HTTPException(status_code=500, detail="Could not compute national boundary")
+        raise HTTPException(status_code=503, detail="No administrative boundaries are loaded")
     return {
         "type": "FeatureCollection",
         "features": [
@@ -2582,9 +2593,7 @@ async def get_tunisia_boundary(request: Request) -> dict[str, Any]:
 @app.get("/api/v1/evidence/tunisia-display-boundary")
 async def get_tunisia_display_boundary(request: Request) -> dict[str, Any]:
     """Return the provenance-bearing OSM national boundary for map display."""
-    pool = request.app.state.pool
-    if pool is None:
-        raise HTTPException(status_code=503, detail="Database pool unavailable")
+    pool = await ensure_pool(request)
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
@@ -2618,9 +2627,7 @@ async def get_tunisia_display_boundary(request: Request) -> dict[str, Any]:
 @app.get("/api/v1/evidence/tunisia-mask")
 async def get_tunisia_mask(request: Request) -> dict[str, Any]:
     """Return an inverted World polygon with a Tunisia national cutout for the national mask."""
-    pool = request.app.state.pool
-    if pool is None:
-        raise HTTPException(status_code=503, detail="Database pool unavailable")
+    pool = await ensure_pool(request)
 
     cache_key = "smart_capex:evidence:tunisia_mask_v3"
     redis_client: Redis = request.app.state.redis
@@ -2646,7 +2653,7 @@ async def get_tunisia_mask(request: Request) -> dict[str, Any]:
             """
         )
         if not geojson_str:
-            raise HTTPException(status_code=500, detail="Could not compute national mask geometry")
+            raise HTTPException(status_code=503, detail="No administrative boundaries are loaded")
 
         geom = json.loads(geojson_str)
         result = {

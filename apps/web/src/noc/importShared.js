@@ -1,7 +1,7 @@
 // Shared by the page and its worker: site of an imported cell, figures of a
 // day, and merging several files of one import session.
 
-/** "GAB_01_a2" -> site GAB_01, antenna a, cell 2. Other names are their own site. */
+/** "DEMO_01_a2" -> site DEMO_01, antenna a, cell 2. Other names are their own site. */
 export function parseCellName(cellName) {
   const name = String(cellName ?? '').trim()
   const parts = name.split('_')

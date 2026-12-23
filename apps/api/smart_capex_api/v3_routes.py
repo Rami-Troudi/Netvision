@@ -58,7 +58,7 @@ DATABASE_LOST = (
 )
 
 
-def _is_database_lost(exc: Exception) -> bool:
+def is_database_lost(exc: Exception) -> bool:
     """Tell a lost database from a wrong query argument or a missing file."""
     if isinstance(exc, asyncpg.DataError) or getattr(exc, "filename", None) is not None:
         return False
@@ -81,7 +81,7 @@ class V3Route(APIRoute):
             except asyncpg.CharacterNotInRepertoireError as exc:
                 raise HTTPException(status_code=422, detail="Caractère non valide.") from exc
             except Exception as exc:
-                if _is_database_lost(exc):
+                if is_database_lost(exc):
                     raise ServiceFailure("postgres", "database connection lost") from exc
                 raise
 
