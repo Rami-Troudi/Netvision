@@ -386,7 +386,7 @@ export const FR: Record<string, string> = {
   "{0} of {1} cell days have no load. They are left out.": "{0} jours de cellule sur {1} n’ont pas de charge. Ils sont écartés.",
   "{0} of {1} days have no data.": "{0} jours sur {1} n’ont aucune donnée.",
   "Fewer than 5 days of data: congestion that repeats cannot be seen well.": "Moins de 5 jours de données : on ne peut pas bien voir la congestion qui se répète.",
-  "{0} of {1} cells give the same value every hour. Their counters may be stuck.": "{0} cellules sur {1} donnent la même valeur à chaque heure. Leurs compteurs sont peut-être bloqués.",
+  "{0} of {1} cells give the same values every day. Their counters may be stuck.": "{0} cellules sur {1} donnent les mêmes valeurs chaque jour. Leurs compteurs sont peut-être bloqués.",
   "{0} of {1} KPI files are daily. Their averages hide the busy hour, so loads look lower.": "{0} fichiers de KPI sur {1} sont par jour. Leurs moyennes cachent l’heure chargée, les charges paraissent donc plus basses.",
   "{0} cell days have more than one row.": "{0} jours de cellule ont plus d’une ligne.",
   "{0} of {1} cells have no {2} in your files. A usual value is used.": "{0} cellules sur {1} n’ont pas cette donnée dans vos fichiers : {2}. Une valeur courante est utilisée.",

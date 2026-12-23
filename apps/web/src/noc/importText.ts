@@ -62,8 +62,10 @@ export function fileSummary(file: ImportFile): string {
   if (kpi.length) {
     const technologies = [...new Set(kpi.map((r) => r.technology).filter(Boolean))];
     if (technologies.length) parts.push(technologies.join(" + "));
-    parts.push(plural(Math.max(...kpi.map((r) => r.cells ?? 0)), "{0} cell", "{0} cells"));
-    parts.push(plural(Math.max(...kpi.map((r) => r.days ?? 0)), "{0} day", "{0} days"));
+    // Both are unknown while a question about the file is open.
+    const cells = Math.max(...kpi.map((r) => r.cells ?? 0)), days = Math.max(...kpi.map((r) => r.days ?? 0));
+    if (cells) parts.push(plural(cells, "{0} cell", "{0} cells"));
+    if (days) parts.push(plural(days, "{0} day", "{0} days"));
   }
   for (const kind of ["sites", "cells"] as const) {
     const lists = file.reports.filter((r) => r.kind === kind);
@@ -97,7 +99,7 @@ const CHECKS: Record<string, string> = {
   days_not_measured: t("{0} of {1} cell days have no load. They are left out."),
   missing_days: t("{0} of {1} days have no data."),
   short_period: t("Fewer than 5 days of data: congestion that repeats cannot be seen well."),
-  frozen_cells: t("{0} of {1} cells give the same value every hour. Their counters may be stuck."),
+  frozen_cells: t("{0} of {1} cells give the same values every day. Their counters may be stuck."),
   daily_files: t("{0} of {1} KPI files are daily. Their averages hide the busy hour, so loads look lower."),
   one_row_per_day: t("{0} cell days have more than one row."),
   assumed: t("{0} of {1} cells have no {2} in your files. A usual value is used."),
