@@ -26,6 +26,7 @@ const RULES: Array<[RegExp, string]> = [
   [/^l.effet de cette action n.est pas validé\.$/, "the effect of this action is not validated."],
   [/^cette cellule n.a pas les KPI mensuels nécessaires\.$/, "this cell lacks the monthly KPIs needed."],
   [/^indiquez la part des utilisateurs à déplacer\.$/, "enter the share of users to move."],
+  [/^indiquez un downtilt de plus de 0°\.$/, "enter a downtilt above 0°."],
   [/^la charge de cette cellule est trop faible\.$/, "the load of this cell is too low."],
   [/^cette action n.a été testée que pour (\d+) à (\d+) % des utilisateurs\.$/, "this action was only tested with $1% to $2% of the users leaving."],
   [/^Au-dessus de (\d+) % de PRB, l.erreur est plus grande\.$/, "Above $1% load, the error is larger."],

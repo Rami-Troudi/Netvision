@@ -306,6 +306,8 @@ class OpexModel:
             sector_of: dict[str, str] = {}
             cells = _read_cells(self._folder / "busy_cells_4g.csv")
             bands = _read_cells(self._folder / "busy_bands_4g.csv", sector_of, "sector_key")
+            # Without users a band has no weight in its sector.
+            bands = {k: v for k, v in bands.items() if not math.isnan(v["usr0"])}
             self.inputs = replace(self.inputs, cells_4g=cells, bands_4g=bands, sector_of=sector_of)
         return limits
 
@@ -399,6 +401,8 @@ class OpexModel:
 
     def _downtilt(self, cell: CellConfig, degrees: float, kpis: CellInputs) -> CapexPrediction:
         self._require("tilt")
+        if degrees <= 0:
+            raise PredictionUnavailable("indiquez un downtilt de plus de 0°.")
         before = kpis.tilt_4g.get(cell.cell_key, {}).get("prb0", math.nan)
         if math.isnan(before):
             raise PredictionUnavailable(NO_KPI)
@@ -621,14 +625,12 @@ class OpexModel:
             warnings.append(
                 f"{light} bande(s) du secteur sans prédiction : aucun cas réel comparable."
             )
-        if kpis.synthetic_days is not None:
-            sector = kpis.sector_of[cell.cell_key]
-            unknown = sum(s == sector for k, s in kpis.sector_of.items() if k not in kpis.bands_4g)
-            if unknown:
-                warnings.append(
-                    f"{unknown} bande(s) du secteur sans KPI : aucun utilisateur ne leur est "
-                    "attribué."
-                )
+        sector = kpis.sector_of[cell.cell_key]
+        unknown = sum(s == sector for k, s in kpis.sector_of.items() if k not in kpis.bands_4g)
+        if unknown:
+            warnings.append(
+                f"{unknown} bande(s) du secteur sans KPI : aucun utilisateur ne leur est attribué."
+            )
         known = {k: v for k, v in bands.items() if limits["min_prb0"] <= v["prb0"] <= HIGH_PRB}
         helpers = []
         if gain < limits["min_gain_factor"]:

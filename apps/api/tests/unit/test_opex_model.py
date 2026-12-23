@@ -275,6 +275,24 @@ def test_balancing_says_when_another_band_would_be_too_loaded(network, tmp_path)
     assert found["interband_balancing"]["share_needed"]["sector_full"]
 
 
+def test_a_band_without_users_in_the_folder_gets_no_number(network, tmp_path) -> None:
+    folder = _bundle(tmp_path, network[0])
+    path = tmp_path / "busy_bands_4g.csv"
+    rows = list(csv.reader(path.open(newline="")))
+    sister = _run(network, folder, "interband_balancing", share=0.3)["cells"][1]["cell_key"]
+
+    def without_users(key):
+        with path.open("w", newline="") as fh:
+            csv.writer(fh).writerows([*r[:3], "", *r[4:]] if r[0] == key else r for r in rows)
+
+    without_users(sister)
+    with pytest.raises(HTTPException, match="aucune autre bande du secteur"):
+        _run(network, folder, "interband_balancing", share=0.3)
+    without_users(TARGET)
+    with pytest.raises(HTTPException, match="n’a pas les KPI nécessaires"):
+        _run(network, folder, "interband_balancing", share=0.3)
+
+
 def test_offload_predicts_the_giving_cell_only(network, tmp_path) -> None:
     res = _run(network, _bundle(tmp_path, network[0]), "neighbour_offload", share=0.4)
     assert [(c["cell_key"], c["role"]) for c in res["cells"]] == [(TARGET, "target")]
@@ -363,6 +381,9 @@ def test_downtilt_is_a_range_never_presented_as_validated(network, tmp_path) -> 
     assert any("en dessous" in w for w in res["warnings"])
     with pytest.raises(HTTPException, match="aucun effet n’a été vu sous 1.5°"):
         _run((cells, network[1]), folder, "downtilt", tilt_delta_deg=0.5)
+    for degrees in (0, -1):  # an uptilt is another action
+        with pytest.raises(HTTPException, match="plus de 0°"):
+            _run(network, folder, "downtilt", tilt_delta_deg=degrees)
 
 
 def test_other_opex_actions_give_no_number(network, tmp_path) -> None:
