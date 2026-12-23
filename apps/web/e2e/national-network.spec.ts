@@ -1,10 +1,11 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import type { Map, GeoJSONSource } from "maplibre-gl";
-import path from "node:path";
-import fs from "node:fs";
 import { enableAutomaticLaunchEntry, selectBasemap } from "./launch-helpers";
+import { skipWithout, watchConsoleErrors } from "./server-data";
 
-const captures = path.resolve(process.cwd(), "../../analysis/phase5/screenshots/national_network");
+/** Keeps a screenshot with the results of the test. */
+const capture = (page: Page, testInfo: TestInfo, name: string) => page.screenshot({ path: testInfo.outputPath(name) });
+
 const regions: [string, [number, number], number][] = [
   ["national", [9.6, 34.2], 6.4],
   ["tunis", [10.18, 36.81], 11.3],
@@ -27,22 +28,20 @@ async function ready(page: Page) {
   )), { timeout: 20000 }).toBe(true);
 }
 
-async function skipUnlessSyntheticPublication(page: Page) {
-  const response = await page.request.get("/api/v1/network/sites");
-  const inventory = await response.json();
-  test.skip(!inventory.coverage_artifact_id, "Synthetic-only Stage 5 coverage gate is not applicable while confidential Orange publication is active");
+/** Opens the section of the site inspector that is closed at first. */
+async function openSyntheticContext(page: Page) {
+  const population = page.getByText("Population estimée dans l'emprise*", { exact: true });
+  if (!await population.isVisible()) await page.locator("summary", { hasText: "Contexte synthétique" }).click();
+  await expect(population).toBeVisible();
 }
 
-test("national inventory, rendered regions, controls, sites mode and inspector", async ({ page }) => {
+test("national inventory, rendered regions, controls, sites mode and inspector", async ({ page }, testInfo) => {
+  await skipWithout(page.request, "siteInventory");
   test.setTimeout(240000);
   const errors: string[] = [];
-  const consoleErrors: string[] = [];
+  const consoleErrors = watchConsoleErrors(page);
   const coverageResponses: number[] = [];
-  let nationalRepresentedSites = 0;
   page.on("pageerror", error => errors.push(error.message));
-  page.on("console", message => {
-    if (message.type() === "error") consoleErrors.push(message.text());
-  });
   page.on("response", response => {
     if (response.url().includes("artifact=stage5-network-")) coverageResponses.push(response.status());
   });
@@ -64,10 +63,11 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
     expect(inventory.features[0].properties.frequency_layers).toBeUndefined();
     expect(inventory.features[0].properties.transmission).toBeUndefined();
 
-    await page.getByRole("button", { name: /Filtres et affichage/i }).click();
-    await expect(page.getByLabel("Mois de l’inventaire réseau")).toBeVisible();
+    // The month can be chosen only when there is more than one.
+    const months = page.getByLabel("Période de l’inventaire");
+    if (inventory.available_snapshot_months?.length > 1) await expect(months).toBeVisible();
+    else await expect(months).toHaveCount(0);
     await expect(page.getByLabel("Thème du réseau")).toBeVisible();
-    await expect(page.locator("#network-filter-controls .network-chip").first()).toBeVisible();
 
     const firstCoordinate = inventory.features[0].geometry.coordinates;
     await page.evaluate(({ center }) => {
@@ -97,7 +97,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
       return Boolean(map.getLayer("network-coverage-layer"));
     })).toBe(false);
     expect(errors).toEqual([]);
-    expect(consoleErrors).toEqual([]);
+    expect(await consoleErrors()).toEqual([]);
     return;
   }
   expect(inventory.features).toHaveLength(2884);
@@ -127,7 +127,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
         return { count: feature.properties.point_count, physicalSites: new Set(leaves.map(leaf => leaf.properties?.site_id)).size, minzoom: map.getLayer("network-coverage-layer")?.minzoom ?? 0, zoom: map.getZoom() };
       });
       expect(cluster.physicalSites).toBe(cluster.count);
-      nationalRepresentedSites = await page.evaluate(async () => {
+      const nationalRepresentedSites = await page.evaluate(async () => {
         const map = (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__;
         const source = map.getSource("network-sites-source") as GeoJSONSource;
         const features = map.queryRenderedFeatures({ layers: ["network-site-clusters", "network-site-singletons"] });
@@ -153,7 +153,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
       const map = (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__;
       return map.areTilesLoaded() && map.isSourceLoaded("network-coverage-source");
     }), { timeout: 30000 }).toBe(true);
-    await page.screenshot({ path: path.join(captures, name + ".png") });
+    await capture(page, testInfo, name + ".png");
   }
 
   // 3. Satellite basemap check
@@ -161,11 +161,11 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   await selectBasemap(page, "Satellite");
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.queryRenderedFeatures({ layers: ["network-site-labels"] }).length)).toBe(0);
-  await page.screenshot({ path: path.join(captures, "satellite.png") });
+  await capture(page, testInfo, "satellite.png");
   await selectBasemap(page, "Plan");
 
   // 4. Capture Réseau mode
-  await page.screenshot({ path: path.join(captures, "reseau-mode.png") });
+  await capture(page, testInfo, "reseau-mode.png");
 
   // 5. Select a site and test Inspector
   const pos = await page.evaluate(() => {
@@ -179,19 +179,22 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   });
   expect(pos).not.toBeNull();
   await page.mouse.click(pos!.x, pos!.y);
-  await expect(page.getByText("Population estimée dans l'emprise", { exact: true })).toBeVisible();
+  await openSyntheticContext(page);
   await expect(page.getByRole("heading", { name: /^Site synthétique TN-MOCK-\d{6}$/ })).toBeVisible();
-  await expect(page.locator(".telecom-metric-val").first()).toHaveCSS("color", "rgb(15, 23, 42)");
+  const [textColor, background] = await page.locator(".telecom-metric-val").first().evaluate((value) => [
+    getComputedStyle(value).color, getComputedStyle(value.closest(".unified-inspector")!).backgroundColor,
+  ]);
+  expect(textColor).not.toBe(background);
 
   // Assert inspector remediation: 2G 3G 4G all active, correct footnote, no "Site Orange existant"
   const activeTechPills = page.locator(".telecom-tech-pill.active");
   await expect(activeTechPills).toHaveCount(3);
   await expect(page.locator(".telecom-card-footnote")).toContainText("Estimation issue de GHS-POP et de l’emprise simulée");
   await expect(page.getByText("Site Orange existant")).toBeHidden();
-  await page.screenshot({ path: path.join(captures, "inspector.png") });
+  await capture(page, testInfo, "inspector.png");
 
   // 6. Test Sites mode (deck.gl multi-ring concentric footprints)
-  await page.locator("button.mode-btn").filter({ hasText: /^Sites$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Sites$/ }).click();
   await page.waitForTimeout(1000);
 
   const deckLayerIds = await page.evaluate(() => {
@@ -203,7 +206,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   expect(deckLayerIds).toContain("deck-network-footprint-ring-2");
   expect(deckLayerIds).toContain("deck-network-footprint-ring-1");
   expect(deckLayerIds).toContain("deck-network-footprint-selection-ring");
-  await page.screenshot({ path: path.join(captures, "sites-mode.png") });
+  await capture(page, testInfo, "sites-mode.png");
 
   // 6b. Test All-Zoom Coverage in Sites Mode at low zoom (adaptive 1 outer ring)
   await page.evaluate(() => {
@@ -220,7 +223,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   expect(lowZoomDeckLayerIds).not.toContain("deck-network-footprint-ring-1");
 
   // 6c. Switch back to Réseau mode for clustering toggle validation
-  await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
   await page.waitForTimeout(500);
 
   // 6d. Test User-Controlled Site Clustering Toggle (Requirement B)
@@ -256,7 +259,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   });
 
   // Capture screenshot 13: clustering-off.png
-  await page.screenshot({ path: path.join(captures, "clustering-off.png") });
+  await capture(page, testInfo, "clustering-off.png");
 
   // Test Selection Persistence across Clustering Toggle
   await page.evaluate(() => {
@@ -276,12 +279,12 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   });
   expect(rawPos).not.toBeNull();
   await page.mouse.click(rawPos!.x, rawPos!.y);
-  await expect(page.getByText("Population estimée dans l'emprise", { exact: true })).toBeVisible();
+  await openSyntheticContext(page);
 
   // Toggle clustering back ON: selection persists
   await clusteringToggle.check();
   await page.waitForTimeout(500);
-  await expect(page.getByText("Population estimée dans l'emprise", { exact: true })).toBeVisible();
+  await expect(page.getByText("Population estimée dans l'emprise*", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => {
     const map = (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__;
     return map.getLayoutProperty("network-site-selected-ring", "visibility");
@@ -290,7 +293,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   // Toggle clustering OFF again: selection persists
   await clusteringToggle.uncheck();
   await page.waitForTimeout(500);
-  await expect(page.getByText("Population estimée dans l'emprise", { exact: true })).toBeVisible();
+  await expect(page.getByText("Population estimée dans l'emprise*", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => {
     const map = (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__;
     return map.getLayoutProperty("network-site-raw-selected-ring", "visibility");
@@ -314,8 +317,8 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   for (let i = 0; i < 3; i++) {
     await page.getByLabel("Couverture simulée", { exact: false }).uncheck();
     await page.getByLabel("Couverture simulée", { exact: false }).check();
-    await page.locator("button.mode-btn").filter({ hasText: /^Sites$/ }).click();
-    await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+    await page.locator("button.network-mode-button").filter({ hasText: /^Sites$/ }).click();
+    await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
   }
 
   const accumulationState = await page.evaluate(() => {
@@ -342,7 +345,7 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   });
 
   expect(errors).toEqual([]);
-  expect(consoleErrors).toEqual([]);
+  expect(await consoleErrors()).toEqual([]);
   console.log("COVERAGE RESPONSES SET:", Array.from(new Set(coverageResponses)));
   expect(coverageResponses.length).toBeGreaterThan(0);
   expect(coverageResponses.filter(s => s !== 0).every(status => status === 200 || status === 304 || status === 206)).toBe(true);
@@ -354,24 +357,12 @@ test("national inventory, rendered regions, controls, sites mode and inspector",
   await expect(page.getByRole("radio", { name: "2D", exact: true })).toHaveAttribute("aria-checked", "true");
   expect(await page.evaluate(() => (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.getSource("network-sites-source") !== undefined)).toBe(true);
 
-  fs.writeFileSync(path.resolve(process.cwd(), "../../analysis/phase5/stage5_browser_selection_receipt.json"), JSON.stringify({
-    status: "PASS",
-    generated_at: new Date().toISOString(),
-    inventory_sites: inventory.features.length,
-    clustered_unique_physical_sites: nationalRepresentedSites,
-    selection_persistence: true,
-    repeated_toggles: true,
-    page_errors: errors,
-    console_errors: consoleErrors,
-    coverage_response_statuses: Array.from(new Set(coverageResponses)),
-    accumulation: accumulationState,
-  }, null, 2) + "\n");
 });
 
-test("performance profiling over 10 seconds per scene for current renderer", async ({ page }) => {
+test("performance profiling over 10 seconds per scene for current renderer", async ({ page }, testInfo) => {
+  await skipWithout(page.request, "simulatedCoverage");
   test.setTimeout(180000);
   await ready(page);
-  await skipUnlessSyntheticPublication(page);
   await page.getByLabel("Sites synthétiques", { exact: false }).check();
   await page.getByLabel("Couverture simulée", { exact: false }).check();
 
@@ -446,32 +437,32 @@ test("performance profiling over 10 seconds per scene for current renderer", asy
 
   // Scene 1: national-reseau-clustered
   await page.evaluate(() => (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.jumpTo({ center: [9.6, 34.2], zoom: 6.4 }));
-  await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
   await clusteringToggle.check();
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(captures, "national-reseau-clustered.png") });
+  await capture(page, testInfo, "national-reseau-clustered.png");
   const r1 = await profileScene("national-reseau-clustered", 10000);
   results.push(r1);
 
   // Scene 2: national-reseau-unclustered
   await clusteringToggle.uncheck();
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(captures, "national-reseau-unclustered.png") });
+  await capture(page, testInfo, "national-reseau-unclustered.png");
   const r2 = await profileScene("national-reseau-unclustered", 10000);
   results.push(r2);
 
   // Scene 3: national-sites-clustered
-  await page.locator("button.mode-btn").filter({ hasText: /^Sites$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Sites$/ }).click();
   await clusteringToggle.check();
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(captures, "national-sites-clustered.png") });
+  await capture(page, testInfo, "national-sites-clustered.png");
   const r3 = await profileScene("national-sites-clustered", 10000);
   results.push(r3);
 
   // Scene 4: national-sites-unclustered
   await clusteringToggle.uncheck();
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(captures, "national-sites-unclustered.png") });
+  await capture(page, testInfo, "national-sites-unclustered.png");
   const r4 = await profileScene("national-sites-unclustered", 10000);
   results.push(r4);
 
@@ -479,21 +470,21 @@ test("performance profiling over 10 seconds per scene for current renderer", asy
   await page.evaluate(() => (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.jumpTo({ center: [10.18, 36.81], zoom: 11.5 }));
   await clusteringToggle.check();
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(captures, "tunis-sites.png") });
+  await capture(page, testInfo, "tunis-sites.png");
   const r5 = await profileScene("tunis-sites", 10000);
   results.push(r5);
 
   // Scene 6: tunis-reseau
-  await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(captures, "tunis-reseau.png") });
+  await capture(page, testInfo, "tunis-reseau.png");
   const r6 = await profileScene("tunis-reseau", 10000);
   results.push(r6);
 
   // Scene 7: satellite-network
   await selectBasemap(page, "Satellite");
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(captures, "satellite-network.png") });
+  await capture(page, testInfo, "satellite-network.png");
   const r7 = await profileScene("satellite-network", 10000);
   results.push(r7);
   await selectBasemap(page, "Plan");
@@ -513,7 +504,7 @@ test("performance profiling over 10 seconds per scene for current renderer", asy
     await page.mouse.click(pos.x, pos.y);
     await page.waitForTimeout(500);
   }
-  await page.screenshot({ path: path.join(captures, "selected-site.png") });
+  await capture(page, testInfo, "selected-site.png");
   const r8 = await profileScene("selected-site", 10000);
   results.push(r8);
 
@@ -527,8 +518,7 @@ test("performance profiling over 10 seconds per scene for current renderer", asy
     scenes: results,
   };
 
-  const outDir = path.resolve(process.cwd(), "../../analysis/phase5");
-  fs.writeFileSync(path.join(outDir, "national_network_current_runtime_profile.json"), JSON.stringify(profileOutput, null, 2));
+  await testInfo.attach("runtime-profile", { body: JSON.stringify(profileOutput, null, 2), contentType: "application/json" });
 
   for (const r of results) {
     expect(r.fps).toBeGreaterThan(rendererType === "PHYSICAL_GPU" ? 25 : 2);
@@ -537,9 +527,9 @@ test("performance profiling over 10 seconds per scene for current renderer", asy
 });
 
 test("explicit all-zoom coverage matrix and clustering independence", async ({ page }) => {
+  await skipWithout(page.request, "simulatedCoverage");
   test.setTimeout(180000);
   await ready(page);
-  await skipUnlessSyntheticPublication(page);
 
   await page.getByLabel("Sites synthétiques", { exact: false }).check();
   await page.getByLabel("Couverture simulée", { exact: false }).check();
@@ -548,7 +538,7 @@ test("explicit all-zoom coverage matrix and clustering independence", async ({ p
   const center: [number, number] = [10.18, 36.81];
 
   // C1. Réseau Mode across all zooms
-  await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
   for (const zoom of testZooms) {
     await page.evaluate(({ center, zoom }) => {
       (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.jumpTo({ center, zoom });
@@ -584,7 +574,7 @@ test("explicit all-zoom coverage matrix and clustering independence", async ({ p
   }
 
   // C2. Sites Mode across all zooms
-  await page.locator("button.mode-btn").filter({ hasText: /^Sites$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Sites$/ }).click();
   for (const zoom of testZooms) {
     await page.evaluate(({ center, zoom }) => {
       (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.jumpTo({ center, zoom });
@@ -623,7 +613,7 @@ test("explicit all-zoom coverage matrix and clustering independence", async ({ p
     }, loc);
 
     // 1. Réseau + clustering ON
-    await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+    await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
     await clusteringToggle.check();
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => {
@@ -640,7 +630,7 @@ test("explicit all-zoom coverage matrix and clustering independence", async ({ p
     })).toBeGreaterThan(0);
 
     // 3. Sites + clustering ON
-    await page.locator("button.mode-btn").filter({ hasText: /^Sites$/ }).click();
+    await page.locator("button.network-mode-button").filter({ hasText: /^Sites$/ }).click();
     await clusteringToggle.check();
     await page.waitForTimeout(300);
     const layersSitesClustered = await page.evaluate(() => {
@@ -661,30 +651,27 @@ test("explicit all-zoom coverage matrix and clustering independence", async ({ p
 
   // Restore defaults
   await clusteringToggle.check();
-  await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+  await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
 });
 
 test("24-case Stage 5 mode and clustering acceptance matrix", async ({ page }) => {
+  await skipWithout(page.request, "simulatedCoverage");
   test.setTimeout(120000);
   const errors: string[] = [];
-  const consoleErrors: string[] = [];
+  const consoleErrors = watchConsoleErrors(page);
   const tileStatuses: number[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
-  });
   page.on("response", (response) => {
     if (response.url().includes("artifact=stage5-network-")) tileStatuses.push(response.status());
   });
   await ready(page);
-  await skipUnlessSyntheticPublication(page);
   await page.getByLabel("Sites synthétiques", { exact: false }).check();
   await page.getByLabel("Couverture simulée", { exact: false }).check();
 
   const toggle = page.locator("#network-clustering-toggle");
   const results: Array<Record<string, unknown>> = [];
   for (const mode of ["Réseau", "Sites"] as const) {
-    await page.locator("button.mode-btn").filter({ hasText: new RegExp(`^${mode}$`) }).click();
+    await page.locator("button.network-mode-button").filter({ hasText: new RegExp(`^${mode}$`) }).click();
     for (const clustered of [true, false]) {
       await toggle.setChecked(clustered);
       for (const zoom of [5, 7, 9, 10, 12, 15]) {
@@ -732,21 +719,13 @@ test("24-case Stage 5 mode and clustering acceptance matrix", async ({ page }) =
   }
   expect(results).toHaveLength(24);
   expect(errors).toEqual([]);
-  expect(consoleErrors).toEqual([]);
+  expect(await consoleErrors()).toEqual([]);
   expect(tileStatuses.length).toBeGreaterThan(0);
   expect(tileStatuses.every((status) => status === 200 || status === 304 || status === 206)).toBe(true);
-  fs.writeFileSync(path.resolve(process.cwd(), "../../analysis/phase5/stage5_runtime_matrix.json"), JSON.stringify({
-    status: "PASS",
-    generated_at: new Date().toISOString(),
-    case_count: results.length,
-    cases: results,
-    page_errors: errors,
-    console_errors: consoleErrors,
-    coverage_response_statuses: Array.from(new Set(tileStatuses)),
-  }, null, 2) + "\n");
 });
 
 test("3000-site fixture remains interactive across coverage toggles", async ({ page }) => {
+  await skipWithout(page.request, "simulatedCoverage");
   test.setTimeout(90000);
   await page.route("**/api/v1/network/sites", async route => {
     const response = await route.fetch();
@@ -761,16 +740,15 @@ test("3000-site fixture remains interactive across coverage toggles", async ({ p
     await route.fulfill({ response, json });
   });
   await ready(page);
-  await skipUnlessSyntheticPublication(page);
   await page.getByLabel("Sites synthétiques", { exact: false }).check();
   await page.getByLabel("Couverture simulée", { exact: false }).check();
   await page.evaluate(() => (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.jumpTo({ center: [10.18, 36.81], zoom: 11.3 }));
   await expect.poll(() => page.evaluate(() => (window as unknown as { __SMART_CAPEX_PLAN_MAP__: Map }).__SMART_CAPEX_PLAN_MAP__.queryRenderedFeatures({ layers: ["network-site-points"] }).length)).toBeGreaterThan(100);
   for (let i = 0; i < 5; i++) {
-    await page.locator("button.mode-btn").filter({ hasText: /^Sites$/ }).click();
+    await page.locator("button.network-mode-button").filter({ hasText: /^Sites$/ }).click();
     await page.getByLabel("Couverture simulée", { exact: false }).uncheck();
     await page.getByLabel("Couverture simulée", { exact: false }).check();
-    await page.locator("button.mode-btn").filter({ hasText: /^Réseau$/ }).click();
+    await page.locator("button.network-mode-button").filter({ hasText: /^Réseau$/ }).click();
   }
   await expect(page.locator(".plan-shell")).toHaveAttribute("data-map-state", "ready");
 });

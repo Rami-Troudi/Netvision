@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 
 test("disabled diagnostics never disable the Stage 2 Plan root", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Smart CapEx Tunisie" })).toBeVisible();
+  await expect(page.locator(".plan-shell")).toBeVisible();
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
   await expect(page.getByText("Stage 2 Plan prototype is disabled.")).toHaveCount(0);
 });

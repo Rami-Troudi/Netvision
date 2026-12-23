@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableAutomaticLaunchEntry } from "./launch-helpers";
+import { serverHas } from "./server-data";
 
 test.beforeEach(async ({ page }) => enableAutomaticLaunchEntry(page));
 
@@ -19,8 +20,10 @@ test("runs loading, service latency, and FPS benchmark from diagnostics", async 
   await expect(benchmark.getByRole("button", { name: "Télécharger le rapport JSON" })).toBeVisible({ timeout: 15_000 });
 
   await expect(page.getByTestId("benchmark-probe-api")).toContainText("ms");
-  await expect(page.getByTestId("benchmark-probe-vector")).toContainText("ms");
-  await expect(page.getByTestId("benchmark-probe-raster")).toContainText("ms");
+  // A service that does not answer is reported as such, not timed.
+  const tiles = await serverHas(page.request, "tileServices") ? /\d ms$/ : /HTTP \d+$|\d ms$/;
+  await expect(page.getByTestId("benchmark-probe-vector")).toContainText(tiles);
+  await expect(page.getByTestId("benchmark-probe-raster")).toContainText(tiles);
   await expect(page.getByTestId("benchmark-render")).toContainText("FPS");
   await expect(page.getByTestId("benchmark-render")).toContainText("Renderer");
   await expect(page.getByTestId("benchmark-stress")).toContainText("Latence moyenne");

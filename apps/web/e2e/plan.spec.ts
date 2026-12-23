@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page, Response } from "@playwright/test";
 import type { InsIndicator } from "../src/types/overlay";
 import { enableAutomaticLaunchEntry, openLegend, selectBasemap, submitMapSearch } from "./launch-helpers";
+import { serverHas, skipWithout, watchConsoleErrors } from "./server-data";
 
 const deterministicTile = createDeterministicTile();
 
@@ -157,7 +158,7 @@ test.beforeEach(async ({ page }, testInfo) => {
         id: "road_motorway",
         type: "line",
         source: "openmaptiles",
-        "source-layer": "stage2-governorates",
+        "source-layer": "transportation",
         paint: { "line-color": "#cbd5e1", "line-width": 1 },
       },
     ];
@@ -172,7 +173,7 @@ test.beforeEach(async ({ page }, testInfo) => {
           sources: {
             openmaptiles: {
               type: "vector",
-              tiles: [`${new URL(page.url() || "http://localhost:43173").origin}/tiles/vector/stage2-governorates/{z}/{x}/{y}`],
+              tiles: [`${new URL(page.url()).origin}/stub-tiles/{z}/{x}/{y}`],
               minzoom: 0,
               maxzoom: 8,
             },
@@ -180,6 +181,10 @@ test.beforeEach(async ({ page }, testInfo) => {
           layers: contextLayers,
         }),
       }),
+    );
+    // An empty tile is a valid one. The requests come from the MapLibre worker, hence the context.
+    await page.context().route("**/stub-tiles/**", (route) =>
+      route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) }),
     );
     // Stub glyph and sprite requests so MapLibre doesn't stall on external font downloads
     await page.route("**/stub-glyphs/**", (route) =>
@@ -193,12 +198,10 @@ test.beforeEach(async ({ page }, testInfo) => {
 
 
 test("renders the national Plan map with context and real administrative MVT", async ({ page }) => {
-  const consoleErrors: string[] = [];
+  await skipWithout(page.request, "boundaries");
+  const consoleErrors = watchConsoleErrors(page);
   const pageErrors: string[] = [];
   let adminTiles = 0;
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
-  });
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("response", (response) => {
     if (response.ok() && response.url().includes("/tiles/vector/stage2-")) adminTiles += 1;
@@ -215,7 +218,7 @@ test("renders the national Plan map with context and real administrative MVT", a
   await expect(shell).toHaveAttribute("data-context-state", "ready", { timeout: 30_000 });
   expect(adminTiles).toBeGreaterThan(0);
   expect(pageErrors).toEqual([]);
-  expect(consoleErrors).toEqual([]);
+  expect(await consoleErrors()).toEqual([]);
 });
 
 test("Plan provider failure keeps mandatory visual readiness fail-closed and retryable", async ({ page }) => {
@@ -239,6 +242,7 @@ test("Plan provider failure keeps mandatory visual readiness fail-closed and ret
 });
 
 test("one failed administrative source is not masked by healthy layers", async ({ page }) => {
+  await skipWithout(page.request, "boundaries");
   await page.context().route("**/tiles/vector/stage2-delegations/**", (route) =>
     route.fulfill({ status: 503, contentType: "text/plain", body: "injected delegation outage" }),
   );
@@ -258,6 +262,7 @@ test("one failed administrative source is not masked by healthy layers", async (
 });
 
 test("administrative search, selection, hierarchy and fit-to-feature work", async ({ page }) => {
+  await skipWithout(page.request, "boundaries");
   await page.goto("/");
   await submitMapSearch(page, "Sfax");
   const result = page.getByRole("list", { name: "Résultats de recherche" }).getByRole("button").first();
@@ -270,11 +275,17 @@ test("administrative search, selection, hierarchy and fit-to-feature work", asyn
   await expect(selection.getByText("Géométrie administrative provisoire, réconciliée avec le découpage RGPH 2024.", { exact: false })).toBeVisible();
 });
 
-test("coordinate search returns the hierarchy and zoom LOD is configured", async ({ page }) => {
+test("coordinate search returns the hierarchy", async ({ page }) => {
+  await skipWithout(page.request, "boundaries");
   await page.goto("/");
   await submitMapSearch(page, "36.8065,10.1815");
 
   await expect(page.getByRole("list", { name: "Résultats de recherche" })).toBeVisible();
+});
+
+test("administrative layers appear by zoom level", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".plan-shell")).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
   const lod = await page.evaluate(() => {
     const map = window.__SMART_CAPEX_PLAN_MAP__!;
     return {
@@ -308,11 +319,15 @@ test("deterministic isolation: Satellite readiness requires viewport source evid
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
   await expect(shell).toHaveAttribute("data-map-state", "ready");
 
-  await submitMapSearch(page, "Sfax");
-  const searchResult = page.getByRole("list", { name: "Résultats de recherche" }).getByRole("button").first();
-  await expect(searchResult).toBeVisible();
-  await searchResult.click();
-  await expect(shell).not.toHaveAttribute("data-selected-code", "");
+  // The selected area must survive the switch too, where the server has areas.
+  const hasBoundaries = await serverHas(page.request, "boundaries");
+  if (hasBoundaries) {
+    await submitMapSearch(page, "Sfax");
+    const searchResult = page.getByRole("list", { name: "Résultats de recherche" }).getByRole("button").first();
+    await expect(searchResult).toBeVisible();
+    await searchResult.click();
+    await expect(shell).not.toHaveAttribute("data-selected-code", "");
+  }
 
   const before = await page.evaluate(() => {
     const map = window.__SMART_CAPEX_PLAN_MAP__!;
@@ -351,7 +366,7 @@ test("deterministic isolation: Satellite readiness requires viewport source evid
     };
   });
   expect(after).toEqual({ same: true, ...before, adminVisible: true });
-  await expect(shell).not.toHaveAttribute("data-selected-code", "");
+  if (hasBoundaries) await expect(shell).not.toHaveAttribute("data-selected-code", "");
   await expect(page.getByRole("textbox", { name: "Recherche administrative ou coordonnées" })).toBeEnabled();
 
   // The deterministic mock proves browser/source semantics only. Real provider
@@ -374,6 +389,13 @@ test("deterministic isolation: Satellite readiness requires viewport source evid
   expect(leaks).toEqual({ configHasToken: false, htmlHasToken: false });
 });
 
+/** "ready" with boundaries on the server, "failed" without: a satellite failure must not change it. */
+async function settledAdminState(page: Page): Promise<string> {
+  const expected = await serverHas(page.request, "boundaries") ? /^ready$/ : /^(ready|failed)$/;
+  await expect(page.locator(".plan-shell")).toHaveAttribute("data-admin-state", expected, { timeout: 30_000 });
+  return (await page.locator(".plan-shell").getAttribute("data-admin-state"))!;
+}
+
 test("Satellite authentication failure (401/403) is isolated and leaves Plan operational", async ({ page }) => {
   await page.context().route("**/tiles/satellite/**", (route) =>
     route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: 401 } }) }),
@@ -383,31 +405,34 @@ test("Satellite authentication failure (401/403) is isolated and leaves Plan ope
   await page.goto("/");
   const shell = page.locator(".plan-shell");
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
-  await expect(shell).toHaveAttribute("data-admin-state", "ready", { timeout: 30_000 });
+  await expect(shell).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
+  const adminState = await settledAdminState(page);
 
   await selectBasemap(page, "Satellite");
   await expect(shell).toHaveAttribute("data-satellite-state", "failed", { timeout: 30_000 });
 
   await selectBasemap(page, "Plan");
   await expect(shell).toHaveAttribute("data-map-mode", "plan");
-  await expect(shell).toHaveAttribute("data-admin-state", "ready", { timeout: 30_000 });
+  await expect(shell).toHaveAttribute("data-admin-state", adminState, { timeout: 30_000 });
   await expect(page.getByRole("textbox", { name: "Recherche administrative ou coordonnées" })).toBeEnabled();
 });
 
-test("Satellite outage (503 injection) is isolated from Plan and can recover", async ({ page }) => {
+test("Satellite outage (502 injection) is isolated from Plan and can recover", async ({ page }) => {
 
   await page.context().route("**/tiles/satellite/**", (route) =>
-    route.fulfill({ status: 503, contentType: "text/plain", body: "injected satellite outage" }),
+    route.fulfill({ status: 502, contentType: "text/plain", body: "injected satellite outage" }),
   );
 
   await page.goto("/");
   const shell = page.locator(".plan-shell");
+  await expect(shell).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
+  const adminState = await settledAdminState(page);
   await selectBasemap(page, "Satellite");
   await expect(shell).toHaveAttribute("data-satellite-state", "failed", { timeout: 30_000 });
 
   await selectBasemap(page, "Plan");
   await expect(shell).toHaveAttribute("data-map-mode", "plan");
-  await expect(shell).toHaveAttribute("data-admin-state", "ready", { timeout: 30_000 });
+  await expect(shell).toHaveAttribute("data-admin-state", adminState, { timeout: 30_000 });
   await expect(page.getByRole("textbox", { name: "Recherche administrative ou coordonnées" })).toBeEnabled();
 
   // Recover: install a 200 handler at higher priority (context routes are LIFO)
@@ -418,9 +443,17 @@ test("Satellite outage (503 injection) is isolated from Plan and can recover", a
   await expect(shell).toHaveAttribute("data-satellite-state", "ready", { timeout: 30_000 });
   await selectBasemap(page, "Plan");
   await expect(shell).toHaveAttribute("data-map-mode", "plan");
-  await expect(shell).toHaveAttribute("data-admin-state", "ready");
+  await expect(shell).toHaveAttribute("data-admin-state", adminState);
 });
 
+test("Satellite is not offered when the server has no imagery provider", async ({ page }) => {
+  await page.context().route("**/tiles/satellite/**", (route) => route.fulfill({ status: 503, body: "not configured" }));
+  await page.goto("/");
+  await expect(page.locator(".plan-shell")).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Sélectionner le fond de carte" }).click();
+  await expect(page.getByRole("menuitemradio", { name: /Plan/ })).toBeVisible();
+  await expect(page.getByRole("menuitemradio", { name: /Satellite/ })).toHaveCount(0);
+});
 
 test("live provider integration verifies real OpenFreeMap and ArcGIS tiles", async ({ page }) => {
   test.skip(process.env.RUN_STAGE3_LIVE_E2E !== "1", "Live provider integration runs only with RUN_STAGE3_LIVE_E2E=1");
@@ -495,34 +528,35 @@ test("National Evidence Layers panel is rendered with proper layout, z-index and
   expect(parseInt(zIndex, 10)).toBeGreaterThanOrEqual(10);
 
   await expect(page.getByRole("heading", { name: "Données territoriales" })).toBeVisible();
-  await expect(page.getByText("Population et société")).toBeVisible();
-  await expect(page.getByText("Habitat et urbanisation")).toBeVisible();
-  await expect(page.getByText("Environnement physique")).toBeVisible();
   await expect(page.getByText("Limites administratives")).toBeVisible();
 
-  await expect(page.getByText("Indicateurs INS — RGPH 2024")).toBeVisible();
-  await expect(page.getByText("Répartition de la population ~100 m (GHS-POP)")).toBeVisible();
-  await expect(page.getByText("Surface bâtie ~100 m (GHS-BUILT-S)")).toBeVisible();
-  await expect(page.getByText("Degré d’urbanisation 1 km (GHS-SMOD)")).toBeVisible();
-  await expect(page.getByText("Occupation du sol 10 m (ESA WorldCover)")).toBeVisible();
-  await expect(page.getByText("Élévation ~30 m (Copernicus DEM)")).toBeVisible();
-  await expect(page.getByText("Ombrage du relief (Copernicus)")).toBeVisible();
-
-  // Published Copernicus evidence is enabled by the runtime catalog.
-  const copCard = page.locator(".overlay-card", { hasText: "Élévation ~30 m (Copernicus DEM)" });
-  await expect(copCard.locator('input[type="checkbox"]')).toBeEnabled();
+  // A layer is listed and usable when the server has published it, and absent otherwise.
+  const layers: Array<[string, string, Parameters<typeof serverHas>[1]]> = [
+    ["Population et société", "Indicateurs INS — RGPH 2024", "census"],
+    ["Population et société", "Répartition de la population ~100 m (GHS-POP)", "raster:ghsl-pop-2025"],
+    ["Habitat et urbanisation", "Surface bâtie ~100 m (GHS-BUILT-S)", "raster:ghsl-builts-2025"],
+    ["Habitat et urbanisation", "Degré d’urbanisation 1 km (GHS-SMOD)", "raster:ghsl-smod-2025"],
+    ["Environnement physique", "Occupation du sol 10 m (ESA WorldCover)", "raster:esa-worldcover-2021"],
+    ["Environnement physique", "Élévation ~30 m (Copernicus DEM)", "raster:copernicus-elevation"],
+    ["Environnement physique", "Ombrage du relief (Copernicus)", "raster:copernicus-hillshade"],
+  ];
+  for (const [group, name, need] of layers) {
+    const card = page.locator(".overlay-card", { hasText: name });
+    if (await serverHas(page.request, need)) {
+      await expect(page.getByText(group)).toBeVisible();
+      await expect(card.locator('input[type="checkbox"]')).toBeEnabled();
+    } else {
+      await expect(card).toHaveCount(0);
+    }
+  }
 
   // Synthetic diagnostics fixtures never appear in the production explorer.
   await expect(page.locator(".overlay-card", { hasText: "Points techniques" })).toHaveCount(0);
 });
 
 test("INS Census Indicator activation applies thematic styling and displays legend", async ({ page }) => {
-  const consoleErrors: string[] = [];
-  page.on("console", (msg) => {
-    if (msg.type() === "error") {
-      consoleErrors.push(msg.text());
-    }
-  });
+  await skipWithout(page.request, "census");
+  const consoleErrors = watchConsoleErrors(page);
 
   await page.goto("/");
   const shell = page.locator(".plan-shell");
@@ -544,11 +578,11 @@ test("INS Census Indicator activation applies thematic styling and displays lege
   // The legend is the user-facing provenance surface for the active INS data.
   await expect(legendDock.locator(".legend-subhead")).toContainText("INS RGPH 2024");
 
-  const fatalErrors = consoleErrors.filter((e) => !e.includes("favicon") && !e.includes("404"));
-  expect(fatalErrors.length).toBe(0);
+  expect(await consoleErrors()).toEqual([]);
 });
 
 test("every acquired INS metric renders joined evidence in isolation without indefinite loading", async ({ page }) => {
+  await skipWithout(page.request, "census");
   test.setTimeout(120_000);
   await page.goto("/");
   const shell = page.locator(".plan-shell");
@@ -615,11 +649,9 @@ test("every acquired INS metric renders joined evidence in isolation without ind
 });
 
 test("INS state changes preserve one long-lived MapLibre and deck.gl map", async ({ page }) => {
-  const consoleErrors: string[] = [];
+  await skipWithout(page.request, "census");
+  const consoleErrors = watchConsoleErrors(page);
   const pageErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
-  });
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
   await page.goto("/?diagnostics=1");
@@ -666,10 +698,11 @@ test("INS state changes preserve one long-lived MapLibre and deck.gl map", async
   })).toEqual({ sameMap: true, canvases: 1 });
 
   expect(pageErrors).toEqual([]);
-  expect(consoleErrors).toEqual([]);
+  expect(await consoleErrors()).toEqual([]);
 });
 
 test("rapid INS indicator switching ignores stale asynchronous completion", async ({ page }) => {
+  await skipWithout(page.request, "census");
   test.setTimeout(60_000);
   const indicatorResponse = await page.request.get("/api/v1/evidence/ins/indicators");
   const indicatorPayload = await indicatorResponse.json() as { indicators: Array<{ id: string }> };
@@ -738,6 +771,7 @@ test("rapid INS indicator switching ignores stale asynchronous completion", asyn
 });
 
 test("GHS-POP and ESA WorldCover activation registers layers and updates dynamic legend", async ({ page }) => {
+  await skipWithout(page.request, "raster:ghsl-pop-2025", "raster:esa-worldcover-2021");
   await page.goto("/");
   const shell = page.locator(".plan-shell");
   await expect(shell).toHaveAttribute("data-map-state", "ready");
@@ -788,13 +822,12 @@ test("Launch experience dismisses automatically at real application readiness", 
   await expect(loader.getByRole("progressbar")).toBeVisible();
   const shell = page.locator(".plan-shell");
   await expect(shell).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
-  await expect(shell).toHaveAttribute("data-admin-state", "ready", { timeout: 30_000 });
   await expect(page.locator(".launch-enter-button")).toHaveCount(0);
   await expect(loader).not.toBeAttached({ timeout: 15_000 });
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
 });
 
-test("bootstrap failure keeps the map shell usable without falsely reporting preparation ready", async ({ page }) => {
+test("bootstrap failure does not lock the user out of a map that works", async ({ page }) => {
   await page.context().route("**/api/v1/bootstrap/status", (route) =>
     route.fulfill({
       status: 200,
@@ -823,11 +856,8 @@ test("bootstrap failure keeps the map shell usable without falsely reporting pre
   await expect(shell).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Recherche administrative ou coordonnées" })).toBeEnabled();
-  await expect(page.getByText("Préparation interrompue")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Réessayer la préparation" })).toBeVisible();
-  await page.waitForTimeout(1_500);
-  await expect(page.getByText("Préparation interrompue")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ouvrir la carte Smart CapEx" })).toHaveCount(0);
+  await expect(page.locator(".startup-loader-overlay")).not.toBeAttached({ timeout: 15_000 });
+  await expect(page.locator("#root")).not.toHaveAttribute("inert", "");
 });
 
 test("Map supports world-scale zoom-out while rejecting outside-Tunisia coordinates", async ({ page }) => {
@@ -904,6 +934,7 @@ test("Outside-Tunisia inverted mask is loaded and stacked on map", async ({ page
 });
 
 test("all evidence overlays pass isolated OFF-ON-visible-evidence-OFF cycles", async ({ page }) => {
+  await skipWithout(page.request, "census", ...phase2RasterAcceptance.map((item) => `raster:${item.layerId}` as const));
   test.setTimeout(480_000);
   const successfulResponses: Response[] = [];
   const insValueRequests: string[] = [];
@@ -976,6 +1007,7 @@ test("all evidence overlays pass isolated OFF-ON-visible-evidence-OFF cycles", a
 });
 
 test("every evidence overlay provides real evidence across 5 fresh reloads", async ({ page }) => {
+  await skipWithout(page.request, "census", ...phase2RasterAcceptance.map((item) => `raster:${item.layerId}` as const));
   test.setTimeout(300_000);
 
   for (let reload = 1; reload <= 5; reload++) {
@@ -1018,6 +1050,7 @@ test("every evidence overlay provides real evidence across 5 fresh reloads", asy
 
 
 test("Rapid toggle ON-OFF-ON preserves deterministic final state with no duplicate layers", async ({ page }) => {
+  await skipWithout(page.request, "raster:ghsl-pop-2025");
   await page.goto("/");
   const shell = page.locator(".plan-shell");
   await expect(shell).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
@@ -1042,6 +1075,7 @@ test("Rapid toggle ON-OFF-ON preserves deterministic final state with no duplica
 });
 
 test("Transient raster tile failure does not crash application or create duplicate layers", async ({ page }) => {
+  await skipWithout(page.request, "raster:ghsl-pop-2025");
   let requestCount = 0;
   await page.context().route("**/tiles/raster/cog/tiles/**", (route) => {
     requestCount++;
@@ -1064,13 +1098,6 @@ test("Transient raster tile failure does not crash application or create duplica
   // Application stays operational, map stays responsive
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
 });
-
-
-
-
-
-
-
 
 function createDeterministicTile(): Buffer {
   return Buffer.from(

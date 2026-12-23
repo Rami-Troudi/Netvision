@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { enableAutomaticLaunchEntry, openExplorerTab, submitMapSearch } from "./launch-helpers";
+import { skipWithout } from "./server-data";
 
 test("saved view restores 3D camera, road filter and population overlay", async ({ page }) => {
+  await skipWithout(page.request, "roads", "populationDots", "raster:copernicus-elevation");
   test.setTimeout(90_000);
   await enableAutomaticLaunchEntry(page);
   await page.goto("/?lat=36.80650&lon=10.18150&z=12.00&mode3d=1&pitch=50.0&bearing=-8.0");
@@ -14,21 +16,18 @@ test("saved view restores 3D camera, road filter and population overlay", async 
   await page.getByLabel("Appliquer le filtre de classes").check();
   await expect.poll(() => page.evaluate(() => window.__SMART_CAPEX_PLAN_MAP__?.getPitch())).toBeCloseTo(50, 0);
   expect(await page.evaluate(() => window.__SMART_CAPEX_PLAN_MAP__?.getMaxPitch())).toBe(70);
-  await page.locator(".map-overflow-btn").click();
-  await page.getByRole("menuitem", { name: /Vues enregistrées/ }).click();
+  await openExplorerTab(page, "Vues enregistrées");
   await page.getByLabel("Nom de la nouvelle vue").fill("Foundation freeze QA");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await page.locator(".map-overflow-btn").click();
   await page.getByRole("radio", { name: "2D", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__SMART_CAPEX_PLAN_MAP__?.getPitch())).toBe(0);
+  await openExplorerTab(page, "Filtres & Comparaison");
   await page.getByLabel("Appliquer le filtre de classes").uncheck();
   await page.evaluate(() => window.__SMART_CAPEX_PLAN_MAP__?.jumpTo({ center: [9, 34], zoom: 7 }));
-  await page.locator(".map-overflow-btn").click();
-  if (!await page.getByRole("region", { name: "Gestionnaire de vues" }).isVisible()) {
-    await page.getByRole("menuitem", { name: /Vues enregistrées/ }).click();
-  }
+  await openExplorerTab(page, "Vues enregistrées");
   await page.getByRole("button", { name: "Foundation freeze QA", exact: true }).click();
   await expect(page.getByRole("radio", { name: "3D", exact: true })).toHaveAttribute("aria-checked", "true");
+  await openExplorerTab(page, "Filtres & Comparaison");
   await expect(page.getByLabel("Appliquer le filtre de classes")).toBeChecked();
   await expect.poll(() => page.evaluate(() => {
     const map = window.__SMART_CAPEX_PLAN_MAP__;
@@ -40,6 +39,7 @@ test("saved view restores 3D camera, road filter and population overlay", async 
 });
 
 test("administrative search works during degraded bootstrap", async ({ page }) => {
+  await skipWithout(page.request, "boundaries");
   await page.route("**/api/v1/bootstrap/status", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ state: "FAILED", ready: false, overall_progress: 1,

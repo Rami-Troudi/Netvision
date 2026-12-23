@@ -97,6 +97,15 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 (cd apps/raster && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
 ```
 
+CI also runs `console.spec.ts`, the browser tests of `/netvision`, which bring their own data. The other browser tests in `apps/web/e2e` open the map page `/` and need the running stack with the synthetic network:
+
+```sh
+pnpm --filter @smart-capex/web exec playwright install chromium
+PLAYWRIGHT_BASE_URL=http://localhost:5173 pnpm test:e2e
+```
+
+Tests that need data the server does not have (areas, census, roads, rasters, site inventory, satellite) are skipped, and `--reporter=list,html` shows the reason for each.
+
 ## Data
 
 `scripts/generate_v3_synthetic.py` makes the synthetic network and `scripts/load_v3_dataset.py` loads a network into the database. The `demo-network` service runs both. If you have the site list `data/mock/current_network/tunisia_sites_v2.csv`, the generator uses it; otherwise it makes one up inside the governorate outlines, spread by the 2024 census population. The place of a delegation is then made up too.

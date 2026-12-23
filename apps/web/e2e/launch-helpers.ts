@@ -14,7 +14,7 @@ export async function submitMapSearch(page: Page, query: string): Promise<void> 
 
 export async function openExplorerTab(
   page: Page,
-  name: "Couches territoriales" | "Vues enregistrées" | "Filtres & Comparaison",
+  name: "Couches territoriales" | "Vues enregistrées" | "Filtres & Comparaison" | "Espace Radio",
 ): Promise<void> {
   await page.getByRole("tab", { name }).click();
 }

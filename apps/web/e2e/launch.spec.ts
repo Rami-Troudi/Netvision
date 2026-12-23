@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { watchConsoleErrors } from "./server-data";
 
 type LaunchStatusOptions = {
   state?: string;
@@ -50,7 +51,8 @@ test("launch surface covers the application and reports confirmed progress", asy
   await expect(
     launch.getByText("Chargement des limites administratives et démographiques", { exact: true }),
   ).toBeVisible();
-  await expect(launch.getByRole("progressbar")).toHaveAttribute("aria-valuenow", /^(?:[0-3]?\d)$/);
+  // Never more than the 42 % that the server has confirmed.
+  await expect(launch.getByRole("progressbar")).toHaveAttribute("aria-valuenow", /^(?:[0-3]?\d|4[0-2])$/);
   await expect(page.getByRole("button", { name: "Ouvrir la carte Smart CapEx" })).toHaveCount(0);
 });
 
@@ -71,10 +73,7 @@ test("fast readiness completes the restrained sequence and enters automatically"
 });
 
 test("entry reveals the already-mounted map once and preserves its MapLibre instance", async ({ page }) => {
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
-  });
+  const consoleErrors = watchConsoleErrors(page);
   await mockBootstrap(page, {
     state: "READY",
     ready: true,
@@ -95,24 +94,20 @@ test("entry reveals the already-mounted map once and preserves its MapLibre inst
   await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible();
   await expect(page.locator("#root")).not.toHaveAttribute("inert", "");
   await expect(page.locator("#root")).not.toHaveAttribute("aria-hidden", "true");
-  expect(consoleErrors).toEqual([]);
+  expect(await consoleErrors()).toEqual([]);
 });
 
-test("bootstrap failure remains fail-closed and retry recovers to READY", async ({ page }) => {
+test("an unreachable preparation service is reported and a retry recovers", async ({ page }) => {
   let recovered = false;
-  await page.route("**/api/v1/bootstrap/status", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify(recovered
-      ? launchStatus({ state: "READY", ready: true, progress: 1, currentStage: "WARMING_FIRST_VIEW" })
-      : launchStatus({ state: "FAILED", ready: false, progress: 0.7, message: "Injected preparation failure" })),
-  }));
+  await page.route("**/api/v1/bootstrap/status", (route) => (recovered
+    ? route.fulfill({ json: launchStatus({ state: "READY", ready: true, progress: 1, currentStage: "WARMING_FIRST_VIEW" }) })
+    : route.fulfill({ status: 503, body: "injected outage" })));
   await page.route("**/api/v1/bootstrap/start", (route) => {
     recovered = true;
     return route.fulfill({ status: 202, contentType: "application/json", body: "{}" });
   });
   await page.goto("/");
-  await expect(page.getByText("Préparation interrompue")).toBeVisible();
+  await expect(page.getByText("Préparation interrompue")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Ouvrir la carte Smart CapEx" })).toHaveCount(0);
   await page.getByRole("button", { name: "Réessayer la préparation" }).click();
   await expect(page.locator(".launch-experience")).not.toBeAttached({ timeout: 30_000 });

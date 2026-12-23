@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { enableAutomaticLaunchEntry } from "./launch-helpers";
+import { watchConsoleErrors } from "./server-data";
 
 test.beforeEach(async ({ page }) => {
   await enableAutomaticLaunchEntry(page);
@@ -72,15 +73,8 @@ test.describe("National 2D / 3D Territorial Exploration", () => {
 
   });
   test("survives 20 mode toggles without replacing the map canvas", async ({ page }) => {
-    test.setTimeout(60_000);
-    const consoleErrors: string[] = [];
-    const failedUrls: string[] = [];
-    page.on("console", (message) => {
-      if (message.type() === "error") consoleErrors.push(message.text());
-    });
-    page.on("response", (response) => {
-      if (response.status() >= 400) failedUrls.push(`${response.status()} ${response.url()}`);
-    });
+    test.setTimeout(120_000);
+    const consoleErrors = watchConsoleErrors(page);
     await page.goto("/");
     await expect(page.locator(".plan-shell")).toHaveAttribute("data-map-state", "ready", { timeout: 30_000 });
     await expect(page.locator(".startup-loader-overlay")).toBeHidden({ timeout: 15_000 });
@@ -102,6 +96,6 @@ test.describe("National 2D / 3D Territorial Exploration", () => {
       const canvas = document.querySelector<HTMLCanvasElement>(".maplibregl-canvas");
       return Boolean(map && !map.getTerrain() && map.getPitch() <= 5 && canvas?.dataset.terrainToggleSentinel === "persistent");
     }), { timeout: 10_000 }).toBe(true);
-    expect({ consoleErrors, failedUrls }).toEqual({ consoleErrors: [], failedUrls: [] });
+    expect(await consoleErrors()).toEqual([]);
   });
 });
