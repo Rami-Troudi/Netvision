@@ -23,7 +23,7 @@ printf '%s\n' 'fingerprinted asset' > "$fixture_dir/html/assets/app.abc123.js"
 printf '%s' 'valid-mvt' > "$fixture_dir/admin/stage2-governorates/6/33/24.pbf"
 : > "$fixture_dir/admin/stage2-governorates/6/33/25.pbf.empty"
 
-sed 's/${ARCGIS_ACCESS_TOKEN}//g' "$repo_root/apps/web/nginx.conf.template" \
+sed -e 's/${ARCGIS_ACCESS_TOKEN}//g' -e 's/${BASEMAP_CSP_ORIGIN}//g' "$repo_root/apps/web/nginx.conf.template" \
   > "$fixture_dir/default.conf"
 
 cat > "$fixture_dir/backend/default.conf" <<'EOF'
@@ -86,6 +86,10 @@ header_value() {
 
 test "$(header_value "$base_url/" Cache-Control)" = "no-store, no-cache, must-revalidate"
 test -n "$(header_value "$base_url/" Content-Security-Policy)"
+test -n "$(header_value "$base_url/assets/app.abc123.js" Content-Security-Policy)"
+test -z "$(header_value "$base_url/assets/missing.js" Cache-Control)"
+test "$(header_value "$base_url/tiles/vector/stage2-governorates/6/33/24" Cache-Control)" = "no-cache"
+test "$(header_value "$base_url/tiles/vector/stage2-governorates/6/33/24?rev=a" Cache-Control)" = "public, max-age=31536000, immutable"
 test "$(header_value "$base_url/config.js" Cache-Control)" = "no-store, no-cache, must-revalidate"
 test "$(header_value "$base_url/config.js" X-Content-Type-Options)" = "nosniff"
 test "$(header_value "$base_url/assets/app.abc123.js" Cache-Control)" = "public, max-age=31536000, immutable"

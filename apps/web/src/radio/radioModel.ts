@@ -214,7 +214,7 @@ export interface RadioAction {
   id: string;
   label: string;
   family: ActionFamily;
-  /** Recovery prior from the project's source of truth (cahier / project brief). */
+  /** Recovery prior from the project's requirements. */
   recoveryRate: number | null;
   description: string;
 }

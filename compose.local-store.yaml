@@ -1,5 +1,6 @@
-# Run without an S3 server: MinIO no longer publishes its community images.
-# Raster objects are read from ${STAGE7_BUNDLE_ROOT}/objects/<bucket>/<key>.
+# Not needed any more: compose.yaml now reads raster files from
+# ${STAGE7_BUNDLE_ROOT}/objects/<bucket>/<key> by default. Kept so that existing
+# commands that name this file still work.
 services:
   api:
     depends_on: !override

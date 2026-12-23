@@ -5,6 +5,7 @@ into a comprehensive, executive-ready multi-tab Excel workbook.
 """
 import asyncio
 import os
+import sys
 from pathlib import Path
 import asyncpg
 import openpyxl
@@ -613,20 +614,7 @@ def build_workbook(indicators, govs, delegations, imadas, raw_values):
     return wb
 
 async def main():
-    env_file = Path("/home/capex/projects/smart-capex-map-2/.env")
-    env = {}
-    if env_file.exists():
-        for line in env_file.read_text().splitlines():
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                env[k.strip()] = v.strip()
-                
-    password = env.get("POSTGRES_PASSWORD", "stage1_local_only")
-    user = env.get("POSTGRES_USER", "smart_capex")
-    db = env.get("POSTGRES_DB", "smart_capex")
-    host = "172.18.0.7"
-    
-    conn = await asyncpg.connect(f"postgresql://{user}:{password}@{host}:5432/{db}")
+    conn = await asyncpg.connect(os.environ["DATABASE_URL"])
     print("Fetching INS data from PostgreSQL PostGIS database...")
     indicators, govs, delegations, imadas, raw_values = await fetch_data(conn)
     await conn.close()
@@ -636,24 +624,11 @@ async def main():
     print("Building executive Excel workbook...")
     wb = build_workbook(indicators, govs, delegations, imadas, raw_values)
 
-    # Save destinations:
-    # 1. Desktop / Windows accessible folder
-    dest_win = Path("/mnt/c/Users/CapEx/Desktop/Smart Capex/INS_RGPH_2024_Tunisie_Statistiques_Complet.xlsx")
-    # 2. Local WSL project data folder
-    dest_wsl = Path("/home/capex/projects/smart-capex-map-2/data/INS_RGPH_2024_Tunisie_Statistiques_Complet.xlsx")
-    dest_wsl.parent.mkdir(parents=True, exist_ok=True)
-    # 3. Brain artifacts folder
-    dest_brain = Path("/mnt/c/Users/CapEx/.gemini/antigravity/brain/d415b322-d381-40fe-81d7-f14c77b02a80/INS_RGPH_2024_Tunisie_Statistiques_Complet.xlsx")
+    output = Path(sys.argv[1] if len(sys.argv) > 1 else "ins_rgph2024.xlsx")
+    wb.save(output)
 
-    print(f"Saving to {dest_win}...")
-    wb.save(dest_win)
-    print(f"Saving to {dest_wsl}...")
-    wb.save(dest_wsl)
-    print(f"Saving to {dest_brain}...")
-    wb.save(dest_brain)
-
-    size_mb = dest_win.stat().st_size / (1024 * 1024)
-    print(f"DONE! Excel workbook generated successfully ({size_mb:.2f} MB).")
+    size_mb = output.stat().st_size / (1024 * 1024)
+    print(f"DONE! Excel workbook saved to {output} ({size_mb:.2f} MB).")
 
 if __name__ == "__main__":
     asyncio.run(main())

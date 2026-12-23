@@ -1,8 +1,61 @@
 # NetVision
 
-NetVision is a GIS and radio network console for Tunisia. It combines a territorial map (Plan, Satellite and plain "Territoire" basemaps) with a Radio tab that shows cell load, congestion states, a heatmap, cell details and analytics. The interface follows the Orange Design System web rules (Boosted 5.3.8).
+NetVision is a radio network console for Tunisia. It finds congested 4G and 5G cells, recommends OPEX actions and simulates them on a map. The design follows the Orange Design System web rules (Boosted 5.3.8).
 
-The NetVision console is at `/netvision`: the original "NOC Live Operations Console" layout in a light Orange design, with daily playback, recommendations, an action simulator, site planning, filters, analytics, exports and CSV import. Its map has Plan, Satellite and Territory basemaps, governorate, delegation and imada drill-down that scopes the left panel, context layers (congestion by area, INS indicators, rasters, population, roads, buildings, relief), distance and area measurement, cell selection by rectangle, polygon or radius, saved views, image export, a right-click menu and a 3D view. A priority worklist ranks the cells by users and GB recovered, a selected cell shows its daily history, and a simulation shows the affected neighbors on the map. Layers the server has not published are named in the Layers panel and not offered. It reads the V3 engine through `/api/v1/v3` and its code is in `apps/web/src/noc/`. The territorial map stays at `/`.
+There are two pages:
+
+- `/netvision`: the "NOC Live Operations Console", with daily playback, a priority worklist, recommendations, an action simulator, site planning, filters, analytics, exports and CSV import. Its code is in `apps/web/src/noc/` and it reads `/api/v1/v3`. Map layers the server has not published are named in the Layers panel and not offered.
+- `/`: the territorial map, with administrative areas, population, buildings, roads and relief, and a Radio tab.
+
+This repository holds application code only: no operator data, trained models, governed datasets or reports. The network you see after the steps below is synthetic.
+
+## Run locally
+
+You need Docker with Compose, and about 8 GB of free disk space.
+
+```sh
+cp .env.example .env
+docker compose up --build --wait
+docker compose run --rm demo-network
+```
+
+Then open http://localhost:5173/netvision.
+
+The last command generates about 1,500 made-up sites (14,000 cells, 28 days) and loads them. It takes about a minute. Run it once: the data stays in the database. Running it again replaces that network and makes it the one shown. To stop, run `docker compose down`; add `-v` to delete the data too.
+
+Without more setup, some things are missing:
+
+- Satellite basemap: set `ARCGIS_ACCESS_TOKEN` in `.env`.
+- Plan basemap: it needs access to tiles.openfreemap.org.
+- Predictions: they need the private model folder, see below.
+- Areas, population, roads, buildings and rasters: they need source files that are not published, see [Data](#data).
+
+| Address (this computer only) | Service |
+| --- | --- |
+| http://localhost:5173 (also 43173 and 4173) | web app |
+| http://localhost:8000/docs | API |
+| http://localhost:3000, http://localhost:8001 | vector tiles, raster tiles |
+| http://localhost:43000, http://localhost:49090 | Grafana, Prometheus |
+
+Settings are in `.env`; each has a working default. The passwords there are for local use: change them before you put the stack on a server, and put HTTPS and a login in front, because the app has none.
+
+| Variable | Use |
+| --- | --- |
+| `CAPEX_MODEL_DIR` | private model folder, default `data/local/capex_model` |
+| `ARCGIS_ACCESS_TOKEN` | Satellite basemap |
+| `VITE_BASEMAP_STYLE_URL`, `BASEMAP_CSP_ORIGIN` | style of the Plan basemap, and the outside address the browser may load it from |
+| `API_CORS_ORIGINS` | other web addresses allowed to call the API |
+| `STAGE7_BUNDLE_ROOT` | folder of the territorial data, default this folder |
+| `POSTGRES_*`, `S3_*`, `REDIS_URL` | database, raster store, cache |
+
+To work on the web app with live reload, keep the stack running and start Vite on another port:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @smart-capex/web dev --port 5174
+```
+
+## What is predicted
 
 In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neighbours closer than 1.5 km) are predicted by a LightGBM model learned from measured before/after cases, see `apps/api/smart_capex_api/capex_model.py`. It gives the change in monthly average PRB only. The trained model and its cell KPIs are confidential and are not in this repository: put them in the private folder named by `CAPEX_MODEL_DIR` (default `data/local/capex_model`). Without them these two actions show no prediction. "Add sector" still uses the analytical simulator, which has not been validated on real changes.
 
@@ -23,35 +76,29 @@ With a synthetic dataset, none of these CSV files is needed or read. The KPIs of
 
 A real dataset never uses this path: its KPIs always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
 
-This repository holds application code only. No operator data, governed datasets, analysis reports or confidential import code are included. The Radio views fall back to synthetic KPIs when no operator publication is loaded.
-
 ## Stack
 
 - `apps/web`: React, Vite, MapLibre GL and deck.gl
 - `apps/api`: FastAPI on Python 3.12, managed with uv
-- `infra`: PostGIS migrations, Martin vector tiles, Redis, MinIO
-- `compose.yaml`: local stack with Docker Compose
-
-## Run locally
-
-```sh
-pnpm install --frozen-lockfile
-cp .env.example .env
-docker compose up --build
-```
-
-The web app is served on http://localhost:5173 and the API on http://localhost:8000.
+- `apps/raster`: raster tiles with TiTiler
+- `infra`: PostGIS migrations, Martin vector tiles, monitoring
+- `scripts`: data preparation and checks
 
 ## Checks
 
+You need Node 22, pnpm 11.17.0 and uv. CI runs the same commands.
+
 ```sh
-pnpm --filter @smart-capex/web lint
-pnpm --filter @smart-capex/web typecheck
-pnpm --filter @smart-capex/web test
-pnpm --filter @smart-capex/web build
-cd apps/api && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit
+pnpm install --frozen-lockfile
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+(cd apps/api && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
+(cd apps/raster && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
 ```
 
 ## Data
 
-The data rebuild scripts under `scripts/` expect governed source bundles that are not published here. Without them the map runs with empty territorial indicators, and the network layers stay empty until a site inventory is loaded.
+`scripts/generate_v3_synthetic.py` makes the synthetic network and `scripts/load_v3_dataset.py` loads a network into the database. The `demo-network` service runs both. If you have the site list `data/mock/current_network/tunisia_sites_v2.csv`, the generator uses it; otherwise it makes one up inside the governorate outlines, spread by the 2024 census population. The place of a delegation is then made up too.
+
+`make rebuild-stage7` and the other data scripts need source files that are not published here. Without them the territorial layers stay empty.
+
+Census figures: INS (Tunisia), RGPH 2014 and 2024. Basemap: OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.

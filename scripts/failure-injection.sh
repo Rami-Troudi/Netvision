@@ -3,6 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+# These steps write raster files to MinIO, so the stack must read them from there.
+export COMPOSE_PROFILES="${COMPOSE_PROFILES:-minio}" RASTER_LOCAL_STORE="${RASTER_LOCAL_STORE-}"
 . "$repo_root/scripts/lib/compose-config.sh"
 postgres_user="$(compose_resolved_value postgres POSTGRES_USER)"
 postgres_db="$(compose_resolved_value postgres POSTGRES_DB)"

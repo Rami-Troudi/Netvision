@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate a seeded synthetic radio network for NetVision V3.
 
-Everything written here is SYNTHETIC. It reuses the public synthetic site
-inventory (data/mock/current_network/tunisia_sites_v2.csv) and adds sectors,
+Everything written here is SYNTHETIC. It takes the synthetic site inventory
+(data/mock/current_network/tunisia_sites_v2.csv, not in this repository) or,
+without that file, makes up a site list (see made_up_sites.py). It adds sectors,
 cells per band, an OMC-like configuration snapshot (azimuth, tilt, height,
 power, bandwidth) and 28 days of busy-hour 4G/5G KPIs per cell.
 
@@ -31,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
+from made_up_sites import made_up_sites  # noqa: E402
 from smart_capex_api.v3_engine import (  # noqa: E402
     BEAM_HALF_ANGLE,
     SiteIndex,
@@ -130,9 +132,13 @@ def _r(x: float, d: int = 2) -> float:
     return round(x, d)
 
 
-def load_sites(path: Path, governorates: set[str] | None) -> list[dict]:
-    with path.open(newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
+def load_sites(path: Path, governorates: set[str] | None, seed: int) -> list[dict]:
+    if path.exists():
+        with path.open(newline="", encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
+    else:
+        print("No site inventory: using a made-up site list.", file=sys.stderr)
+        rows = made_up_sites(seed)
     if governorates:
         rows = [r for r in rows if r["governorate_code"] in governorates]
     return rows
@@ -140,9 +146,7 @@ def load_sites(path: Path, governorates: set[str] | None) -> list[dict]:
 
 def build(args: argparse.Namespace) -> None:
     rng = random.Random(args.seed)
-    if not SITES_CSV.is_file():
-        sys.exit(f"{SITES_CSV} is missing: run scripts/generate_national_network.py first")
-    sites = load_sites(SITES_CSV, set(args.governorate) if args.governorate else None)
+    sites = load_sites(SITES_CSV, set(args.governorate) if args.governorate else None, args.seed)
     if not sites:
         sys.exit("no site in the governorate codes given")
     start = dt.date.fromisoformat(args.start)

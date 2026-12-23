@@ -1,26 +1,17 @@
 """Canonical radio-performance metadata and conservative aggregation contracts.
 
-The registry is deliberately source-agnostic.  Raw Orange workbook columns are
-matched to these stable metric identifiers during ingestion; raw rows remain in
-``orange_raw`` and every canonical observation retains source provenance.
+The registry is deliberately source-agnostic: the import step, which is not in
+this repository, matches source columns to these stable metric identifiers.
 """
 
 from __future__ import annotations
 
 import hashlib
 import math
-import re
 import statistics
-import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
-
-
-def normalize_metric_header(value: object) -> str:
-    text = unicodedata.normalize("NFKD", str(value or ""))
-    text = "".join(char for char in text if not unicodedata.combining(char)).lower()
-    return re.sub(r"[^a-z0-9]+", "", text)
 
 
 def parse_metric_number(value: object) -> float | None:
@@ -494,152 +485,6 @@ def metric_registry_payload(
         }
         for metric in metrics
     ]
-
-
-UNIT_STATUSES = frozenset({"confirmed_explicit", "source_defined_unknown", "provisional"})
-
-# Source-family-specific aliases establish exact normalized mappings from real
-# Orange 4G and 5G workbooks. FT and OG are strictly segregated so that neither
-# family can satisfy or resolve aliases belonging to the other.
-SOURCE_FAMILY_ALIASES: dict[tuple[str, str], tuple[str, ...]] = {
-    # ─── 4G FT aliases ────────────────────────────────────────────────────────
-    ("FT", "4g_dl_traffic"): ("KPI_COLUMN_15",),
-    ("FT", "4g_ul_traffic"): ("KPI_COLUMN_13",),
-    ("FT", "4g_average_rrc_users"): ("KPI_COLUMN_04",),
-    ("FT", "4g_active_dl_users"): ("KPI_COLUMN_33",),
-    ("FT", "4g_dl_prb"): ("KPI_COLUMN_11",),
-    ("FT", "4g_ul_prb"): ("KPI_COLUMN_18",),
-    ("FT", "4g_dl_queue"): ("KPI_COLUMN_24",),
-    ("FT", "4g_ul_queue"): ("KPI_COLUMN_25",),
-    ("FT", "4g_dl_throughput"): (
-        "KPI_COLUMN_00",
-    ),
-    ("FT", "4g_ul_throughput"): ("KPI_COLUMN_05",),
-    ("FT", "4g_radio_dl_delay"): ("KPI_COLUMN_21",),
-    ("FT", "4g_reported_cqi"): ("AVERAGE REPORTED CQI", "KPI_COLUMN_47"),
-    ("FT", "4g_ul_interference"): ("KPI_COLUMN_44",),
-    ("FT", "4g_dl_rbler"): ("DL RBLER(%)",),
-    ("FT", "4g_ul_rbler"): ("UL RBLER(%)",),
-    ("FT", "4g_call_setup_success"): ("KPI_COLUMN_26",),
-    ("FT", "4g_drop_rate"): ("KPI_COLUMN_38",),
-    ("FT", "4g_rrc_success"): ("KPI_COLUMN_43",),
-    ("FT", "4g_intra_rat_ho_success"): ("KPI_COLUMN_29",),
-    ("FT", "4g_inter_rat_ho_success"): ("INTER-RAT HO SUCCESS RATE (LTE TO WCDMA)(%)",),
-
-    # Also map under 4G family token for files where technology is declared as 4G
-    ("4G", "4g_dl_traffic"): ("KPI_COLUMN_15",),
-    ("4G", "4g_ul_traffic"): ("KPI_COLUMN_13",),
-    ("4G", "4g_average_rrc_users"): ("KPI_COLUMN_04",),
-    ("4G", "4g_active_dl_users"): ("KPI_COLUMN_33",),
-    ("4G", "4g_dl_prb"): ("KPI_COLUMN_11",),
-    ("4G", "4g_ul_prb"): ("KPI_COLUMN_18",),
-    ("4G", "4g_dl_queue"): ("KPI_COLUMN_24",),
-    ("4G", "4g_ul_queue"): ("KPI_COLUMN_25",),
-    ("4G", "4g_dl_throughput"): (
-        "KPI_COLUMN_00",
-    ),
-    ("4G", "4g_ul_throughput"): ("KPI_COLUMN_05",),
-    ("4G", "4g_radio_dl_delay"): ("KPI_COLUMN_21",),
-    ("4G", "4g_reported_cqi"): ("AVERAGE REPORTED CQI", "KPI_COLUMN_47"),
-    ("4G", "4g_ul_interference"): ("KPI_COLUMN_44",),
-    ("4G", "4g_dl_rbler"): ("DL RBLER(%)",),
-    ("4G", "4g_ul_rbler"): ("UL RBLER(%)",),
-    ("4G", "4g_call_setup_success"): ("KPI_COLUMN_26",),
-    ("4G", "4g_drop_rate"): ("KPI_COLUMN_38",),
-    ("4G", "4g_rrc_success"): ("KPI_COLUMN_43",),
-    ("4G", "4g_intra_rat_ho_success"): ("KPI_COLUMN_29",),
-    ("4G", "4g_inter_rat_ho_success"): ("INTER-RAT HO SUCCESS RATE (LTE TO WCDMA)(%)",),
-
-    # ─── 5G FT aliases ────────────────────────────────────────────────────────
-    ("FT", "5g_dl_traffic"): ("KPI_COLUMN_10",),
-    ("FT", "5g_ul_traffic"): ("KPI_COLUMN_09",),
-    ("FT", "5g_average_rrc_users"): ("KPI_COLUMN_46",),
-    ("FT", "5g_average_nsa_dc_users"): ("KPI_COLUMN_12",),
-    ("FT", "5g_dl_prb"): ("KPI_COLUMN_41",),
-    ("FT", "5g_ul_prb"): ("KPI_COLUMN_42",),
-    ("FT", "5g_dl_queue"): ("KPI_COLUMN_27",),
-    ("FT", "5g_dl_throughput"): ("KPI_COLUMN_03",),
-    ("FT", "5g_ul_throughput"): ("KPI_COLUMN_06",),
-    ("FT", "5g_reported_cqi"): ("KPI_COLUMN_39",),
-    ("FT", "5g_ul_interference"): ("KPI_COLUMN_45",),
-    ("FT", "5g_sgnb_abnormal_release_rate"): ("KPI_COLUMN_14",),
-    ("FT", "5g_drb_establishment_success"): ("KPI_COLUMN_34",),
-    ("FT", "5g_drb_drop_rate"): ("KPI_COLUMN_40",),
-    ("FT", "5g_inter_sgnb_pscell_change_success"): (
-        "KPI_COLUMN_01",
-    ),
-    ("FT", "5g_intra_sgnb_pscell_change_success"): ("KPI_COLUMN_23",),
-
-    # ─── 5G OG aliases ────────────────────────────────────────────────────────
-    ("OG", "5g_dl_traffic"): ("KPI_COLUMN_37",),
-    ("OG", "5g_ul_traffic"): ("KPI_COLUMN_36",),
-    ("OG", "5g_average_nsa_dc_users"): ("KPI_COLUMN_32",),
-    ("OG", "5g_active_dl_users"): ("KPI_COLUMN_30",),
-    ("OG", "5g_dl_prb"): ("KPI_COLUMN_19",),
-    ("OG", "5g_ul_prb"): ("KPI_COLUMN_16",),
-    ("OG", "5g_dl_throughput"): ("KPI_COLUMN_20",),
-    ("OG", "5g_ul_throughput"): ("KPI_COLUMN_22",),
-    ("OG", "5g_call_setup_success"): ("KPI_COLUMN_28",),
-    ("OG", "5g_drop_rate"): ("KPI_COLUMN_35",),
-    ("OG", "5g_inter_sgnb_pscell_change_success"): ("KPI_COLUMN_07",),
-    ("OG", "5g_intra_sgnb_pscell_change_success"): ("KPI_COLUMN_08",),
-}
-
-
-def _aliases_for(definition: MetricDefinition, source_family: str | None) -> tuple[str, ...]:
-    scoped = SOURCE_FAMILY_ALIASES.get((str(source_family or "").upper(), definition.metric_id), ())
-    return (*definition.aliases, *scoped)
-
-
-def _find_header(headers: Sequence[str], aliases: Sequence[str]) -> str | None:
-    """Return one exact normalized match, or no match when it is ambiguous."""
-
-    aliases_normalized = {
-        normalized for alias in aliases if (normalized := normalize_metric_header(alias))
-    }
-    matches = {
-        header for header in headers if normalize_metric_header(header) in aliases_normalized
-    }
-    return next(iter(matches)) if len(matches) == 1 else None
-
-
-def canonical_metric_values(
-    technology: str,
-    headers: Sequence[str],
-    values: Mapping[str, Any],
-    *,
-    source_family: str | None = None,
-) -> dict[str, dict[str, Any]]:
-    output: dict[str, dict[str, Any]] = {}
-    definitions = metric_definitions_for(technology)
-    matched_headers = {
-        definition.metric_id: source_header
-        for definition in definitions
-        if (source_header := _find_header(headers, _aliases_for(definition, source_family)))
-    }
-    header_claims = {
-        header: sum(candidate == header for candidate in matched_headers.values())
-        for header in matched_headers.values()
-    }
-    for definition in definitions:
-        source_header = matched_headers.get(definition.metric_id)
-        if source_header and header_claims[source_header] != 1:
-            source_header = None
-        if not source_header:
-            continue
-        observation: dict[str, Any] = {
-            "value": parse_metric_number(values.get(source_header)),
-            "source_header": source_header,
-        }
-        if definition.numerator_aliases and definition.denominator_aliases:
-            numerator_header = _find_header(headers, definition.numerator_aliases)
-            denominator_header = _find_header(headers, definition.denominator_aliases)
-            if numerator_header and denominator_header and numerator_header != denominator_header:
-                observation["numerator"] = parse_metric_number(values.get(numerator_header))
-                observation["denominator"] = parse_metric_number(values.get(denominator_header))
-                observation["counter_headers"] = [numerator_header, denominator_header]
-        output[definition.metric_id] = observation
-    return output
 
 
 def cell_key_for(revision: str, technology: str, node_name: str, cell_id: str) -> str:

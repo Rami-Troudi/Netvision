@@ -3,3 +3,6 @@
 **/dist
 **/.venv
 .git
+data
+external
+objects
