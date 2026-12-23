@@ -110,7 +110,7 @@ test("the worklist ranks, filters, exports and opens a cell", async ({ page }) =
 test("a recommendation is simulated and its result shown", async ({ page }) => {
   await open(page);
   await pick(page, BALANCED);
-  await expect(page.locator("#reco-list")).toContainText("1 other band(s) of this sector below 70% PRB");
+  await expect(page.locator("#reco-list")).toContainText("1 other band of this sector below 70% PRB");
   await page.getByRole("button", { name: "Simulate this action" }).click();
   const result = page.locator("#action-result");
   await expect(result).toContainText("Busy-hour load falls by 20.0 points.");
