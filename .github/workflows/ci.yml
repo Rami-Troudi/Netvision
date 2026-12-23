@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -33,6 +37,12 @@ jobs:
       - run: pnpm --filter @smart-capex/web build
       - name: API checks
         working-directory: apps/api
+        run: |
+          uv sync --frozen
+          uv run ruff check .
+          uv run pytest -q tests/unit
+      - name: Raster checks
+        working-directory: apps/raster
         run: |
           uv sync --frozen
           uv run ruff check .

@@ -705,8 +705,8 @@ test("24-case Stage 5 mode and clustering acceptance matrix", async ({ page }) =
           const raw = map.getLayoutProperty("network-site-raw-points", "visibility");
           const clusters = map.getLayoutProperty("network-site-clusters", "visibility");
           const source = map.getSource("network-sites-raw-source") as GeoJSONSource;
-          const rawData = source._data;
-          const rawRecords = typeof rawData === "string" || !rawData || rawData.type !== "FeatureCollection"
+          const rawData = source._data.geojson;
+          const rawRecords = !rawData || rawData.type !== "FeatureCollection"
             ? 0
             : rawData.features.length;
           const deck = (window as unknown as { __SMART_CAPEX_DECK_OVERLAY__?: { _deck?: { props?: { layers?: Array<{ id: string; props: { data?: unknown[] } }> } } } }).__SMART_CAPEX_DECK_OVERLAY__;

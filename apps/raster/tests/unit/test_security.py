@@ -84,6 +84,7 @@ def test_local_store_maps_approved_uri_and_blocks_escape(tmp_path, monkeypatch):
     from smart_capex_raster import main
 
     monkeypatch.setattr(main.settings, "raster_local_store", str(tmp_path))
-    assert main._dataset_location("s3://bucket/stage4/a.tif") == str(tmp_path.resolve() / "bucket/stage4/a.tif")
+    expected = str(tmp_path.resolve() / "bucket/stage4/a.tif")
+    assert main._dataset_location("s3://bucket/stage4/a.tif") == expected
     with pytest.raises(HTTPException):
         main._dataset_location("s3://../../etc/passwd.tif")
