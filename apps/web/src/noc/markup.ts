@@ -202,7 +202,7 @@ export const consoleMarkup = `
                 <canvas id="chart-action-distribution" role="img" aria-label="Recommended Actions"></canvas>
             </div>
             <div class="summary-chart">
-                <canvas id="chart-congestion-severity" role="img" aria-label="Congested Cells by Severity"></canvas>
+                <canvas id="chart-congestion-severity" role="img" aria-label="Cells by Priority"></canvas>
             </div>
         </div>
 

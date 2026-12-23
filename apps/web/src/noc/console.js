@@ -835,8 +835,8 @@ async function renderRecommendationsPanel(cellName) {
                     <div class="reco-body">${escapeHtml(card.reason)}</div>
                     <div class="reco-metrics">
                         ${card.daysBefore === null ? '' : metric('Congested days', `${card.daysBefore} → ${card.daysAfter}`)}
-                        ${metric('Loss per month', `${formatNumber(payload.lossUe)} users, ${formatNumber(payload.lossGb)} GB`)}
-                        ${card.gainUe === null ? '' : metric('Gain per month', `${formatNumber(card.gainUe)} users, ${formatNumber(card.gainGb)} GB`)}
+                        ${metric('Monthly loss', `${formatNumber(payload.lossUe)} users, ${formatNumber(payload.lossGb)} GB`)}
+                        ${card.gainUe === null ? '' : metric('Monthly gain', `${formatNumber(card.gainUe)} users, ${formatNumber(card.gainGb)} GB`)}
                         ${card.feasibilityPct === null ? '' : metric('Feasibility', `${card.feasibilityPct}%`)}
                     </div>
                     ${card.spills ? `<div class="reco-warning">Overloads ${card.spills} neighbor cell${card.spills > 1 ? 's' : ''}</div>` : ''}
@@ -976,7 +976,7 @@ function renderSimulationResult(container, canvasId, result) {
         ${(result.warnings || []).map((w) => `<div class="action-warning">${escapeHtml(w)}</div>`).join('')}
         ${learned ? '' : `<div class="action-impact">Users recovered per month: ${signedNumber(result.netUsers)}</div>`}
         ${result.newlyCongested.length ? `<div class="action-warning">Overloads ${result.newlyCongested.map(escapeHtml).join(', ')}</div>` : ''}
-        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? 'Load change of the other bands' : 'Load change of the neighbors'}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)} points</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
+        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? 'Load change of the other bands (points)' : 'Load change of the neighbors (points)'}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}</span></div>`).join('')}${more > 0 ? `<div>and ${more} more</div>` : ''}</div>` : ''}
         ${learned
             ? result.learnedError === null
                 ? '<div class="action-note">Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.</div>'
@@ -3882,7 +3882,7 @@ function updateNetworkSummary(features) {
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
-                    title: { display: true, text: 'Congested Cells by Severity', color: CONFIG.CHART.TEXT, font: { size: 12 } },
+                    title: { display: true, text: 'Cells by Priority', color: CONFIG.CHART.TEXT, font: { size: 12 } },
                 },
                 scales: {
                     x: { beginAtZero: true, grid: { color: CONFIG.CHART.GRID }, ticks: { color: CONFIG.CHART.TEXT } },
@@ -4528,8 +4528,6 @@ function setupEventHandlers() {
     document.getElementById('btn-export')?.addEventListener('click', () => toggleModal('export-modal', true));
     document.getElementById('export-close')?.addEventListener('click', () => toggleModal('export-modal', false));
 
-    document.getElementById('btn-refresh')?.addEventListener('click', () => window.location.reload());
-
     const actionSelect = document.getElementById('action-select');
     actionSelect?.addEventListener('change', () => {
         buildActionParamsUI(actionSelect.value);
@@ -4650,6 +4648,8 @@ async function init() {
     hasInitialized = true;
     installIcons(document.body);
     installAccordion(document.getElementById('sidebar-right'));
+    // Works before the data does, so that a failed load can be tried again.
+    document.getElementById('btn-refresh')?.addEventListener('click', () => window.location.reload());
     try {
         setLoading(true, 'Loading cells...');
         

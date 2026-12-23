@@ -336,8 +336,8 @@ body.map-fullscreen .sidebar { display: none; }
 .action-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; }
 .action-result:empty, .action-params:empty { display: none; }
 .action-mode-badge { justify-self: start; padding: 3px 8px; background: #000000; color: #ffffff; font-weight: 700; }
-.action-comparison { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 4px; align-items: center; padding: 8px 6px; font-size: 12px; border: var(--frame); }
-.action-arrow { font-size: 18px; font-weight: 700; }
+.action-comparison { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 4px; align-items: start; padding: 8px 6px; font-size: 12px; border: var(--frame); }
+.action-arrow { align-self: center; font-size: 18px; font-weight: 700; }
 .action-comparison span { white-space: nowrap; }
 .action-reco { font-weight: 700; }
 .action-affected { display: grid; gap: 2px; padding-top: 8px; border-top: var(--line); }
@@ -471,7 +471,7 @@ button.search-item:hover { background: var(--bg-surface-muted); }
 .worklist-count { padding: 0 20px 10px; }
 .worklist-body { padding-top: 0; }
 .worklist { width: 100%; border-collapse: collapse; font-size: 13px; }
-.worklist th { position: sticky; top: 0; z-index: 1; white-space: normal; }
+.modal .worklist th { position: sticky; top: 0; z-index: 1; white-space: normal; }
 .worklist .num { text-align: right; }
 .cell-place { font-size: 12px; color: var(--text-secondary); }
 .worklist-more { padding-top: 12px; text-align: center; }
@@ -591,7 +591,7 @@ button.search-item:hover { background: var(--bg-surface-muted); }
   .sidebar-right .panel:nth-child(2) .panel-fold { gap: 6px; padding-right: 46px; }
   .panel-fold { min-height: 44px; }
   .scope-buttons .btn-secondary { font-size: 12px; }
-  .legend-content { max-height: 210px; }
+  .legend-content { max-height: 228px; }
   .worklist-controls { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
 }
 /* The map controls take two rows: the cell panel starts below them. */
@@ -612,7 +612,7 @@ button.search-item:hover { background: var(--bg-surface-muted); }
   .sidebar-left { order: 1; }
   .sidebar-toggle { display: none; }
   .sidebar-right .panel:nth-child(2) .panel-fold { padding-right: 16px; }
-  .cell-info-panel { top: auto; right: 12px; bottom: 12px; left: 12px; width: auto; max-height: calc(100% - 250px); }
+  .cell-info-panel { top: auto; right: 12px; bottom: 12px; left: 12px; width: auto; max-height: calc(100% - 272px); }
   .map-wrapper:has(.cell-info-panel:not(.hidden)) .legend { display: none; }
   .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status { max-width: none; }
   .analytics-grid, .explore-charts, .export-options { grid-template-columns: 1fr; }
