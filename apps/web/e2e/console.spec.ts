@@ -85,7 +85,7 @@ test("the cell panel and the map controls never cover each other", async ({ page
   await pick(page, BALANCED);
   await page.getByRole("button", { name: "Simulate this action" }).click();
   await expect(page.locator("#action-result")).toContainText("Busy-hour load falls");
-  for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+  for (const [width, height] of [[1440, 900], [1100, 768], [1024, 768], [390, 844]]) {
     await page.setViewportSize({ width, height });
     const panel = (await page.locator("#cell-info-panel").boundingBox())!;
     for (const box of await page.locator("#map-wrapper :is(.control-group, .map-status-line):visible").all()) {

@@ -435,10 +435,11 @@ button.search-item:hover { background: var(--bg-surface-muted); }
 .view-delete { display: grid; place-items: center; border: 0; background: #ffffff; }
 .view-delete:hover { background: var(--bg-surface-muted); }
 .view-delete .icon { width: 14px; height: 14px; }
+/* Always a row of its own, so its lines can stop before the cell panel. */
 .map-status { display: grid; justify-items: start; gap: 6px; flex-basis: 100%; }
 .map-status:empty { display: none; }
 /* The open cell panel keeps the right of the map. */
-.map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status { max-width: calc(100% - 270px); }
+.map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status-line { max-width: calc(100% - 270px); }
 .map-status-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 7px 12px; border: 2px solid #000000; background: #ffffff; font-size: 13px; }
 .sim-key { display: inline-flex; align-items: center; gap: 5px; }
 .link-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; text-decoration: underline; text-align: left; overflow-wrap: anywhere; }
@@ -584,7 +585,7 @@ button.search-item:hover { background: var(--bg-surface-muted); }
   .toggle-btn { height: 32px; padding: 0 10px; }
   .toggle-btn.tool-btn { width: 34px; }
   .map-controls { gap: 6px; }
-  .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status { max-width: calc(100% - 240px); }
+  .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status-line { max-width: calc(100% - 240px); }
   .cell-info-panel { top: 92px; width: 290px; max-height: calc(100% - 232px); padding: 10px 12px; }
   .sidebar-right .panel-title { font-size: 14px; }
   /* Its title, count and arrow end before the button that closes the panel. */
@@ -597,7 +598,7 @@ button.search-item:hover { background: var(--bg-surface-muted); }
 /* The map controls take two rows: the cell panel starts below them. */
 @media (max-width: 1200px) {
   .cell-info-panel { top: 166px; width: 250px; max-height: calc(100% - 306px); }
-  .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status { max-width: calc(100% - 206px); }
+  .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status-line { max-width: calc(100% - 206px); }
   /* The simulation has its own key, and no room is left for both. */
   .map-wrapper:has(.cell-info-panel:not(.hidden)):has(.map-status-line) .legend { display: none; }
 }
@@ -614,7 +615,7 @@ button.search-item:hover { background: var(--bg-surface-muted); }
   .sidebar-right .panel:nth-child(2) .panel-fold { padding-right: 16px; }
   .cell-info-panel { top: auto; right: 12px; bottom: 12px; left: 12px; width: auto; max-height: calc(100% - 272px); }
   .map-wrapper:has(.cell-info-panel:not(.hidden)) .legend { display: none; }
-  .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status { max-width: none; }
+  .map-wrapper:has(.cell-info-panel:not(.hidden)) .map-status-line { max-width: none; }
   .analytics-grid, .explore-charts, .export-options { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
