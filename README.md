@@ -6,7 +6,7 @@ It opens with a synthetic network. "Import data" replaces it with yours: sites, 
 
 The page is in `apps/web/src/noc/`; it reads `/api/v1/v3` and `/api/v1/import`. Map layers the server has not published are named in the Layers section and not offered.
 
-This repository holds application code only: no operator data, trained models, governed datasets or reports. The network you see after the steps below is synthetic.
+This repository holds no operator data, trained model or report. The network you see after the steps below is synthetic, on public map data.
 
 ## Run locally
 
@@ -16,18 +16,23 @@ You need Docker with Compose, and about 8 GB of free disk space.
 cp .env.example .env
 docker compose up --build --wait
 docker compose run --rm demo-network
+./scripts/map-data.sh install
 ```
 
 Then open http://localhost:5173.
 
-The last command generates about 1,500 made-up sites (14,000 cells, 28 days) and loads them. It takes about a minute. Run it once: the data stays in the database. Running it again replaces that network and makes it the one shown. To stop, run `docker compose down`; add `-v` to delete the data too.
+`demo-network` generates about 1,500 made-up sites (14,000 cells, 28 days) and loads them. It takes about a minute. Run it once: the data stays in the database. Running it again replaces that network and makes it the one shown. To stop, run `docker compose down`; add `-v` to delete the data too.
+
+`map-data.sh` downloads 830 MB of public map data once: boundaries, 2024 census, roads, population, land cover and relief. Sources and licences: [data/MAP-DATA.md](data/MAP-DATA.md). NetVision also works without it.
+
+On Windows, run these commands in WSL.
 
 Without more setup, some things are missing:
 
 - Satellite basemap: set `ARCGIS_ACCESS_TOKEN` in `.env`.
 - Plan basemap: it needs access to tiles.openfreemap.org.
 - Predictions: they need the private model folder, see below.
-- Areas, population, roads, buildings and rasters: they need source files that are not published, see [Data](#data).
+- 3D buildings: they are not in the map data, see [Data](#data).
 
 | Address (this computer only) | Service |
 | --- | --- |
@@ -129,6 +134,6 @@ Every network stays in the database; the menu in the header changes the one show
 
 `scripts/generate_v3_synthetic.py` makes the synthetic network and `scripts/load_v3_dataset.py` loads a network into the database. The `demo-network` service runs both. If you have the site list `data/mock/current_network/tunisia_sites_v2.csv`, the generator uses it; otherwise it makes one up inside the governorate outlines, spread by the 2024 census population. The place of a delegation is then made up too.
 
-`make rebuild-stage7` and the other data scripts need source files that are not published here. Without them the territorial layers stay empty.
+The map data of `scripts/map-data.sh` is ready to use. `make rebuild-stage7` and the other data scripts made it from source files that are not published here.
 
 Census figures: INS (Tunisia), RGPH 2014 and 2024. Basemap: OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.
