@@ -117,6 +117,7 @@ test("a recommendation is simulated and its result shown", async ({ page }) => {
   await expect(result).toContainText("Load: 90.0%");
   await expect(result).toContainText("Load: 70.0%");
   await expect(result).toContainText("DEMO-A-S1-L2100");
+  await expect(result).toContainText("9 test cases in 10 would end between 60% and 80% load.");
 });
 
 test("an action without a validated effect answers No prediction, not a failure", async ({ page, api }) => {
@@ -140,6 +141,8 @@ test("the simulator never sends a value out of range, nor an action that cannot 
   await expect(run).toBeDisabled();
 
   await action.selectOption("interband_balancing");
+  await expect(value).toHaveValue("32"); // The share needed to go below 80% PRB.
+  await expect(page.locator("[data-share-needed]")).toContainText("Safer: 41%.");
   for (const [typed, used] of [["500", "70"], ["-5", "10"]]) {
     await value.fill(typed);
     const sent = page.waitForRequest(/\/simulate$/);

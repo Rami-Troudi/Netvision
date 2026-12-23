@@ -3,7 +3,7 @@
 // recommendation cards, before/after simulation results).
 
 import { isLearned, runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3SimResult, type V3Summary } from "../radio/v3Model";
-import { fetchCellActions, type NvAction } from "../radio/v3Actions";
+import { fetchCellActions, type NvAction, type NvShareNeeded } from "../radio/v3Actions";
 import { csvText } from "./csv";
 import { siteNameInEnglish, toEnglish } from "./translate";
 
@@ -201,12 +201,14 @@ export interface ConsoleSimResult {
   action: string;
   before: { load: number | null; throughput: number | null; days: number; lostUsers: number };
   after: { load: number | null; throughput: number | null; days: number; lostUsers: number };
-  /** Share of simulator runs, with varied assumptions, that solve the congestion. */
+  /** Share of simulator runs, with varied assumptions, that end below the congestion limits. */
   chancePct: number | null;
   netUsers: number;
   affected: Array<{ name: string; delta: number; before: number; after: number }>;
   newlyCongested: string[];
   verdict: string;
+  /** Load after the action when only a range is known; `after.load` is then null. */
+  loadRange?: [number, number];
   /** Day of the load and throughput, for a result that has one. */
   dayLabel?: string;
   /** Learned results: the model's test error, or null for an estimate never tested. */
@@ -226,11 +228,19 @@ export interface ConsoleSimResult {
 /** How a learned result was tested, which load it is about and what is not predicted. */
 function learnedNote(res: V3LearnedResult, error: number | null): string {
   if (res.action_id === "downtilt") {
-    return "Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.";
+    return "It comes from comparing sectors and radio models, not from measured tilt changes. One cell can differ a lot. Not predicted: throughput, congested days, the neighbors.";
   }
   const parts: string[] = [];
   if (error !== null) {
-    parts.push(`Tested on real before/after cases, with an average error of ${error.toFixed(1)} load points.`);
+    const errors = [
+      `${error.toFixed(1)} load points`,
+      res.helper_error_points != null && `${res.helper_error_points.toFixed(1)} for the bands that receive the users`,
+      res.throughput_error_percent != null && `${res.throughput_error_percent.toFixed(0)}% for the throughput`,
+      res.active_error_percent != null && `${res.active_error_percent.toFixed(0)}% for the active users`,
+    ].filter(Boolean);
+    parts.push(`Tested on real before/after cases. Average error: ${errors.join(", ")}.`);
+    const range = res.cells.find((c) => c.role === "target")?.prb_after_range;
+    if (range) parts.push(`9 test cases in 10 would end between ${range[0].toFixed(0)}% and ${range[1].toFixed(0)}% load.`);
     if (!res.busy_hour) parts.push("The load is an average over all hours, not the busy hour.");
     else if (!res.is_synthetic) parts.push("These are averages over the 4 busiest hours.");
   }
@@ -238,33 +248,52 @@ function learnedNote(res: V3LearnedResult, error: number | null): string {
     parts.push(`The users go to the other bands in proportion to ${res.is_synthetic ? "their active users" : "those they already have"}.`);
   }
   const missing = [
-    res.action_id === "neighbour_offload" && "load added to the neighbors",
+    res.action_id === "neighbour_offload" && "load added to other sites",
     !res.throughput_kbps && "throughput",
     "congested days",
   ].filter(Boolean);
   return [...parts, `Not predicted: ${missing.join(", ")}.`].join(" ");
 }
 
+/** What a 4G cell above 80% load needs, shown next to the share of users to enter. */
+export function shareNeededText(share: NvShareNeeded): string {
+  const pct = (value: number) => `${Math.round(value * 100)}%`;
+  if (share.needed === null) {
+    return share.most === null
+      ? "This action cannot bring this cell below 80% PRB."
+      : `No share up to ${pct(share.most)}, the most that can be predicted here, brings this cell below 80% PRB.`;
+  }
+  const safer = share.safer === null ? "" : ` Safer: ${pct(share.safer)}.`;
+  const full = share.sector_full ? " Another band of this sector is above 80% PRB, or would go above it: balancing alone is not enough for this sector." : "";
+  return `To go below 80% PRB, about ${pct(share.needed)} of the users must leave.${safer} This is the share needed, not what a setting will do.${full}`;
+}
+
 /** Busy-hour or average load of the target and the cells around it, learned from past cases. */
 export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   const target = res.cells.find((c) => c.role === "target");
   if (!target) throw new Error("The prediction returned no result for this cell");
-  const side = (load: number, throughput?: number) => ({ load, throughput: throughput ?? null, days: 0, lostUsers: 0 });
-  const delta = target.prb_after - target.prb_before;
+  const side = (load: number | null, throughput?: number) => ({ load, throughput: throughput ?? null, days: 0, lostUsers: 0 });
+  const range = target.prb_after === null ? target.prb_after_range : null;
+  const change = (after: number) => after - target.prb_before;
   const loadName = res.busy_hour ? "Busy-hour load" : res.action_id === "neighbour_offload" ? "Average load" : "Monthly average load";
   const error = res.validated === false ? null : res.error_points;
   const unproven = res.action_id === "downtilt"
-    ? "Not validated: no real tilt change was available to check it."
-    : "Load in proportion to users. The measured error is not installed on this server.";
+    ? "Estimate, not validated."
+    : "Not validated: load in proportion to users. The tested model is not installed on this server.";
+  const points = (value: number) => Math.abs(value).toFixed(1);
+  let verdict = `${loadName}: no result.`;
+  if (range) verdict = `${loadName} may fall by ${points(change(range[1]))} to ${points(change(range[0]))} points.`;
+  else if (target.prb_after !== null) verdict = `${loadName} ${change(target.prb_after) < 0 ? "falls" : "rises"} by ${points(change(target.prb_after))} points.`;
   return {
     action: res.action_id,
     before: side(target.prb_before, res.throughput_kbps?.[0]),
     after: side(target.prb_after, res.throughput_kbps?.[1]),
     chancePct: null,
     netUsers: 0,
-    affected: res.cells.filter((c) => c.role !== "target").map((c) => ({ name: c.cell_key, delta: c.prb_after - c.prb_before, before: c.prb_before, after: c.prb_after })),
+    affected: res.cells.flatMap((c) => c.role === "target" || c.prb_after === null ? [] : [{ name: c.cell_key, delta: c.prb_after - c.prb_before, before: c.prb_before, after: c.prb_after }]),
     newlyCongested: [],
-    verdict: `${loadName} ${delta < 0 ? "falls" : "rises"} by ${Math.abs(delta).toFixed(1)} points.`,
+    verdict,
+    ...(range ? { loadRange: range } : {}),
     learnedError: error,
     ...(error === null ? { unproven } : {}),
     note: learnedNote(res, error),
@@ -288,7 +317,7 @@ export function consoleSimResult(res: V3SimResult, day: string): ConsoleSimResul
   const before = res.target_congested_before;
   const after = res.target_congested_after;
   let verdict = "No notable effect on congestion.";
-  if (after === 0 && before > 0) verdict = "Congestion solved on every day observed.";
+  if (after === 0 && before > 0) verdict = "The simulator shows no congested day left.";
   else if (after < before) verdict = `Congestion reduced from ${before} to ${after} days.`;
   else if (after > before) verdict = "This action makes the congestion worse.";
   return {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { fetchCellActions } from "./v3Actions";
+import { fetchCellActions, type NvAction, type NvShareNeeded } from "./v3Actions";
 
 import { formatNumber } from "./radioModel";
 import {
@@ -44,24 +44,36 @@ function pct(value: number): string {
   return `${Math.round(value * 100)} %`;
 }
 
+/** Texte à côté de la part à saisir, pour une cellule 4G au-dessus de 80 % de PRB. */
+function shareNeededText(share: NvShareNeeded): string {
+  if (share.needed === null) {
+    return share.most === null
+      ? "Cette action ne peut pas ramener cette cellule sous 80 % de PRB."
+      : `Aucune part jusqu’à ${pct(share.most)}, le maximum prédit ici, ne ramène cette cellule sous 80 % de PRB.`;
+  }
+  const safer = share.safer === null ? "" : ` Plus sûr : ${pct(share.safer)}.`;
+  const full = share.sector_full ? " Une autre bande du secteur est, ou passerait, au-dessus de 80 % : l’équilibrage seul ne suffit pas." : "";
+  return `Pour passer sous 80 % de PRB, environ ${pct(share.needed)} des utilisateurs doivent partir.${safer} C’est la part nécessaire, pas l’effet d’un réglage.${full}`;
+}
+
 /**
  * What-if simulator for one cell: pick an action and its amount, the server
  * re-solves the interference-coupled loads of the surrounding cells for each
  * observed busy hour and re-applies the congestion rule. An ensemble over the
- * uncalibrated coefficients gives the chance the action solves the congestion.
+ * uncalibrated coefficients gives how often it ends below the congestion limits.
  */
 export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
-  const [usable, setUsable] = useState<string[] | null>(null);
+  const [offered, setOffered] = useState<NvAction[] | null>(null);
   // Only offer the actions the server says can apply to this cell.
   useEffect(() => {
     const controller = new AbortController();
     fetchCellActions(apiUrl, cellKey, controller.signal, false)
-      .then((list) => setUsable(list.filter((a) => a.applicable).map((a) => a.action_id)))
+      .then((list) => setOffered(list.filter((a) => a.applicable)))
       .catch(() => undefined);
     return () => controller.abort();
   }, [apiUrl, cellKey]);
   const actions = [...new Set([...suggested, ...Object.keys(V3_SIM_PARAMS)])].filter(
-    (a) => (technology === "4G" || a !== "add_band") && (usable === null || usable.includes(a)),
+    (a) => (technology === "4G" || a !== "add_band") && (offered === null || offered.some((o) => o.action_id === a)),
   );
   const [picked, setActionId] = useState<string | null>(null);
   const actionId = picked && actions.includes(picked) ? picked : actions[0] ?? "neighbour_offload";
@@ -72,7 +84,8 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
   const [learned, setLearned] = useState<V3LearnedResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const param = V3_SIM_PARAMS[actionId] ?? null;
-  const value = chosenValue ?? param?.fallback ?? 0;
+  const share = offered?.find((a) => a.action_id === actionId)?.share_needed ?? null;
+  const value = chosenValue ?? share?.needed ?? param?.fallback ?? 0;
 
   const choose = (id: string) => {
     setActionId(id);
@@ -101,6 +114,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
       });
   };
 
+  const range = learned?.cells.find((c) => c.role === "target")?.prb_after_range;
   const target = result?.cells.find((c) => c.role === "target");
   const ens = result?.ensemble ?? null;
   const shown = param?.unit === "%" ? `${Math.round(value * 100)} %` : `${value > 0 && param?.key === "power_delta_db" ? "+" : ""}${value} ${param?.unit ?? ""}`;
@@ -127,6 +141,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
           <input type="range" min={param.min} max={param.max} step={param.step} value={value}
             disabled={param.auto && auto}
             onChange={(e) => setValue(Number(e.target.value))} aria-label={param.label} />
+          {share && <p className="radio-footnote">{shareNeededText(share)}</p>}
           {param.auto && (
             <label className="v3-sim-auto">
               <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
@@ -146,7 +161,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
               {learned.cells.slice(0, 10).map((c) => (
                 <tr key={c.cell_key} className={c.role}>
                   <td><em>{ROLE_LABELS[c.role]}</em> {simCellLabel(c.cell_key)}</td>
-                  <td>{formatNumber(c.prb_before, 0)} → {formatNumber(c.prb_after, 0, "%")}</td>
+                  <td>{formatNumber(c.prb_before, 0)} → {c.prb_after === null && c.prb_after_range ? `${formatNumber(c.prb_after_range[0], 0)} à ${formatNumber(c.prb_after_range[1], 0, "%")}` : formatNumber(c.prb_after, 0, "%")}</td>
                 </tr>
               ))}
             </tbody>
@@ -162,10 +177,10 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
           <p className="radio-footnote">
             {learned.validated === false
               ? learned.action_id === "downtilt"
-                ? "Estimation non validée : effet moyen par degré observé entre secteurs, sans changement de tilt réel pour le vérifier. "
-                : "Charge en proportion des utilisateurs. L’erreur mesurée n’est pas installée sur ce serveur. "
-              : `Méthode testée sur des cas réels avant/après, erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test. `}
-            Le modèle ne prédit ni {learned.throughput_kbps ? "" : "le débit, ni "}les jours congestionnés, ni la chance de résoudre.
+                ? "Estimation non validée : elle vient de la comparaison de secteurs et de modèles radio, pas de changements de tilt mesurés. Une cellule peut s’en écarter beaucoup. "
+                : "Non validé : charge en proportion des utilisateurs. Le modèle testé n’est pas installé sur ce serveur. "
+              : `Méthode testée sur des cas réels avant/après, erreur moyenne de ${formatNumber(learned.error_points, 1)} points de PRB au test${learned.throughput_error_percent != null ? `, ${formatNumber(learned.throughput_error_percent, 0)} % pour le débit` : ""}. ${range ? `9 cas de test sur 10 finiraient entre ${formatNumber(range[0], 0)} et ${formatNumber(range[1], 0)} %. ` : ""}`}
+            Le modèle ne prédit pas {learned.throughput_kbps ? "" : "le débit ni "}les jours congestionnés.
             {learned.notes.length ? ` ${learned.notes.join(" · ")}.` : ""}
           </p>
         </div>
@@ -183,7 +198,7 @@ export function V3Simulator({ apiUrl, cellKey, technology, suggested }: Props) {
             </div>
             <div className="radio-tile">
               <strong>{ens ? pct(ens.p_solved) : "—"}</strong>
-              <span>Chance de résoudre</span>
+              <span>Tirages sous les seuils</span>
             </div>
           </div>
           {ens && (

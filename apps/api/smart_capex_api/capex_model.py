@@ -53,7 +53,9 @@ class CapexCell:
     cell_key: str
     role: str
     prb_before: float
-    prb_after: float
+    prb_after: float | None
+    """None when only a range can be given."""
+    prb_after_range: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,11 @@ class CapexPrediction:
     throughput_kbps: tuple[float, float] | None = None
     active_users: tuple[float, float] | None = None
     """Of the target, before and after; None when not predicted."""
+    throughput_error_percent: float | None = None
+    active_error_percent: float | None = None
+    """Average errors in the same test."""
+    helper_error_points: float | None = None
+    """Average PRB error for the bands that receive the users."""
 
 
 def load_trees(path: Path):

@@ -53,7 +53,6 @@ describe("simulation on the map", () => {
     const result = { before: { load: 90 }, after: { load: 60 }, affected: Array.from({ length: 20 }, (_, i) => ({ name: `N${i}`, delta: 1, before: 40, after: 41 })) } as unknown as ConsoleSimResult;
     expect(affectedText("add_sector", 2)).toContain("2 neighbors affected");
     expect(affectedText("neighbour_offload", 0)).toContain("Neighbors are not predicted");
-    expect(affectedText("downtilt", 0)).toContain("Neighbors are not predicted");
     expect(affectedText("interband_balancing", 3)).not.toContain("affected");
     const cells = simCells("T", result);
     expect(cells).toHaveLength(21);

@@ -9,6 +9,18 @@ export interface NvOutcome {
   converged: boolean;
 }
 
+/** 4G cell above 80 % PRB: the share of its users that must leave for the PRB to go below 80 %. */
+export interface NvShareNeeded {
+  /** Null when no share up to `most` is enough. */
+  needed: number | null;
+  /** Null when it is above `most`. */
+  safer: number | null;
+  /** Largest share that can be predicted for this cell. */
+  most: number | null;
+  /** Balancing: another band is above 80 % PRB, or would go above it. */
+  sector_full: boolean;
+}
+
 export interface NvAction {
   action_id: string;
   family: "OPEX" | "CAPEX";
@@ -24,6 +36,8 @@ export interface NvAction {
   helpers: string[];
   /** How far real data backs an OPEX action; null for CAPEX. */
   evidence?: "validated" | "estimate" | "none" | null;
+  /** Offload and balancing only, null when the question does not apply. */
+  share_needed?: NvShareNeeded | null;
 }
 
 export async function fetchCellActions(apiUrl: string, cellKey: string, signal?: AbortSignal, compare = true): Promise<NvAction[]> {

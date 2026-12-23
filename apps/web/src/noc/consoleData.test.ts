@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
-import { ACTIONS, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, timelineLabel, type Rules } from "./consoleData";
+import { ACTIONS, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, shareNeededText, timelineLabel, type Rules } from "./consoleData";
 import { buildSiteHierarchy, dayProperties } from "./cellModel";
 import { applyCsvMapping, classifyRow, parseTimestamp } from "./dataWorker";
 import { consoleMarkup } from "./markup";
@@ -90,10 +90,11 @@ it("shows a learned CAPEX result as monthly load only", () => {
   expect(shown.verdict).toBe("Monthly average load falls by 11.5 points.");
 });
 
-it("marks a tilt estimate as never tested", () => {
-  const shown = consoleLearnedResult({ method: "learned", action_id: "downtilt", target: "A", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: 58 }], error_points: null, validated: false, notes: [], is_synthetic: false });
+it("shows a tilt estimate as a range, never tested", () => {
+  const shown = consoleLearnedResult({ method: "learned", action_id: "downtilt", target: "A", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: null, prb_after_range: [57, 59] }], error_points: null, validated: false, notes: [], is_synthetic: false });
   expect(shown.learnedError).toBeNull();
-  expect(shown.verdict).toBe("Monthly average load falls by 2.0 points.");
+  expect(shown.verdict).toBe("Monthly average load may fall by 1.0 to 3.0 points.");
+  expect([shown.after.load, shown.loadRange, shown.unproven]).toEqual([null, [57, 59], "Estimate, not validated."]);
 });
 
 it("says which load a result is about, and passes on its warnings in English", () => {
@@ -106,27 +107,34 @@ it("says which load a result is about, and passes on its warnings in English", (
   expect(busy.warnings).toEqual(["Above 80% load, the error is larger.", "1 other band of this sector already above 80% load: little room for these users, effect not predicted."]);
   expect(toEnglish("2 bande(s) du secteur avec trop peu d’utilisateurs en plus : effet trop faible pour être prédit.")).toBe("2 other bands of this sector with too few extra users: effect too small to predict.");
   expect(toEnglish("1 bande(s) du secteur : effet trop faible pour être prédit.")).toBe("1 other band of this sector: effect too small to predict.");
-  const nr = consoleLearnedResult({ ...res, action_id: "neighbour_offload", warnings: ["Peu de cas réels au-dessus de 80 % de PRB : ce résultat est moins sûr."] });
+  const nr = consoleLearnedResult({ ...res, action_id: "neighbour_offload", warnings: ["Au-dessus de 80 % de PRB, le test n’a porté que sur 7 cellules 5G."] });
   expect(nr.verdict).toBe("Average load falls by 20.0 points.");
-  expect(nr.warnings).toEqual(["Few real cases above 80% load: this result is less certain."]);
+  expect(nr.warnings).toEqual(["Above 80% load, the test had only 7 5G cells."]);
   expect(toEnglish("Pas de prédiction : cette action n’a été testée que pour 10 à 60 % des utilisateurs.")).toBe("No prediction: this action was only tested with 10% to 60% of the users leaving.");
 });
 
 it("claims a measured error only when the server has one, and names synthetic KPIs", () => {
   const res = { method: "learned" as const, action_id: "neighbour_offload", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: null, validated: false, busy_hour: true, notes: [], is_synthetic: true };
   const bare = consoleLearnedResult(res);
-  expect(bare.unproven).toBe("Load in proportion to users. The measured error is not installed on this server.");
-  expect(bare.note).toBe("Not predicted: load added to the neighbors, throughput, congested days.");
+  expect(bare.unproven).toBe("Not validated: load in proportion to users. The tested model is not installed on this server.");
+  expect(bare.note).toBe("Not predicted: load added to other sites, throughput, congested days.");
   expect([bare.learnedError, bare.synthetic]).toEqual([null, true]);
   const tested = consoleLearnedResult({ ...res, action_id: "interband_balancing", error_points: 2, validated: true });
   expect(tested.unproven).toBeUndefined();
-  expect(tested.note).toBe("Tested on real before/after cases, with an average error of 2.0 load points. The users go to the other bands in proportion to their active users. Not predicted: throughput, congested days.");
-  const average = "L’erreur a été mesurée sur des charges moyennes, pas à l’heure de pointe utilisée ici.";
-  const nr = consoleLearnedResult({ ...res, error_points: 2, validated: true, warnings: [average] });
-  expect(nr.warnings).toEqual(["The error was measured on average loads, not on the busy hour used here."]);
-  const real = consoleLearnedResult({ ...res, error_points: 2, validated: true, is_synthetic: false, throughput_kbps: [2000, 3000] });
-  expect(real.note).toBe("Tested on real before/after cases, with an average error of 2.0 load points. These are averages over the 4 busiest hours. Not predicted: load added to the neighbors, congested days.");
-  expect(consoleLearnedResult({ ...res, action_id: "downtilt" }).unproven).toContain("no real tilt change");
+  expect(tested.note).toBe("Tested on real before/after cases. Average error: 2.0 load points. The users go to the other bands in proportion to their active users. Not predicted: throughput, congested days.");
+  const real = consoleLearnedResult({ ...res, error_points: 2, validated: true, is_synthetic: false, throughput_kbps: [2000, 3000], throughput_error_percent: 21, active_error_percent: 13, cells: [{ ...res.cells[0], prb_after_range: [61, 79] }] });
+  expect(real.note).toBe("Tested on real before/after cases. Average error: 2.0 load points, 21% for the throughput, 13% for the active users. 9 test cases in 10 would end between 61% and 79% load. These are averages over the 4 busiest hours. Not predicted: load added to other sites, congested days.");
+  expect(consoleLearnedResult({ ...res, action_id: "downtilt" }).note).toContain("not from measured tilt changes");
+  expect(consoleLearnedResult({ ...res, action_id: "interband_balancing", error_points: 2, validated: true, helper_error_points: 3 }).note).toContain("3.0 for the bands that receive the users");
+});
+
+it("says which share of users is needed to go below 80% load", () => {
+  const share = { needed: 0.32, safer: 0.41, most: 0.6, sector_full: false };
+  expect(shareNeededText(share)).toBe("To go below 80% PRB, about 32% of the users must leave. Safer: 41%. This is the share needed, not what a setting will do.");
+  expect(shareNeededText({ ...share, safer: null })).not.toContain("Safer");
+  expect(shareNeededText({ ...share, sector_full: true })).toContain("balancing alone is not enough");
+  expect(shareNeededText({ ...share, needed: null })).toContain("No share up to 60%");
+  expect(shareNeededText({ ...share, needed: null, most: null })).toBe("This action cannot bring this cell below 80% PRB.");
 });
 
 it("translates the reasons for giving no OPEX prediction", () => {
@@ -137,6 +145,11 @@ it("translates the reasons for giving no OPEX prediction", () => {
   expect(toEnglish("L’erreur a été mesurée sur les 4 heures les plus chargées, pas sur une heure de pointe par jour comme ici.")).toBe("The error was measured on the 4 busiest hours, not on one busy hour a day as here.");
   expect(toEnglish("1 bande(s) du secteur sans KPI : aucun utilisateur ne leur est attribué.")).toBe("1 other band of this sector without KPIs: no users are given to them.");
   expect(toEnglish("Pas de prédiction : l’effet de cette action n’est pas validé.")).toBe("No prediction: the effect of this action is not validated.");
+  expect(toEnglish("Pas de prédiction : le modèle ne trouve pas d’effet net dans le sens attendu pour cette cellule.")).toBe("No prediction: the model finds no clear effect in the expected direction for this cell.");
+  expect(toEnglish("Pas de prédiction : aucun effet n’a été vu sous 1.5° de tilt.")).toBe("No prediction: no effect was seen below 1.5° of tilt.");
+  expect(toEnglish("Aucun effet n’a été vu sous 1.5° de tilt, et cette cellule est en dessous.")).toBe("No effect was seen below 1.5° of tilt, and this cell is below it.");
+  expect(toEnglish("Pas de prédiction : aucun cas réel comparable à cette cellule 5G.")).toBe("No prediction: no real case comparable to this 5G cell.");
+  expect(toEnglish("Une autre bande du secteur est, ou passerait, au-dessus de 80 % de PRB : l’équilibrage seul ne suffit pas pour ce secteur.")).toBe("Another band of this sector is above 80% load, or would go above it: balancing alone is not enough for this sector.");
   expect(toEnglish("Pas de prédiction : cette cellule n’a pas les KPI nécessaires.")).toBe("No prediction: this cell lacks the KPIs needed.");
 });
 

@@ -5,7 +5,7 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import Chart from 'chart.js/auto';
-import { ACTIONS, ConsoleData, CQI_WEAK, TA_STEP_M } from './consoleData';
+import { ACTIONS, ConsoleData, CQI_WEAK, shareNeededText, TA_STEP_M } from './consoleData';
 import { V3_SIM_PARAMS } from '../radio/v3Model';
 import { getRuntimeConfig } from '../config';
 import { verifySatellitePreflight } from '../map/satellite';
@@ -869,7 +869,7 @@ function renderSimulationResult(container, canvasId, result) {
     const side = (label, kpi, users) => `
         <div>
             <div class="action-label">${label}</div>
-            ${line('Load', `${formatNumber(kpi.load)}%`)}
+            ${line('Load', kpi === after && result.loadRange ? `${formatNumber(result.loadRange[0])}% to ${formatNumber(result.loadRange[1])}%` : `${formatNumber(kpi.load)}%`)}
             ${learned ? `${kpi.throughput === null ? '' : line('Throughput', formatThroughput(kpi.throughput))}
             ${users === undefined ? '' : line('Active users', formatNumber(users, 1))}
         </div>` : `${line('Throughput', formatThroughput(kpi.throughput))}
@@ -878,7 +878,7 @@ function renderSimulationResult(container, canvasId, result) {
     const shown = result.affected.slice(0, 5);
     const more = result.affected.length - shown.length;
     container.innerHTML = sanitizeRichHtml(`
-        ${result.chancePct === null ? '' : `<div class="action-mode-badge">Solved in ${result.chancePct}% of simulator runs</div>`}
+        ${result.chancePct === null ? '' : `<div class="action-mode-badge">Below the congestion limits in ${result.chancePct}% of simulator runs</div>`}
         ${result.learnedError == null ? `<div class="action-unproven">${learned ? escapeHtml(result.unproven) : 'Simulator estimate, not validated on real changes.'}</div>` : ''}
         <div class="action-comparison">${side('Before', before, result.activeUsers?.[0])}<div class="action-arrow" aria-hidden="true">→</div>${side('After', after, result.activeUsers?.[1])}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
@@ -1036,7 +1036,9 @@ function buildActionParamsUI(actionId) {
     const known = cellActions.get(actionId);
     const blocked = known?.applicable === false ? known.reason || 'Not applicable to this cell' : '';
     // Keep a value the person already typed when only the applicability changed.
-    const typed = container.dataset.action === actionId ? document.getElementById('param-value')?.value : undefined;
+    const previous = container.dataset.action === actionId ? document.getElementById('param-value') : null;
+    const typed = previous?.dataset.typed ? previous.value : undefined;
+    const share = known?.share_needed;
     container.dataset.action = actionId;
     const param = V3_SIM_PARAMS[actionId];
     const scale = param?.unit === '%' ? 100 : 1;
@@ -1054,10 +1056,16 @@ function buildActionParamsUI(actionId) {
             <label class="action-label" for="param-value">${PARAM_LABELS[actionId]} (${param.unit === '°' ? 'degrees' : param.unit})</label>
             <input type="number" id="param-value" class="action-input" placeholder="${required ? '' : 'Automatic'}"
                 min="${param.min * scale}" max="${param.max * scale}" step="${param.step * scale}">
-            <div class="action-hint">${required ? 'Share of the connected users that leaves this cell.' : 'Leave empty for the automatic setting.'} Range ${param.min * scale} to ${param.max * scale}.</div>` : ''}
+            <div class="action-hint">${required ? 'Share of the connected users that leaves this cell.' : 'Leave empty for the automatic setting.'} Range ${param.min * scale} to ${param.max * scale}.</div>
+            ${share ? `<div class="action-hint" data-share-needed>${escapeHtml(shareNeededText(share))}</div>` : ''}` : ''}
     `);
     const input = document.getElementById('param-value');
-    if (input && (typed || required)) input.value = typed || String(param.fallback * scale);
+    if (!input) return;
+    // Above 80% PRB the share needed comes first; when none is enough the box stays empty.
+    const start = share ? share.needed : param.fallback;
+    if (typed) input.dataset.typed = '1';
+    if (typed || (required && start !== null)) input.value = typed || String(Math.round(start * scale));
+    input.addEventListener('input', () => { input.dataset.typed = '1'; });
 }
 
 const PARAM_LABELS = Object.freeze({

@@ -34,7 +34,7 @@ function SimulatorQuality({ engine }: { engine: V3Summary["engine"] }) {
   return (
     <details className="v3-quality" data-testid="v3-sim-quality">
       <summary>
-        Simulateur : {compactNumber(sim.solved)} / {compactNumber(sim.runs)} actions résolvent la congestion ·
+        Simulateur : {compactNumber(sim.solved)} / {compactNumber(sim.runs)} actions sans jour congestionné restant ·
         convergence {compactNumber(sim.days_converged)}/{compactNumber(sim.days_solved)} jours
       </summary>
       <p className="radio-footnote">
@@ -45,11 +45,11 @@ function SimulatorQuality({ engine }: { engine: V3Summary["engine"] }) {
         <>
           <p className="radio-footnote">
             Fiabilité, test sur réseau caché (coefficients tirés au hasard, utilisateurs qui ne basculent pas, demande refoulée) :
-            « congestion résolue » bien prédite dans {pc(val.solved_agreement)} des {compactNumber(val.cases)} cas, erreur moyenne de PRB {formatNumber(val.prb_mae_target, 1)} points.
+            « plus de jour congestionné » bien prédit dans {pc(val.solved_agreement)} des {compactNumber(val.cases)} cas, erreur moyenne de PRB {formatNumber(val.prb_mae_target, 1)} points.
             Ce n’est pas une précision terrain : il faut des mesures avant/après sur de vrais changements.
           </p>
           <table className="v3-sim-table">
-            <thead><tr><th>Action</th><th>Cas</th><th>Résolu bien prédit</th><th>Erreur PRB</th></tr></thead>
+            <thead><tr><th>Action</th><th>Cas</th><th>Bien prédit</th><th>Erreur PRB</th></tr></thead>
             <tbody>
               {Object.entries(val.actions).map(([id, a]) => (
                 <tr key={id}>

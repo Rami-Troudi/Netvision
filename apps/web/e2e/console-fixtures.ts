@@ -85,7 +85,7 @@ function cellDetail(key: string) {
 const action = (action_id: string, evidence: string | null, blocked: string | null = null) =>
   ({ action_id, family: evidence ? "OPEX" : "CAPEX", label: action_id, suggested: false, recommended: false, best_simulated: false, applicable: !blocked, reason: blocked, helpers: [], evidence, outcome: null });
 const ACTIONS = [
-  action("interband_balancing", "validated"),
+  { ...action("interband_balancing", "validated"), share_needed: { needed: 0.32, safer: 0.41, most: 0.6, sector_full: false } },
   action("neighbour_offload", "validated", "Aucune cellule d’appui disponible."),
   action("tilt_power", "none"),
   action("add_band", null),
@@ -93,10 +93,11 @@ const ACTIONS = [
 
 const LEARNED = {
   is_synthetic: true, method: "learned", action_id: "interband_balancing", target: BALANCED, error_points: 5, validated: true, busy_hour: true,
-  notes: [], warnings: [], throughput_kbps: [1500, 3600], active_users: [5, 3],
+  throughput_error_percent: null, active_error_percent: null, helper_error_points: 6,
+  notes: [], warnings: [], throughput_kbps: null, active_users: null,
   cells: [
-    { cell_key: BALANCED, role: "target", prb_before: 90, prb_after: 70 },
-    { cell_key: "DEMO-A-S1-L2100", role: "helper", prb_before: 30, prb_after: 38 },
+    { cell_key: BALANCED, role: "target", prb_before: 90, prb_after: 70, prb_after_range: [60, 80] },
+    { cell_key: "DEMO-A-S1-L2100", role: "helper", prb_before: 30, prb_after: 38, prb_after_range: null },
   ],
 };
 

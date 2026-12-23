@@ -61,18 +61,20 @@ In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neigh
 
 OPEX actions show only what real data supports, see `apps/api/smart_capex_api/opex_model.py`:
 
-- Load rebalancing between the bands of a 4G sector, and neighbor offload in 4G, use one LightGBM model with linear trees learned from lasting shifts of users. You enter the share of the cell's users that leaves. It gives the new busy-hour PRB of that cell and, for rebalancing, of the other bands of the sector. For offload it also gives the throughput and active users of the cell. Shares outside the real cases are refused, and a receiving band gets no number when it is already above 80 % PRB or when the effect is too small to predict.
-- Neighbor offload in 5G uses average load in proportion to users, with no fitted value.
+- Load rebalancing between the bands of a 4G sector, and neighbor offload in 4G, use LightGBM trees with linear leaves learned from lasting shifts of users, on top of a queueing formula. You enter the share of the cell's users that leaves. It gives the new busy-hour PRB of that cell and, for rebalancing, of the other bands of the sector. For offload it also gives the throughput and active users of the cell.
+- Neighbor offload in 5G uses trees of the same kind, for PRB and throughput. Rebalancing in 5G shows no number.
+- Shares outside the real cases are refused. There is no number either when the model finds an effect in the wrong direction, when a receiving band is already above 80 % PRB, or when its extra users are too few to predict.
+- For a 4G cell above 80 % PRB, the simulator first fills in the share of users that must leave to go below 80 %. It is a need, not the effect of a setting.
 - The load added to neighbor sites and the congested days are not predicted.
-- Tilt adjustment in 4G is one average effect per degree, seen between sectors with different tilts. It is always shown as not validated.
+- Tilt adjustment in 4G shows a range, from comparing sectors with different tilts and radio models. It is always shown as an estimate, not validated.
 - Power, uptilt of the facing site and every other OPEX action in 5G show no number.
 
-These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `busy_cells_4g.csv`, `busy_bands_4g.csv`, `sectors_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
+These models are confidential too and are read from the same private folder, which then also holds `sectors.csv`, `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
 
 With a synthetic dataset, none of these CSV files is needed or read. The KPIs of a cell are its means over the days of the dataset, one busy hour a day, and the result says that they are synthetic:
 
 - 4G rebalancing and offload need `model.json` and its tree files. Tilt adjustment only needs `model.json`. Without them there is no prediction.
-- 5G offload needs no private folder. The measured error is then not shown.
+- 5G offload uses the trees when they are there. Without them it shows load in proportion to users, marked as not validated.
 
 A real dataset never uses this path: its KPIs always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
 

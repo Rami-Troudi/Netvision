@@ -23,10 +23,10 @@ export function simCells(cellKey: string, result: ConsoleSimResult): SimCell[] {
 
 export const loadChange = (c: Pick<SimCell, "before" | "after">) => `${c.before.toFixed(0)}% to ${c.after.toFixed(0)}%`;
 
-/** What the banner may say: three actions predict nothing about the neighbors. */
+/** What the banner may say: two actions predict nothing about the neighbors. */
 export function affectedText(action: string, count: number): string {
   if (action === "interband_balancing") return "Load of this cell, before to after. The other bands of the sector are listed in the result.";
-  if (action === "downtilt" || action === "neighbour_offload") return "Load of this cell, before to after. Neighbors are not predicted.";
+  if (action === "neighbour_offload") return "Load of this cell, before to after. Neighbors are not predicted.";
   return count ? `${count} neighbor${count > 1 ? "s" : ""} affected. Load before to after, largest change per sector.` : "No neighbor affected.";
 }
 
@@ -45,7 +45,8 @@ export class SimOverlay {
 
   show(cellKey: string, title: string, result: ConsoleSimResult) {
     const cells = simCells(cellKey, result);
-    if (!cells.length) return;
+    // A range, as for tilt, has no single value to draw.
+    if (!cells.length) return this.clear();
     this.shown = { title, cells };
     dimNetwork(this.host.map, true);
     this.draw();

@@ -649,12 +649,20 @@ def _candidates(configs, days, cell_key: str, sites: SiteIndex | None = None):
 
 
 def _action_list(
-    configs, days, cell_key: str, compare: bool = False, sites: SiteIndex | None = None
+    configs,
+    days,
+    cell_key: str,
+    compare: bool = False,
+    sites: SiteIndex | None = None,
+    model_dir: str = "",
+    is_synthetic: bool = False,
 ) -> list[dict[str, Any]]:
     cfg, sim, candidates, (best, rest), ranked = _candidates(configs, days, cell_key, sites)
     site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
     ordered = [c.action_id for c in ([best] if best else []) + list(rest)]
     ordered += [a for a in SIM_ACTIONS if a not in ordered]
+    model = opex_model(model_dir, is_synthetic)
+    kpis = synthetic_inputs(configs, days, cell_key) if is_synthetic else None
     outcomes: dict[str, ActionOutcome] = {}
     out = []
     for action_id in ordered:
@@ -665,6 +673,7 @@ def _action_list(
         # validated: neither has days or a chance to compare.
         if compare and blocked is None and action_id not in (*LEARNED_ACTIONS, *OPEX_ACTIONS):
             outcomes[action_id] = compare_action(sim, cell_key, action_id, helpers)
+        share = model.share_needed(cfg, action_id, kpis) if blocked is None else None
         out.append(
             {
                 "action_id": action_id,
@@ -678,6 +687,7 @@ def _action_list(
                 "evidence": (
                     evidence(action_id, cfg.technology) if action_id in OPEX_ACTIONS else None
                 ),
+                "share_needed": asdict(share) if share else None,
                 "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
             }
         )
@@ -764,7 +774,10 @@ async def v3_cell_actions(
     pool = await _pool(request)
     ds = await _active(pool)
     configs, days, sites = await _local_network(pool, ds["dataset_revision"], cell_key)
-    actions = await asyncio.to_thread(_action_list, configs, days, cell_key, compare, sites)
+    model_dir = request.app.state.settings.capex_model_dir
+    actions = await asyncio.to_thread(
+        _action_list, configs, days, cell_key, compare, sites, model_dir, ds["is_synthetic"]
+    )
     _no_store(response)
     return {"dataset_revision": ds["dataset_revision"], "cell_key": cell_key, "actions": actions}
 
