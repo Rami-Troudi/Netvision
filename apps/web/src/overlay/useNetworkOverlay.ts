@@ -706,7 +706,7 @@ export function useNetworkOverlay({
     const markReady = () => {
       const clusteredLoaded = Boolean(map.getSource(SITES_SOURCE_ID)) && map.isSourceLoaded(SITES_SOURCE_ID);
       const rawLoaded = Boolean(map.getSource(SITES_RAW_SOURCE_ID)) && map.isSourceLoaded(SITES_RAW_SOURCE_ID);
-      const coverageRequired = coverageVisibleRef.current && coverageModeRef.current === "network";
+      const coverageRequired = Boolean(sitesData.coverage_artifact_id) && coverageVisibleRef.current && coverageModeRef.current === "network";
       const coverageLoaded = !coverageRequired || (
         Boolean(map.getSource(COVERAGE_SOURCE_ID)) && map.isSourceLoaded(COVERAGE_SOURCE_ID)
       );
@@ -742,7 +742,7 @@ export function useNetworkOverlay({
         const next = { ...current };
         if (next.clusterSource.status !== "READY") next.clusterSource = { status: "FAILED_BLOCKING", detail: "Source clusterisée non chargée dans le délai imparti" };
         if (next.rawSource.status !== "READY") next.rawSource = { status: "FAILED_BLOCKING", detail: "Source détaillée non chargée dans le délai imparti" };
-        if (coverageVisibleRef.current && coverageModeRef.current === "network" && next.initialCoverage.status !== "READY") next.initialCoverage = { status: "FAILED_BLOCKING", detail: "Tuiles de couverture initiales non chargées dans le délai imparti" };
+        if (sitesData.coverage_artifact_id && coverageVisibleRef.current && coverageModeRef.current === "network" && next.initialCoverage.status !== "READY") next.initialCoverage = { status: "FAILED_BLOCKING", detail: "Tuiles de couverture initiales non chargées dans le délai imparti" };
         return next;
       });
     }, 12_000);
@@ -783,7 +783,8 @@ export function useNetworkOverlay({
       return;
     }
     if (!sitesData.coverage_artifact_id) {
-      setReadiness((current) => ({ ...current, initialCoverage: { status: "FAILED_BLOCKING", detail: "Artefact de couverture initiale absent" } }));
+      // An operator inventory has no simulated coverage: there is nothing to wait for.
+      setReadiness((current) => ({ ...current, initialCoverage: { status: "READY", detail: "Aucune couverture RF autorisée publiée" } }));
       return;
     }
     const check = () => {
