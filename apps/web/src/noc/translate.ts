@@ -21,7 +21,6 @@ const RULES: Array<[RegExp, string]> = [
   [/^le nouveau site serait à plus de 1,5 km, où le gain n.est pas prouvé\.$/, "the new site would be more than 1.5 km away, where the gain is not proven."],
   [/^la cellule n.est pas parmi les plus proches du site\.$/, "the cell is not among the closest to the new site."],
   [/^le modèle CAPEX n.est pas installé sur ce serveur\.$/, "the CAPEX model is not installed on this server."],
-  [/^le modèle CAPEX de ce serveur est incomplet ou endommagé\.$/, "the CAPEX model on this server is incomplete or damaged."],
   [/^Aucune mesure pour cette cellule\.$/, "No measurement for this cell."],
   [/^Caractère non valide\.$/, "Invalid character."],
   [/^l.effet de cette action n.est pas validé\.$/, "the effect of this action is not validated."],

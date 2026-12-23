@@ -29,6 +29,7 @@ export interface Workbench {
   is3d(): boolean;
   cellSelected(key: string | null): void;
   simulated(cell: string, title: string, result: ConsoleSimResult): void;
+  clearSimulation(): void;
   dataChanged(): void;
   datasetChanged(): void;
 }
@@ -73,18 +74,24 @@ export function createWorkbench(host: ConsoleHost): Workbench {
     map.flyTo({ center: at, zoom: Math.max(map.getZoom(), 14) });
   });
 
+  let viewRequest = 0;
   const views = new SavedViews(
     host,
     () => ({ context: { ...context.state }, boundaries: areas.mode, area: areas.scope.kind === "area" ? areas.scope.unit.code : null }),
     async (view) => {
+      // A second view can be opened while the first one loads: the last one wins.
+      const request = ++viewRequest;
       overlay.clear();
       view3d.set(view.console.view3d, false);
       await host.applyView(view.console);
+      if (request !== viewRequest) return;
       byId<HTMLSelectElement>("boundary-mode").value = view.boundaries;
       areas.setMode(view.boundaries);
       await context.set(view.context);
+      if (request !== viewRequest) return;
       if (view.area) await areas.open(view.area, false);
       else areas.reset();
+      if (request !== viewRequest) return;
       map.flyTo({ ...view.camera, essential: true });
     },
   );
@@ -147,6 +154,7 @@ export function createWorkbench(host: ConsoleHost): Workbench {
       void history.show(key);
     },
     simulated: (cell, title, result) => overlay.show(cell, title, result),
+    clearSimulation: () => overlay.clear(),
     dataChanged: () => {
       overlay.clear();
       areas.render();

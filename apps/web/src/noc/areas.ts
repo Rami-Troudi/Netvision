@@ -160,7 +160,10 @@ export class Areas {
     const children = scope.kind === "selection" || !this.usable ? [] : index?.children(scope.kind === "area" ? scope.unit.code : null) ?? [];
     const select = byId<HTMLSelectElement>("scope-children");
     select.hidden = !children.length;
-    if (children.length) {
+    // Filled again only for another area: a day that plays must not close the open list.
+    const parent = scope.kind === "area" ? scope.unit.code : "country";
+    if (children.length && (select.dataset.parent !== parent || select.value)) {
+      select.dataset.parent = parent;
       select.replaceChildren(
         h("option", { value: "" }, `Go to ${LEVEL_NAMES[children[0].level].toLowerCase()}…`),
         ...children.map((u) => h("option", { value: u.code }, u.name)),

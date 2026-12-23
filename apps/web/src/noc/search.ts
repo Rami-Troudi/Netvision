@@ -51,13 +51,26 @@ export class SearchBox {
       const at = items.indexOf(document.activeElement as HTMLButtonElement);
       if (e.key === "ArrowDown" && items.length) items[Math.min(at + 1, items.length - 1)].focus();
       else if (e.key === "ArrowUp" && at >= 0) (at === 0 ? this.input : items[at - 1]).focus();
-      else if (e.key === "Enter" && e.target === this.input) items[0]?.click();
+      else if (e.key === "Enter" && e.target === this.input) void this.openFirst();
       else return;
       e.preventDefault();
     });
   }
 
+  /** Enter can come before the list has caught up with the text. */
+  private async openFirst() {
+    if (this.timer) {
+      const searched = this.search();
+      const { request } = this;
+      await searched;
+      if (request !== this.request) return;
+    }
+    this.list.querySelector("button")?.click();
+  }
+
   private async search() {
+    window.clearTimeout(this.timer);
+    this.timer = 0;
     const text = this.input.value.trim();
     const request = ++this.request;
     if (text.length < 2) return this.list.replaceChildren();

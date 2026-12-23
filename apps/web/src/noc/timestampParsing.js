@@ -40,22 +40,19 @@ export function parseTimestampValue(value) {
   }
 
   const normalized = text.replace(/\s+/g, ' ');
-  let match = normalized.match(/^(\d{2})-(\d{2})-(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  // Day first, as on the timeline: 05/12/2026 is the fifth of December.
+  let match = normalized.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
   if (match) {
     return createStrictDate(match[3], match[2], match[1], match[4] ?? 0, match[5] ?? 0, match[6] ?? 0);
   }
 
-  match = normalized.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  match = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
   if (match) {
     return createStrictDate(match[1], match[2], match[3], match[4] ?? 0, match[5] ?? 0, match[6] ?? 0);
   }
 
-  match = normalized.match(/^(\d{4})\/(\d{2})\/(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
-  if (match) {
-    return createStrictDate(match[1], match[2], match[3], match[4] ?? 0, match[5] ?? 0, match[6] ?? 0);
-  }
-
-  const fallback = new Date(text);
+  // The browser would read "row 5" as May 2001: ask for a year.
+  const fallback = /\b\d{4}\b/.test(text) ? new Date(text) : new Date(Number.NaN);
   if (!Number.isNaN(fallback.getTime())) return fallback;
   return new Date(Number.NaN);
 }

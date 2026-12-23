@@ -2,16 +2,7 @@
 // page: for the whole network, copying the data to the worker and back took
 // several times longer than the work itself.
 import type { BaselineCell, Observation } from "./consoleData";
-
-export function parseCellName(cellName: string) {
-  const parts = String(cellName || "").split("_");
-  if (parts.length < 3) return { siteName: String(cellName || "").trim(), antenna: "", cellNum: 0 };
-  const siteName = `${parts[0]}_${parts[1]}`;
-  const suffix = parts.slice(2).join("_");
-  const match = suffix.match(/^([a-zA-Z]+)(\d+)$/);
-  if (!match) return { siteName, antenna: suffix.toLowerCase(), cellNum: 0 };
-  return { siteName, antenna: match[1].toLowerCase(), cellNum: Number.parseInt(match[2], 10) || 0 };
-}
+import { parseCellName } from "./importShared";
 
 export interface SiteCell {
   cellName: string;

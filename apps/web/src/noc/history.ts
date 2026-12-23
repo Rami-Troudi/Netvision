@@ -81,7 +81,7 @@ export class CellHistory {
       tabs.forEach((tab, i) => { tab.classList.toggle("active", METRICS[i][0] === this.metric); tab.setAttribute("aria-pressed", String(METRICS[i][0] === this.metric)); });
       note.replaceChildren(h("span", { class: "key-congested" }), "Congested day", h("span", { class: "key-limit" }), `Threshold ${limit}`);
       const seen = view.values.filter((v): v is number => v !== null);
-      canvas.setAttribute("aria-label", `${view.label} per day over ${series.length} days, from ${Math.min(...seen).toFixed(1)} to ${Math.max(...seen).toFixed(1)}${view.unit}. ${days} days congested.`);
+      canvas.setAttribute("aria-label", !seen.length ? `${view.label}: not measured.` : `${view.label} per day over ${series.length} days, from ${Math.min(...seen).toFixed(1)} to ${Math.max(...seen).toFixed(1)}${view.unit}. ${days} days congested.`);
       const now = this.host.day();
       this.chart?.destroy();
       this.chart = new Chart(canvas, {

@@ -2,6 +2,7 @@
 // worklist: which cells to treat first. No money, only users (UE) and GB.
 import type { V3Recommendation } from "../radio/v3Model";
 import { ACTIONS } from "./consoleData";
+import { csvText } from "./csv";
 import { toEnglish } from "./translate";
 
 export interface CellFacts {
@@ -119,12 +120,6 @@ export function worklist(cells: CellFacts[], filter: WorklistFilter): CellFacts[
 export const actionName = (rec: V3Recommendation | null): string =>
   rec?.action_id ? ACTIONS[rec.action_id]?.name ?? rec.action_id : "";
 
-const cellText = (value: unknown) => {
-  const text = value === null || value === undefined ? "" : String(value);
-  // A leading = + - @ in a name would run as a formula in a spreadsheet.
-  const safe = typeof value === "string" && /^[=+\-@]/.test(text) ? `'${text}` : text;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
 const round = (value: number | null | undefined, digits = 2) => (value === null || value === undefined ? null : Number(value.toFixed(digits)));
 
 export function cellsCsv(cells: CellFacts[], day: string, scope: string): string {
@@ -134,7 +129,7 @@ export function cellsCsv(cells: CellFacts[], day: string, scope: string): string
     round(c.load), round(c.throughput), round(c.users), round(c.cqi), c.load === null ? null : Number(c.congested),
     c.daysCongested, c.daysObserved, round(c.lostUe), round(c.lostGb),
     actionName(c.rec), c.rec?.action_id ? c.rec.family : null, round(c.rec?.recovered_users_month), round(c.rec?.recovered_gb_month), toEnglish(c.rec?.reason),
-  ].map(cellText).join(","));
+  ].map(csvText).join(","));
   return [header.join(","), ...rows].join("\r\n");
 }
 
