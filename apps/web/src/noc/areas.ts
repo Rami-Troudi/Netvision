@@ -173,7 +173,7 @@ export class Areas {
       h("div", { class: "scope-top-title" }, top.length ? "Treat first" : "No cell needs an action here."),
       ...top.map((c) => h("button", { type: "button", class: "scope-cell", onclick: () => this.host.selectCell(c.key) },
         h("span", { class: "scope-cell-name" }, c.key),
-        h("span", {}, `${actionName(c.rec)}, +${compact(c.rec?.recovered_users_month)} UE, +${compact(c.rec?.recovered_gb_month)} GB`))),
+        h("span", {}, `${actionName(c.rec)}, +${compact(c.rec?.recovered_users_month)} users, +${compact(c.rec?.recovered_gb_month)} GB / month`))),
     );
   }
 

@@ -109,6 +109,13 @@ export function trapFocus(e: KeyboardEvent) {
   }
 }
 
+/** Reads a short text out to a screen reader. The region is always on the page: one added with its text can be missed. */
+export function announce(text: string) {
+  const region = byId("noc-live");
+  region.textContent = "";
+  window.setTimeout(() => { region.textContent = text; }, 50);
+}
+
 /** One line under the map controls per owner: tool instructions, simulation shown. */
 export function mapStatus(owner: string, ...content: Array<Node | string>) {
   const root = byId("map-status");

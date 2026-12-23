@@ -49,7 +49,7 @@ export class CellHistory {
       this.root.replaceChildren();
       return;
     }
-    const title = h("h5", {}, key);
+    const title = h("h3", {}, key);
     this.root.replaceChildren(title, h("div", { class: "history-note" }, "Loading history…"));
     try {
       const detail = await this.host.api.detail(key);

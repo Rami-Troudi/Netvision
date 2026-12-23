@@ -4,7 +4,7 @@
 
 import { isLearned, runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3SimResult, type V3Summary } from "../radio/v3Model";
 import { fetchCellActions, type NvAction } from "../radio/v3Actions";
-import { toEnglish } from "./translate";
+import { siteNameInEnglish, toEnglish } from "./translate";
 
 export interface BaselineCell {
   longitude: number;
@@ -141,7 +141,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
   neighbour_offload: { name: "Neighbor Offload", timeline: "court_terme", effect: "Move load to less loaded neighbor cells" },
   add_band: { name: "Carrier Extension", timeline: "moyen_terme", effect: "Add a band that the sector does not have yet" },
   add_sector: { name: "Add Sector", timeline: "long_terme", effect: "Split the traffic with an extra sector on the site" },
-  new_site: { name: "Add Capacitary Site", timeline: "long_terme", effect: "Build a new site to take part of the traffic" },
+  new_site: { name: "Add Capacity Site", timeline: "long_terme", effect: "Build a new site to take part of the traffic" },
 };
 
 export interface RecommendationCard {
@@ -358,7 +358,7 @@ export class ConsoleData {
         latitude: c.latitude[i],
         azimuth: c.azimuth_deg[i],
         frequency_band: c.band[i],
-        enodeb_name: name ?? c.site_id[i] ?? siteOfCell(key),
+        enodeb_name: name ? siteNameInEnglish(name) : c.site_id[i] ?? siteOfCell(key),
         site_id: c.site_id[i],
         sector: `S${c.sector[i]}`,
         place: [delegation, governorate].filter(Boolean).join(", "),

@@ -2,8 +2,8 @@
 // English; a text it does not know is shown unchanged.
 
 const RULES: Array<[RegExp, string]> = [
-  [/^(\d+) bande\(s\) sœur\(s\) sous (\d+) % PRB$/, "$1 other band(s) of this sector below $2% PRB"],
-  [/^(\d+) voisine\(s\) en recouvrement sous (\d+) % PRB$/, "$1 overlapping neighbor(s) below $2% PRB"],
+  [/^(\d+) bande\(s\) sœur\(s\) sous (\d+) % PRB$/, "$1 other band(s) of this sector below $2% PRB load"],
+  [/^(\d+) voisine\(s\) en recouvrement sous (\d+) % PRB$/, "$1 overlapping neighbor(s) below $2% PRB load"],
   [/^cellule en vis-à-vis inclinée ≥ (\d+)° et peu chargée$/, "Facing cell tilted ≥ $1° and lightly loaded"],
   [/^TA p90 (\d+) m pour un site voisin à (\d+) m, tilt ([\d.-]+)°$/, "Users up to $1 m away (TA p90) while the nearest site is at $2 m; tilt $3°"],
   [/^puissance ([\d.]+) dBm sur ([\d.]+) max$/, "Power at $1 dBm, maximum $2 dBm"],
@@ -33,7 +33,7 @@ const RULES: Array<[RegExp, string]> = [
   [/^Au-dessus de (\d+) % de PRB, l.erreur est plus grande\.$/, "Above $1% load, the error is larger."],
   [/^(\d+) bande\(s\) du secteur déjà au-dessus de (\d+) % de PRB : peu de place pour ces utilisateurs, effet non prédit\.$/, "$1 other band(s) of this sector already above $2% load: little room for these users, effect not predicted."],
   [/^(\d+) bande\(s\) du secteur sans prédiction : aucun cas réel comparable\.$/, "$1 other band(s) of this sector not predicted: no comparable real case."],
-  [/^(\d+) bande\(s\) du secteur avec trop peu d.utilisateurs en plus : effet trop faible pour être prédit\.$/, "$1 other band(s) of this sector gain too few users: effect too small to predict."],
+  [/^(\d+) bande\(s\) du secteur avec trop peu d.utilisateurs en plus : effet trop faible pour être prédit\.$/, "$1 other band(s) of this sector with too few extra users: effect too small to predict."],
   [/^(\d+) bande\(s\) du secteur : effet trop faible pour être prédit\.$/, "$1 other band(s) of this sector: effect too small to predict."],
   [/^les autres bandes recevraient trop d.utilisateurs, aucun cas réel comparable\.$/, "the other bands would receive too many users, with no comparable real case."],
   [/^aucune autre bande du secteur n.a les KPI nécessaires\.$/, "no other band of this sector has the KPIs needed."],
@@ -56,13 +56,19 @@ const PREFIXES: Array<[RegExp, string]> = [
   [/^Pas de prédiction : /, "No prediction: "],
 ];
 
+/** "1 other band(s)" -> "1 other band", "2 other band(s)" -> "2 other bands". */
+const withPlural = (text: string) => text.replace(/^(\d+)( [a-z]+ (?:band|neighbor))\(s\)/, (_, count: string, noun: string) => `${count}${noun}${count === "1" ? "" : "s"}`);
+
+/** The synthetic network names its sites in French. */
+export const siteNameInEnglish = (name: string) => name.replace(/^Site synthétique /, "Synthetic site ");
+
 export function toEnglish(text: string | null | undefined): string {
   if (!text) return "";
   for (const [prefix, english] of PREFIXES) {
     if (prefix.test(text)) return english + toEnglish(text.replace(prefix, ""));
   }
   for (const [rule, english] of RULES) {
-    if (rule.test(text)) return text.replace(rule, english);
+    if (rule.test(text)) return withPlural(text.replace(rule, english));
   }
   return text;
 }

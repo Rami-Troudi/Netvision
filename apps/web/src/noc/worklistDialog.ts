@@ -60,7 +60,7 @@ export class WorklistDialog {
 
     const rows = this.rows();
     const total = summarize(rows);
-    byId("worklist-count").textContent = `${rows.length.toLocaleString("en-US")} cells. Estimated recovery: ${compact(total.gainUe)} UE and ${compact(total.gainGb)} GB per month.`;
+    byId("worklist-count").textContent = `${rows.length.toLocaleString("en-US")} cells. Estimated recovery: ${compact(total.gainUe)} users and ${compact(total.gainGb)} GB per month.`;
     const cell = (text: string, number = false) => h("td", number ? { class: "num" } : {}, text);
     byId("worklist-rows").replaceChildren(...(rows.length ? rows.slice(0, this.shown).map((c, i) => h("tr", {},
       cell(String(i + 1), true),
