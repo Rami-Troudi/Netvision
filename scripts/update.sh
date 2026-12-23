@@ -122,27 +122,38 @@ for s in "${services[@]}"; do
   fi
 done
 
-build "${services[@]}" || die "The build failed. The running version was not touched."
+keep_running() { # Gives the name of the current version back to the image that ran.
+  local s image
+  for s in "${kept[@]}"; do
+    image="$(image_name "$s")"
+    docker tag "$image:running" "$image:latest"
+    docker rmi "$image:running" >/dev/null
+  done
+}
+stop() { keep_running; die "$*"; }
+
+build "${services[@]}" || stop "The build failed. The running version was not touched."
 
 # Changes to the database only add to it: the earlier version still works after them.
 docker compose up -d --no-build --pull never postgres
-docker compose run --rm --no-deps -T migrate || die "The database update failed. The running version was not touched."
-
-for s in "${kept[@]}"; do
-  image="$(image_name "$s")"
-  if [ "$(docker image inspect -f '{{.Id}}' "$image:latest")" != "${running[$s]}" ]; then
-    docker tag "$image:running" "$image:previous"
-  fi
-  docker rmi "$image:running" >/dev/null
-done
+docker compose run --rm --no-deps -T migrate || stop "The database update failed. The running version was not touched."
 
 if start "${services[@]}" && wait_ready; then
+  # Only a version that answered takes the place of the one kept for a rollback.
+  for s in "${kept[@]}"; do
+    image="$(image_name "$s")"
+    if [ "$(docker image inspect -f '{{.Id}}' "$image:latest")" != "${running[$s]}" ]; then
+      docker tag "$image:running" "$image:previous"
+    fi
+    docker rmi "$image:running" >/dev/null
+  done
   say "Done: $BUILD_SHA runs, and the page and its API answer."
   exit 0
 fi
 docker compose logs --tail=40 "${services[@]}" || true
 [ "${#kept[@]}" -gt 0 ] || die "The new version does not answer."
 say "The new version does not answer: going back."
-go_back "${kept[@]}"
+keep_running
+start "${kept[@]}"
 wait_ready || die "The earlier version does not answer either."
 die "Back on the earlier version. The update was not kept."
