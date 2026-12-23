@@ -4,6 +4,7 @@
 
 import { isLearned, runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3SimResult, type V3Summary } from "../radio/v3Model";
 import { fetchCellActions, type NvAction } from "../radio/v3Actions";
+import { csvText } from "./csv";
 import { toEnglish } from "./translate";
 
 export interface BaselineCell {
@@ -206,6 +207,8 @@ export interface ConsoleSimResult {
   affected: Array<{ name: string; delta: number; before: number; after: number }>;
   newlyCongested: string[];
   verdict: string;
+  /** Day of the load and throughput, for a result that has one. */
+  dayLabel?: string;
   /** Learned results: the model's test error, or null for an estimate never tested. */
   learnedError?: number | null;
   /** Why this result deserves extra care. */
@@ -265,13 +268,9 @@ export function consoleSimResult(res: V3SimResult, day: string): ConsoleSimResul
     affected,
     newlyCongested: res.helpers_newly_congested,
     verdict,
+    dayLabel: timelineLabel(res.days[at] ?? ""),
   };
 }
-
-const csvCell = (v: unknown) => {
-  const text = v == null ? "" : String(v);
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
 
 export class ConsoleData {
   private readonly base: string;
@@ -401,7 +400,7 @@ export class ConsoleData {
       const o = obs[key];
       const r = this.recommendations.get(key);
       const action = r?.action_id ? ACTIONS[r.action_id]?.name ?? r.action_id : r?.exclusion;
-      return [day, key, b?.enodeb_name, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.sim_target_days_after, toEnglish(r?.reason)].map(csvCell).join(",");
+      return [day, key, b?.enodeb_name, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.sim_target_days_after, toEnglish(r?.reason)].map(csvText).join(",");
     });
     return [header.join(","), ...rows].join("\n");
   }

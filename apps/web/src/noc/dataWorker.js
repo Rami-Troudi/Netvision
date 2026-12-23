@@ -1,11 +1,15 @@
 // Background work for the console: site tree, feature colours, exploration
 // charts, and CSV imports. Runs as a module worker; the functions are exported
 // for tests.
+import { observationStats, parseCellName, REFERENCE_SLICE } from './importShared'
+import { parseTimestampValue as parseTimestamp } from './timestampParsing'
+
 const DEFAULT_CQI_THRESHOLD = 7
 // Same congestion rule as the V3 engine: all three limits must be crossed.
 const CONGESTION_RULE = Object.freeze({
   PRB: 80,
   THROUGHPUT_KBPS: 3000,
+  THROUGHPUT_5G_KBPS: 10000,
   USERS: 2.5,
   CQI_POOR: 7,
 })
@@ -15,34 +19,6 @@ function normalizeText(value) {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '')
-}
-
-function parseCellName(cellName) {
-  const parts = String(cellName || '').split('_')
-  if (parts.length < 3) {
-    return {
-      siteName: String(cellName || '').trim(),
-      antenna: '',
-      cellNum: 0,
-    }
-  }
-
-  const siteName = `${parts[0]}_${parts[1]}`
-  const suffix = parts.slice(2).join('_')
-  const match = suffix.match(/^([a-zA-Z]+)(\d+)$/)
-  if (!match) {
-    return {
-      siteName,
-      antenna: suffix.toLowerCase(),
-      cellNum: 0,
-    }
-  }
-
-  return {
-    siteName,
-    antenna: String(match[1] || '').toLowerCase(),
-    cellNum: Number.parseInt(match[2], 10) || 0,
-  }
 }
 
 function toFiniteNumber(value) {
@@ -129,68 +105,6 @@ function toBooleanLike(value) {
   if (['1', 'true', 'yes', 'y', 'on'].includes(text)) return true
   if (['0', 'false', 'no', 'n', 'off'].includes(text)) return false
   return null
-}
-
-function createStrictDate(year, month, day, hour = 0, minute = 0, second = 0) {
-  const y = Number(year)
-  const m = Number(month)
-  const d = Number(day)
-  const hh = Number(hour)
-  const mm = Number(minute)
-  const ss = Number(second)
-
-  if (![y, m, d, hh, mm, ss].every((value) => Number.isFinite(value))) {
-    return new Date(Number.NaN)
-  }
-
-  if (m < 1 || m > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
-    return new Date(Number.NaN)
-  }
-
-  const date = new Date(y, m - 1, d, hh, mm, ss, 0)
-  if (
-    date.getFullYear() !== y ||
-    date.getMonth() !== m - 1 ||
-    date.getDate() !== d ||
-    date.getHours() !== hh ||
-    date.getMinutes() !== mm ||
-    date.getSeconds() !== ss
-  ) {
-    return new Date(Number.NaN)
-  }
-
-  return date
-}
-
-function parseTimestamp(ts) {
-  const text = String(ts || '').trim()
-  if (!text) return new Date(Number.NaN)
-
-  // Native parsing for explicit ISO strings with timezone support.
-  if (text.includes('T') || /:\d{2}.*([zZ]|[+-]\d{2}:?\d{2})$/.test(text)) {
-    const iso = new Date(text)
-    if (!Number.isNaN(iso.getTime())) return iso
-  }
-
-  const normalized = text.replace(/\s+/g, ' ')
-  let match = normalized.match(/^(\d{2})-(\d{2})-(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/)
-  if (match) {
-    return createStrictDate(match[3], match[2], match[1], match[4] ?? 0, match[5] ?? 0, match[6] ?? 0)
-  }
-
-  match = normalized.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/)
-  if (match) {
-    return createStrictDate(match[1], match[2], match[3], match[4] ?? 0, match[5] ?? 0, match[6] ?? 0)
-  }
-
-  match = normalized.match(/^(\d{4})\/(\d{2})\/(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/)
-  if (match) {
-    return createStrictDate(match[1], match[2], match[3], match[4] ?? 0, match[5] ?? 0, match[6] ?? 0)
-  }
-
-  const fallback = new Date(text)
-  if (!Number.isNaN(fallback.getTime())) return fallback
-  return new Date(Number.NaN)
 }
 
 function isValidDate(value) {
@@ -471,12 +385,19 @@ function computeTimelineData(payload) {
   }
 }
 
-function parseCsvRows(csvText) {
+/** Excel writes semicolons where the comma is the decimal sign (French settings). */
+function csvDelimiter(text) {
+  const header = text.slice(0, 20000).split(/\r|\n/).find((line) => line.trim()) || ''
+  const bare = header.replace(/"[^"]*"/g, '')
+  const count = (sign) => bare.split(sign).length
+  return [',', ';', '\t'].reduce((best, sign) => (count(sign) > count(best) ? sign : best))
+}
+
+function parseCsvRows(text, delimiter) {
   const rows = []
   let currentCell = ''
   let currentRow = []
   let inQuotes = false
-  const text = String(csvText || '')
 
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index]
@@ -492,7 +413,7 @@ function parseCsvRows(csvText) {
       continue
     }
 
-    if (char === ',' && !inQuotes) {
+    if (char === delimiter && !inQuotes) {
       currentRow.push(currentCell)
       currentCell = ''
       continue
@@ -798,50 +719,38 @@ function inferMapping(headers) {
   }
 }
 
+/** Two columns with the same name must stay two columns. */
+function uniqueHeaders(row) {
+  const used = new Set()
+  return row.map((value, index) => {
+    const name = String(value || '').trim() || `column_${index + 1}`
+    let unique = name
+    for (let copy = 2; used.has(unique); copy += 1) unique = `${name} (${copy})`
+    used.add(unique)
+    return unique
+  })
+}
+
 function parseCsvPreview(payload) {
   const { csvText = '', maxPreviewRows = 15 } = payload || {}
-  const rows = parseCsvRows(csvText)
-  if (!rows.length) {
-    return {
-      headers: [],
-      previewRows: [],
-      totalRows: 0,
-      inferredMapping: {},
-    }
+  const text = String(csvText || '')
+  const delimiter = csvDelimiter(text)
+  const [headerRow = [], ...bodyRows] = parseCsvRows(text, delimiter)
+  const headers = uniqueHeaders(headerRow)
+  // Without the comma as delimiter, 36,806 can only be a decimal number.
+  const clean = (value) => {
+    const cell = String(value || '').trim()
+    return delimiter !== ',' && /^[+-]?\d+,\d+$/.test(cell) ? cell.replace(',', '.') : cell
   }
-
-  const headers = rows[0].map((value, index) => {
-    const text = String(value || '').trim()
-    return text || `column_${index + 1}`
-  })
-
-  const bodyRows = rows.slice(1)
-  const previewRows = bodyRows.slice(0, maxPreviewRows).map((row) => {
-    const record = {}
-    headers.forEach((header, index) => {
-      record[header] = String(row[index] || '').trim()
-    })
-    return record
-  })
-
-  const inferred = inferMapping(headers)
-  const detected = detectImportType(headers)
+  const allRows = bodyRows.map((row) => Object.fromEntries(headers.map((header, index) => [header, clean(row[index])])))
 
   return {
     headers,
-    previewRows,
-    totalRows: bodyRows.length,
-    inferredMapping: inferred.inferredMapping,
-    matchScores: inferred.matchScores,
-    detectedType: detected.detectedType,
-    detectionReasons: detected.detectionReasons,
-    allRows: bodyRows.map((row) => {
-      const record = {}
-      headers.forEach((header, index) => {
-        record[header] = String(row[index] || '').trim()
-      })
-      return record
-    }),
+    previewRows: allRows.slice(0, maxPreviewRows),
+    totalRows: allRows.length,
+    ...inferMapping(headers),
+    ...detectImportType(headers),
+    allRows,
   }
 }
 
@@ -863,7 +772,6 @@ function classifyRow(metrics = {}, explicitFields = {}, options = {}) {
   const activeUsersValue = toFiniteNumber(metrics?.active_users)
 
   const load = loadValue !== null ? loadValue : 0
-  const throughput = throughputValue !== null ? throughputValue : CONGESTION_RULE.THROUGHPUT_KBPS
   const cqi = cqiValue !== null ? cqiValue : 10
   const activeUsers = activeUsersValue ?? toFiniteNumber(metrics?.rrc_users) ?? 0
 
@@ -896,7 +804,8 @@ function classifyRow(metrics = {}, explicitFields = {}, options = {}) {
   }
 
   const prbSaturated = load > CONGESTION_RULE.PRB
-  const throughputDegraded = throughput < CONGESTION_RULE.THROUGHPUT_KBPS
+  const lowThroughput = options?.is5g ? CONGESTION_RULE.THROUGHPUT_5G_KBPS : CONGESTION_RULE.THROUGHPUT_KBPS
+  const throughputDegraded = throughputValue !== null && throughputValue < lowThroughput
   const crowded = activeUsers > CONGESTION_RULE.USERS
   const cqiPoor = cqi < CONGESTION_RULE.CQI_POOR
 
@@ -904,7 +813,7 @@ function classifyRow(metrics = {}, explicitFields = {}, options = {}) {
 
   const issues = []
   if (prbSaturated) issues.push(`PRB load above ${CONGESTION_RULE.PRB}%`)
-  if (throughputDegraded) issues.push(`throughput below ${CONGESTION_RULE.THROUGHPUT_KBPS / 1000} Mbps`)
+  if (throughputDegraded) issues.push(`throughput below ${lowThroughput / 1000} Mbps`)
   if (crowded) issues.push(`more than ${CONGESTION_RULE.USERS} active users`)
   if (cqiPoor) issues.push(`CQI below ${CONGESTION_RULE.CQI_POOR}`)
 
@@ -931,6 +840,11 @@ function classifyRow(metrics = {}, explicitFields = {}, options = {}) {
     trafficLossGb: trafficLoss.trafficLossGb,
     source: 'heuristic_orange',
   }
+}
+
+/** 5G bands are written N78, n28 or N3500; some files only say 5G or NR. */
+function is5gCell(cell) {
+  return [cell?.frequency_band, cell?.cell_fdd_tdd_indication].some((text) => /^n\d|5g|\bnr\b/i.test(String(text || '')))
 }
 
 function deriveSiteNameFromCell(cellName) {
@@ -999,37 +913,6 @@ function buildRowTimestamp(row, timestampHeader, dateHeader, timeHeader) {
   }
 
   return ''
-}
-
-function computeObservationStats(observations, baseline = {}) {
-  const rows = Object.values(observations || {})
-  const loads = rows
-    .map((obs) => toFiniteNumber(obs?.load))
-    .filter((value) => value !== null)
-  const cqis = rows
-    .map((obs) => toFiniteNumber(obs?.cqi))
-    .filter((value) => value !== null)
-  const throughputs = rows
-    .map((obs) => toFiniteNumber(obs?.throughput))
-    .filter((value) => value !== null)
-  const congested = rows.filter((obs) => obs?.congested).length
-  const cellsObserved = Object.keys(observations || {}).length
-
-  return {
-    cells_observed: cellsObserved,
-    total_cells: Object.keys(baseline || {}).length,
-    congested,
-    congestion_rate: cellsObserved ? Number(((congested / cellsObserved) * 100).toFixed(2)) : 0,
-    avg_load: loads.length ? Number((loads.reduce((acc, current) => acc + current, 0) / loads.length).toFixed(2)) : 0,
-    max_load: loads.length ? Number(Math.max(...loads).toFixed(2)) : 0,
-    avg_throughput: throughputs.length
-      ? Number((throughputs.reduce((acc, current) => acc + current, 0) / throughputs.length).toFixed(2))
-      : 0,
-    avg_cqi: cqis.length ? Number((cqis.reduce((acc, current) => acc + current, 0) / cqis.length).toFixed(2)) : 0,
-    avg_health: cellsObserved
-      ? Number((rows.reduce((acc, obs) => acc + Number(obs?.health_score || 0), 0) / cellsObserved).toFixed(2))
-      : 0,
-  }
 }
 
 function applyCsvMapping(payload) {
@@ -1121,6 +1004,13 @@ function applyCsvMapping(payload) {
         errors.push({
           row: rowIndex + 2,
           reason: 'Missing required mapped fields for Reference Data (longitude, latitude)',
+        })
+        return
+      }
+      if (Math.abs(longitude) > 180 || Math.abs(latitude) > 90) {
+        errors.push({
+          row: rowIndex + 2,
+          reason: 'Longitude or latitude is out of range',
         })
         return
       }
@@ -1221,6 +1111,7 @@ function applyCsvMapping(payload) {
       explicitFields,
       {
         strictNoFallback: effectiveStrictNoFallback,
+        is5g: is5gCell(baseline[targetCellName]),
       }
     )
 
@@ -1320,14 +1211,14 @@ function applyCsvMapping(payload) {
     }
   }
 
-  const stats = computeObservationStats(observations, baseline)
+  const stats = observationStats(observations)
 
   const slices = Array.from(observationsByTimestamp.entries())
     .map(([timestamp, sliceObservations]) => {
       return {
         timestamp,
         observations: sliceObservations,
-        stats: computeObservationStats(sliceObservations, baseline),
+        stats: observationStats(sliceObservations),
         import_type: normalizedImportType,
       }
     })
@@ -1339,7 +1230,7 @@ function applyCsvMapping(payload) {
         ? slices
         : [
             {
-              timestamp: 'Reference import snapshot',
+              timestamp: REFERENCE_SLICE,
               observations,
               stats,
               import_type: normalizedImportType,
@@ -1349,7 +1240,7 @@ function applyCsvMapping(payload) {
 
   const latestSlice = effectiveSlices.length ? effectiveSlices[effectiveSlices.length - 1] : null
   const latestObservations = latestSlice?.observations || (normalizedImportType === IMPORT_TYPE_REFERENCE ? observations : {})
-  const latestStats = latestSlice?.stats || computeObservationStats(latestObservations, baseline)
+  const latestStats = latestSlice?.stats || observationStats(latestObservations)
 
   const importedCells = normalizedImportType === IMPORT_TYPE_KPI
     ? Object.keys(latestObservations).length

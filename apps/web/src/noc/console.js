@@ -12,7 +12,9 @@ import { verifySatellitePreflight } from '../map/satellite';
 import { installIcons } from './icons';
 import { parseTimestampValue } from './timestampParsing';
 import { buildFeatureUpdateMapFromPayload } from './featureUpdateContract';
-import { summarize } from './network';
+import { saveCsv, saveFile } from './host';
+import { mergeSlices, parseCellName } from './importShared';
+import { cellsCsv, summarize } from './network';
 import { addNetworkLayers, cellFeatures, sectorFeatures, selectionFeatures, setNetworkShapes, siteFeatures } from './networkLayers';
 import { dialogClosed, dialogOpened, installAccordion, openPanel, trapFocus } from './panels';
 import { createWorkbench } from './workbench';
@@ -199,6 +201,8 @@ function formatNumber(num, decimals = 1) {
     return Number(num).toFixed(decimals);
 }
 
+const formatPercent = (value) => (value === null || value === undefined ? 'N/A' : `${formatNumber(value)}%`);
+
 function formatThroughput(kbps) {
     if (kbps === null || kbps === undefined) return 'N/A';
     if (kbps >= 1000) return (kbps / 1000).toFixed(1) + ' Mbps';
@@ -234,18 +238,6 @@ function cellIdentity(cellName) {
     const info = state.baseline[cellName];
     if (info?.site_id) return { siteName: info.site_id, antenna: info.sector, cellNum: 0 };
     return parseCellName(cellName);
-}
-
-function parseCellName(cellName) {
-    const parts = cellName.split('_');
-    if (parts.length < 3) return { siteName: parts[0] || cellName, antenna: '', cellNum: 0 };
-    const siteName = `${parts[0]}_${parts[1]}`;
-    const suffix = parts.slice(2).join('_');
-    const match = suffix.match(/^([a-zA-Z]+)(\d+)$/);
-    if (match) {
-        return { siteName, antenna: match[1].toLowerCase(), cellNum: parseInt(match[2], 10) };
-    }
-    return { siteName, antenna: suffix.toLowerCase(), cellNum: 0 };
 }
 
 function escapeHtml(value) {
@@ -408,8 +400,8 @@ function computeSiteLiveStats(site) {
         totalCells,
         congestedCells,
         lowCQI,
-        avgLoad: loadCount ? avgLoad / loadCount : 0,
-        avgCQI: cqiCount ? avgCQI / cqiCount : 0
+        avgLoad: loadCount ? avgLoad / loadCount : null,
+        avgCQI: cqiCount ? avgCQI / cqiCount : null
     };
 }
 
@@ -572,9 +564,10 @@ function applyWorkerFeatureUpdates(featureUpdates = []) {
         sectorFeature.properties.dynamic_radius_supported = update.dynamic_radius_supported !== false;
     }
     syncSectorRadius(state.currentObservations);
+    factsCache.points = null;
 }
 
-async function updateFeaturesForTime(observations = {}) {
+async function computeFeatureUpdates(observations = {}) {
     const cellNames = state.pointFeatures.map((feature) => feature?.properties?.cell_name || '');
     const updates = await callDataWorker(
         'buildFeatureUpdates',
@@ -592,7 +585,7 @@ async function updateFeaturesForTime(observations = {}) {
     if (!isArrayPayload && !isObjectPayload) {
         throw new Error('Worker returned invalid feature update payload');
     }
-    applyWorkerFeatureUpdates(updates);
+    return updates;
 }
 
 
@@ -614,22 +607,6 @@ function showSiteInfoPanel(siteName, focusCell = null) {
     panel.classList.remove('hidden');
     document.getElementById('cell-info-name').textContent = site.enodeb_name || site.name;
 
-    const {
-        totalCells,
-        congestedCells,
-        lowCQI,
-        avgLoad,
-        avgCQI
-    } = computeSiteLiveStats(site);
-
-    const statusEl = document.getElementById('cell-status');
-    let statusClass = 'normal', statusText = 'Normal';
-    if (congestedCells > 0) { statusClass = 'congested'; statusText = `${congestedCells} congested`; }
-    else if (lowCQI > 0) { statusClass = 'poor-cqi'; statusText = `${lowCQI} low CQI`; }
-    statusEl.className = `cell-status ${statusClass}`;
-    statusEl.textContent = statusText;
-    document.getElementById('cell-health').textContent = `Cells: ${totalCells}`;
-
     const body = document.getElementById('cell-info-body');
     const antennaEntries = Object.entries(site.antennas).sort((a, b) => a[0].localeCompare(b[0]));
     const safeSiteId = String(siteName).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -637,8 +614,8 @@ function showSiteInfoPanel(siteName, focusCell = null) {
         <div class="site-info-section">
             ${site.place ? `<div class="site-info-row"><span>Place</span><span>${escapeHtml(site.place)}</span></div>` : ''}
             <div class="site-info-row"><span>Location</span><span>${escapeHtml(site.latitude.toFixed(5))}, ${escapeHtml(site.longitude.toFixed(5))}</span></div>
-            <div class="site-info-row"><span>Avg Load</span><span id="site-avg-load">${avgLoad.toFixed(1)}%</span></div>
-            <div class="site-info-row"><span>Avg CQI</span><span id="site-avg-cqi" class="${avgCQI < CONFIG.CQI_THRESHOLD ? 'text-danger' : ''}">${avgCQI.toFixed(1)}</span></div>
+            <div class="site-info-row"><span>Avg Load</span><span id="site-avg-load"></span></div>
+            <div class="site-info-row"><span>Avg CQI</span><span id="site-avg-cqi"></span></div>
         </div>
         <div class="site-antennas">
     `;
@@ -658,21 +635,14 @@ function showSiteInfoPanel(siteName, focusCell = null) {
                 <div class="antenna-cells" id="antenna-cells-${safeSiteId}-${safeAntennaId}">
         `;
         ant.cells.forEach(cell => {
-            const obs = state.currentObservations[cell.cellName];
-            const status = getCellStatus(obs);
-            const cqiVal = obs?.cqi;
-            const low = cqiVal !== null && cqiVal !== undefined && cqiVal < CONFIG.CQI_THRESHOLD;
             html += `
                 <button type="button" class="cell-item" data-cell-name="${escapeHtml(cell.cellName)}">
                     <div class="cell-item-main">
-                        <span class="cell-dot status-${status}"></span>
+                        <span class="cell-dot"></span>
                         <span class="cell-name">${escapeHtml(cell.cellName)}</span>
                         <span class="cell-band">${escapeHtml(cell.frequency_band)}</span>
                     </div>
-                    <div class="cell-item-stats">
-                        <span>Load: ${escapeHtml(formatNumber(obs?.load))}%</span>
-                        <span class="${low ? 'text-danger' : ''}">CQI: ${escapeHtml(formatNumber(cqiVal))}</span>
-                    </div>
+                    <div class="cell-item-stats"><span></span><span></span></div>
                 </button>
             `;
         });
@@ -681,6 +651,7 @@ function showSiteInfoPanel(siteName, focusCell = null) {
 
     html += '</div>';
     body.innerHTML = sanitizeRichHtml(html);
+    refreshSiteInfoStats(siteName);
     body.querySelectorAll('.antenna-header[data-site-name][data-antenna-id]').forEach((header) => {
         header.addEventListener('click', () => {
             const selectedSiteName = header.dataset.siteName;
@@ -704,6 +675,7 @@ function showSiteInfoPanel(siteName, focusCell = null) {
     if (firstCell) selectCell(firstCell, false);
 }
 
+/** The figures of the day shown: also runs each time the day changes. */
 function refreshSiteInfoStats(siteName) {
     if (!siteName || state.selectedSite !== siteName) return;
     const panel = document.getElementById('cell-info-panel');
@@ -738,13 +710,23 @@ function refreshSiteInfoStats(siteName) {
     if (healthEl) healthEl.textContent = `Cells: ${totalCells}`;
 
     const avgLoadEl = document.getElementById('site-avg-load');
-    if (avgLoadEl) avgLoadEl.textContent = `${avgLoad.toFixed(1)}%`;
+    if (avgLoadEl) avgLoadEl.textContent = formatPercent(avgLoad);
 
     const avgCqiEl = document.getElementById('site-avg-cqi');
     if (avgCqiEl) {
-        avgCqiEl.textContent = avgCQI.toFixed(1);
-        avgCqiEl.classList.toggle('text-danger', avgCQI < CONFIG.CQI_THRESHOLD);
+        avgCqiEl.textContent = formatNumber(avgCQI);
+        avgCqiEl.classList.toggle('text-danger', avgCQI !== null && avgCQI < CONFIG.CQI_THRESHOLD);
     }
+
+    document.querySelectorAll('#cell-info-body .cell-item').forEach((item) => {
+        const obs = state.currentObservations[item.dataset.cellName];
+        const cqi = obs?.cqi ?? null;
+        item.querySelector('.cell-dot').className = `cell-dot status-${getCellStatus(obs)}`;
+        const [loadEl, cqiEl] = item.querySelector('.cell-item-stats').children;
+        loadEl.textContent = `Load: ${formatPercent(obs?.load)}`;
+        cqiEl.textContent = `CQI: ${formatNumber(cqi)}`;
+        cqiEl.classList.toggle('text-danger', cqi !== null && cqi < CONFIG.CQI_THRESHOLD);
+    });
 }
 
 function hideSiteInfoPanel() {
@@ -867,6 +849,7 @@ function renderSitePlanningPanel(cellName) {
     const runBtn = document.getElementById('site-planning-run');
     const resultEl = document.getElementById('site-planning-result');
     if (!panel || !selectedCellEl || !runBtn || !resultEl) return;
+    resultEl.dataset.seq = '';
 
     if (!cellName) {
         panel.classList.add('disabled');
@@ -876,21 +859,26 @@ function renderSitePlanningPanel(cellName) {
         return;
     }
 
-    const obs = state.currentObservations[cellName] || {};
-    const load = Number(obs.load);
-    const throughput = Number(obs.throughput);
-    const activeUsers = obs.active_users;
-
-    panel.classList.remove('disabled');
-    runBtn.disabled = false;
+    panel.classList.toggle('disabled', state.customDataset.active);
+    runBtn.disabled = state.customDataset.active;
     selectedCellEl.innerHTML = sanitizeRichHtml(`<strong>${escapeHtml(cellName)}</strong>`);
+    resultEl.innerHTML = '<div class="action-hint" data-day-hint></div>';
+    refreshDayHints(cellName);
+}
 
-    const loadText = Number.isFinite(load) ? `${formatNumber(load)}%` : 'N/A';
-    const throughputText = Number.isFinite(throughput) ? formatThroughput(throughput) : 'N/A';
-    const usersText = formatNumber(activeUsers, 2);
-    resultEl.innerHTML = sanitizeRichHtml(
-        `<div class="action-hint">Current snapshot → Load: ${loadText} | Throughput: ${throughputText} | Active users: ${usersText}</div>`
-    );
+/** The texts about the day shown, until a simulation result takes their place. */
+function refreshDayHints(cellName) {
+    if (!cellName) return;
+    const obs = state.currentObservations[cellName];
+    const planning = document.querySelector('#site-planning-result [data-day-hint]');
+    if (planning) planning.textContent = `Current snapshot → Load: ${formatPercent(obs?.load)} | Throughput: ${formatThroughput(obs?.throughput)} | Active users: ${formatNumber(obs?.active_users, 2)}`;
+    const action = document.querySelector('#action-result [data-day-hint]');
+    if (!action) return;
+    const critical = Boolean(obs && (obs.congested || (obs.cqi !== null && obs.cqi < CONFIG.CQI_THRESHOLD)));
+    action.classList.toggle('action-hint-warning', critical);
+    action.textContent = critical
+        ? 'Cell is congested or has low CQI: action recommended.'
+        : obs ? `${cellName} is healthy on this day. You can still simulate an action.` : `${cellName} has no measurement on this day.`;
 }
 
 // --- Before/After Chart Rendering ---
@@ -959,7 +947,7 @@ function renderSimulationResult(container, canvasId, result) {
                 ? '<div class="action-note">Average effect per degree, seen between sectors with different tilts. One cell can differ a lot. Throughput and congested days are not predicted.</div>'
                 : `<div class="action-note">Tested on real before/after cases, with an average error of ${formatNumber(result.learnedError, 1)} load points. ${result.loadName === 'Busy-hour load' ? 'These are averages over the 4 busiest hours.' : 'The load is an average over all hours, not the busy hour.'} ${result.action === 'interband_balancing' ? 'The users go to the other bands in proportion to those they already have. ' : ''}Not predicted: ${[result.action === 'neighbour_offload' && 'load added to the neighbors', before.throughput === null && 'throughput', 'congested days'].filter(Boolean).join(', ')}.</div>`
             : `<div class="action-chart-wrap"><canvas id="${canvasId}"></canvas></div>
-        <div class="action-note">Load and throughput are for ${escapeHtml(state.timeIndex[state.currentTimeIndex]?.timestamp || '')}.</div>`}
+        <div class="action-note">Load and throughput are for ${escapeHtml(result.dayLabel || '')}.</div>`}
     `);
     if (!learned) renderBeforeAfterChart(canvasId, result);
 }
@@ -988,7 +976,12 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId, ca
         const message = /^No prediction: /.test(err.message) ? err.message : `Simulation failed: ${err.message}`;
         if (current()) resultEl.innerHTML = `<div class="action-error">${escapeHtml(message)}</div>`;
     } finally {
-        runBtn.disabled = false;
+        // An older run must not free the button of the one that replaced it.
+        if (resultEl.dataset.seq === String(seq)) {
+            resultEl.dataset.seq = '';
+            runBtn.disabled = false;
+            syncActionRunButtonState(state.selectedCellName);
+        }
     }
 }
 
@@ -1025,26 +1018,26 @@ function renderActionPanel(cellName) {
         return;
     }
 
-    const obs = state.currentObservations[cellName];
-    const isCritical = obs && (obs.congested || (obs.cqi !== null && obs.cqi < CONFIG.CQI_THRESHOLD));
-
     if (state.customDataset.active) {
         panel.classList.add('disabled');
-        document.getElementById('site-planning-panel')?.classList.add('disabled');
         runBtn.disabled = true;
         result.innerHTML = `<div class="action-hint">${IMPORT_SESSION_NOTE}</div>`;
         return;
     }
 
     panel.classList.remove('disabled');
-    syncActionRunButtonState(cellName);
-    
-    if (isCritical) {
-        result.innerHTML = '<div class="action-hint action-hint-warning">Cell is congested or has low CQI: action recommended.</div>';
-    } else {
-        result.innerHTML = `<div class="action-hint">${escapeHtml(cellName)} is healthy on this day. You can still simulate an action.</div>`;
-    }
+    showActionHint(cellName);
     buildActionParamsUI(select.value || '');
+}
+
+/** Removes the result of another action or cell, and stops waiting for one. */
+function showActionHint(cellName) {
+    const result = document.getElementById('action-result');
+    if (!cellName || state.customDataset.active || !result) return;
+    result.dataset.seq = '';
+    result.innerHTML = '<div class="action-hint" data-day-hint></div>';
+    refreshDayHints(cellName);
+    syncActionRunButtonState(cellName);
 }
 
 /** Marks the actions that cannot apply to this cell; choosing one shows the reason. */
@@ -1080,7 +1073,8 @@ function syncActionRunButtonState(cellName) {
     const runBtn = document.getElementById('action-run');
     const action = document.getElementById('action-select')?.value || '';
     if (!runBtn) return;
-    runBtn.disabled = !cellName || !action || state.customDataset.active || cellActions.get(action)?.applicable === false;
+    const running = Boolean(document.getElementById('action-result')?.dataset.seq);
+    runBtn.disabled = running || !cellName || !action || state.customDataset.active || cellActions.get(action)?.applicable === false;
 }
 
 function buildActionParamsUI(actionId) {
@@ -1131,7 +1125,10 @@ const PARAM_LABELS = Object.freeze({
 
 function collectActionParams(actionId) {
     const param = V3_SIM_PARAMS[actionId];
-    const raw = document.getElementById('param-value')?.value?.trim();
+    const input = document.getElementById('param-value');
+    // "1e" reads as an empty box: do not run the automatic setting for it.
+    if (input?.validity.badInput) return null;
+    const raw = input?.value?.trim();
     if (!param || !raw || !Number.isFinite(Number(raw))) return {};
     const scale = param.unit === '%' ? 100 : 1;
     const value = Math.max(param.min, Math.min(param.max, Number(raw) / scale));
@@ -1142,14 +1139,20 @@ function collectActionParams(actionId) {
 
 function runSimulation(cellName, actionId) {
     if (!cellName || !actionId) return;
+    const params = collectActionParams(actionId);
+    if (!params) {
+        showNotification('The value typed is not a number.', 'error');
+        document.getElementById('param-value')?.focus();
+        return;
+    }
     simulateInto({
         cellName,
         actionId,
-        params: collectActionParams(actionId),
+        params,
         resultId: 'action-result',
         buttonId: 'action-run',
         canvasId: 'chart-sim-action',
-    }).then(() => syncActionRunButtonState(state.selectedCellName));
+    });
 }
 
 const toggleAntennaDropdown = (siteName, antennaId) => {
@@ -1325,9 +1328,10 @@ function populateIssueFilters(issueTypes = []) {
     });
 }
 
-function collectIssueTypesFromCurrent() {
-    const set = new Set();
-    state.pointFeatures.forEach(f => set.add(f.properties.issue_type || 'Normal'));
+/** The types of every day, not only of the day shown when the list is filled. */
+function collectIssueTypes() {
+    const set = new Set(state.customDataset.active ? ['Normal'] : ['Congestion Confirmed', 'Load Warning', 'Normal', 'Weak Radio Quality']);
+    state.customDataset.slices.forEach((slice) => Object.values(slice.observations).forEach((obs) => set.add(obs.issue_type || 'Normal')));
     return Array.from(set).sort();
 }
 
@@ -1360,19 +1364,9 @@ function showNoDataCells(show) {
 }
 
 // --- Export ---
-function downloadBlob(filename, content, type = 'application/json') {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-}
-
 function exportJSON(filteredOnly = false) {
     const features = filteredOnly ? state.filteredPointFeatures : state.pointFeatures;
-    downloadBlob('netvision-data.json', JSON.stringify(features, null, 2));
+    saveFile('netvision-data.json', JSON.stringify(features, null, 2), 'application/json');
 }
 
 function exportCSV(congestedOnly = false) {
@@ -1382,13 +1376,14 @@ function exportCSV(congestedOnly = false) {
         return;
     }
     const names = rows.map((f) => f.properties.cell_name);
-    const day = state.timeIndex[state.currentTimeIndex]?.filename || '';
+    let csv;
     if (state.customDataset.active) {
-        showNotification('An imported session exports as JSON.', 'info');
-        exportJSON(false);
-        return;
+        cellFacts();
+        csv = cellsCsv(names.map((name) => factsCache.byName.get(name)), state.timeIndex[state.currentTimeIndex]?.timestamp || '', 'Imported session');
+    } else {
+        csv = api.exportCsv(names, state.timeIndex[state.currentTimeIndex]?.filename || '');
     }
-    downloadBlob(congestedOnly ? 'netvision-congested.csv' : 'netvision-analysis.csv', `\uFEFF${api.exportCsv(names, day)}`, 'text/csv;charset=utf-8');
+    saveCsv(congestedOnly ? 'netvision-congested.csv' : 'netvision-analysis.csv', csv);
     showNotification(`CSV export ready: ${names.length} cells.`, 'success');
 }
 
@@ -1402,7 +1397,7 @@ function simpleReport() {
         `Congested: ${count((p) => p.congested)}`,
         `Low CQI: ${count((p) => p.has_low_cqi)}`,
     ];
-    downloadBlob('netvision-report.txt', lines.join('\n'), 'text/plain');
+    saveFile('netvision-report.txt', lines.join('\n'), 'text/plain');
 }
 
 // --- Data Exploration ---
@@ -1432,7 +1427,10 @@ async function computeTimelineDataWithWorker(metric) {
     return result;
 }
 
+let exploreRequest = 0;
+
 async function renderExploreCharts() {
+    const request = ++exploreRequest;
     const duration = document.getElementById('explore-duration')?.value || 'day';
     const metric = document.getElementById('explore-metric')?.value || 'congested';
     
@@ -1457,12 +1455,19 @@ async function renderExploreCharts() {
     const timelineCtx = document.getElementById('chart-explore-timeline');
     if (!mainCtx || !timelineCtx) return;
     
-    // Destroy old charts
-    if (exploreCharts.main) { exploreCharts.main.destroy(); exploreCharts.main = null; }
-    if (exploreCharts.timeline) { exploreCharts.timeline.destroy(); exploreCharts.timeline = null; }
-    
-    const { labels, values, insights } = await computeExploreDataWithWorker(duration, metric);
-    const timeline = await computeTimelineDataWithWorker(metric);
+    let explored, timeline;
+    try {
+        [explored, timeline] = await Promise.all([computeExploreDataWithWorker(duration, metric), computeTimelineDataWithWorker(metric)]);
+    } catch (err) {
+        console.error('Exploration charts failed:', err);
+        showNotification(`The charts could not be drawn: ${err.message}`, 'error');
+        return;
+    }
+    // Another choice was made meanwhile: only the last one is drawn.
+    if (request !== exploreRequest) return;
+    exploreCharts.main?.destroy();
+    exploreCharts.timeline?.destroy();
+    const { labels, values, insights } = explored;
     
     // Main chart
     const isBar = duration === 'hour' || duration === 'all';
@@ -1741,61 +1746,10 @@ function normalizeImportSlices(datasetPayload = {}) {
         });
 }
 
-function mergeImportSlices(existingSlices = [], incomingSlices = []) {
-    const mergedByTimestamp = new Map();
-
-    existingSlices.forEach((slice) => {
-        const timestamp = normalizeSliceTimestamp(slice?.timestamp);
-        if (!timestamp) return;
-        mergedByTimestamp.set(timestamp, {
-            timestamp,
-            observations: slice?.observations && typeof slice.observations === 'object' ? slice.observations : {},
-            stats: slice?.stats && typeof slice.stats === 'object' ? slice.stats : {},
-        });
-    });
-
-    incomingSlices.forEach((slice) => {
-        const timestamp = normalizeSliceTimestamp(slice?.timestamp);
-        if (!timestamp) return;
-        mergedByTimestamp.set(timestamp, {
-            timestamp,
-            observations: slice?.observations && typeof slice.observations === 'object' ? slice.observations : {},
-            stats: slice?.stats && typeof slice.stats === 'object' ? slice.stats : {},
-        });
-    });
-
-    return Array.from(mergedByTimestamp.values()).sort((left, right) => {
-        const leftTime = getTimestampSortValue(left.timestamp);
-        const rightTime = getTimestampSortValue(right.timestamp);
-        if (leftTime !== rightTime) {
-            return leftTime - rightTime;
-        }
-        return String(left.timestamp).localeCompare(String(right.timestamp));
-    });
-}
-
-function getSliceMetricSampleCount(observations = {}) {
-    const rows = Object.values(observations || {});
-    let count = 0;
-
-    rows.forEach((obs) => {
-        if (!obs || typeof obs !== 'object') return;
-        const hasMetric = [
-            obs.load,
-            obs.throughput,
-            obs.cqi,
-            obs.traffic,
-            obs.active_users,
-            obs.ta,
-            obs.signal_power,
-        ].some((value) => Number.isFinite(Number(value)));
-
-        if (hasMetric) {
-            count += 1;
-        }
-    });
-
-    return count;
+/** Cells of a slice with at least one measurement. */
+function measuredCells(observations = {}) {
+    const metrics = ['load', 'throughput', 'cqi', 'traffic', 'active_users', 'ta', 'signal_power'];
+    return Object.values(observations).filter((obs) => metrics.some((key) => Number.isFinite(obs?.[key]))).length;
 }
 
 function normalizeImportToken(value) {
@@ -2031,7 +1985,7 @@ function updateImportFileInfo() {
     if (fileInfo) {
         if (!importState.selectedFileName) {
             fileInfo.textContent = 'No file loaded';
-        } else if (importState.totalRows > 0) {
+        } else if (importState.totalRows > 0 || !importState.parseInProgress) {
             fileInfo.textContent = `${importState.selectedFileName} • ${importState.totalRows} rows detected`;
         } else {
             fileInfo.textContent = `${importState.selectedFileName} • scanning rows...`;
@@ -2660,6 +2614,7 @@ function renderImportSummary(mapping, parityPayload = null) {
     if (importState.selectedType === IMPORT_TYPE_KPI && !hasReferenceDataForKpiImport()) {
         warnings.push('Reference Data has not been loaded. KPI-only imports will not place unmatched cells on the map.');
     }
+    if (Array.isArray(parityPayload?.warnings)) warnings.push(...parityPayload.warnings.map(String));
 
     const warningHtml = warnings.length
         ? `<div class="import-summary-warning">${warnings.map((warning) => `<div>${escapeHtml(warning)}</div>`).join('')}</div>`
@@ -2870,13 +2825,7 @@ async function restoreLiveDatasetSession() {
     state.filteredPointFeatures = pointFeatures;
     state.filteredSectorFeatures = sectorFeatures;
 
-    if (state.selectedSite && !state.siteHierarchy[state.selectedSite]) {
-        state.selectedSite = null;
-    }
-    if (state.selectedCellName && !state.baseline[state.selectedCellName]) {
-        state.selectedCellName = null;
-        renderActionPanel(state.selectedCellName);
-    }
+    hideSiteInfoPanel();
     recommendationCache.clear();
     showNoDataCells(false);
     updateUnifiedTimeline();
@@ -2891,7 +2840,7 @@ async function restoreLiveDatasetSession() {
         updateMapData();
     }
 
-    populateIssueFilters(collectIssueTypesFromCurrent());
+    populateIssueFilters(collectIssueTypes());
     applyFilters();
 
     state.workbench?.datasetChanged();
@@ -2927,22 +2876,12 @@ async function applyImportedDataset(datasetPayload, options = {}) {
     }
 
     const incomingSlices = normalizeImportSlices(datasetPayload);
-    const incomingImportType = normalizeImportType(datasetPayload?.import_type, true);
     const canMergeWithCurrentSession = sessionMode === 'current' && state.customDataset.active;
-    let finalSlices = canMergeWithCurrentSession
-        ? mergeImportSlices(state.customDataset.slices, incomingSlices)
-        : incomingSlices;
-
-    if (incomingImportType === IMPORT_TYPE_KPI) {
-        finalSlices = finalSlices.filter((slice) => String(slice?.timestamp || '').trim() !== 'Reference import snapshot');
-    }
-
-    if (!finalSlices.length) {
+    const safeSlices = mergeSlices(canMergeWithCurrentSession ? state.customDataset.slices : [], incomingSlices);
+    if (!safeSlices.length) {
         showNotification('Import produced no valid timestamped slices. Timeline was not updated.', 'error');
         return false;
     }
-
-    const safeSlices = finalSlices;
 
     const incomingBaseline = datasetPayload?.baseline && typeof datasetPayload.baseline === 'object'
         ? datasetPayload.baseline
@@ -2968,11 +2907,9 @@ async function applyImportedDataset(datasetPayload, options = {}) {
     const latestSlice = safeSlices[safeSlices.length - 1];
 
     let preferredSliceIndex = Math.max(0, safeSlices.length - 1);
-    const latestMetricSamples = getSliceMetricSampleCount(latestSlice?.observations || {});
-    if (latestMetricSamples === 0 && safeSlices.length > 1) {
+    if (measuredCells(latestSlice?.observations) === 0 && safeSlices.length > 1) {
         for (let index = safeSlices.length - 2; index >= 0; index -= 1) {
-            const metricSamples = getSliceMetricSampleCount(safeSlices[index]?.observations || {});
-            if (metricSamples > 0) {
+            if (measuredCells(safeSlices[index]?.observations) > 0) {
                 preferredSliceIndex = index;
                 break;
             }
@@ -3001,10 +2938,8 @@ async function applyImportedDataset(datasetPayload, options = {}) {
     state.currentObservations = preferredSlice?.observations || {};
     state.currentStats = preferredSlice?.stats || {};
 
-    if (state.selectedCellName && !baseline[state.selectedCellName]) {
-        state.selectedCellName = null;
-        renderActionPanel(state.selectedCellName);
-    }
+    // The open cell belongs to the dataset that was just replaced.
+    hideSiteInfoPanel();
     recommendationCache.clear();
 
     const frequencyBands = Array.from(new Set(
@@ -3020,9 +2955,6 @@ async function applyImportedDataset(datasetPayload, options = {}) {
     };
 
     await buildSiteHierarchy();
-    if (state.selectedSite && !state.siteHierarchy[state.selectedSite]) {
-        state.selectedSite = null;
-    }
 
     showNoDataCells(true);
     populateFrequencyFilters(frequencyBands);
@@ -3044,7 +2976,7 @@ async function applyImportedDataset(datasetPayload, options = {}) {
         updateMapData();
     }
 
-    populateIssueFilters(collectIssueTypesFromCurrent());
+    populateIssueFilters(collectIssueTypes());
     applyFilters();
 
     state.workbench?.datasetChanged();
@@ -3060,22 +2992,11 @@ async function applyImportedDataset(datasetPayload, options = {}) {
     const errorCount = Array.isArray(datasetPayload?.errors) ? datasetPayload.errors.length : 0;
     const sessionCopy = canMergeWithCurrentSession ? 'updated current import session' : 'started new import session';
 
-    showNotification(
-        `Imported ${importedCells} cells and ${sessionCopy}${errorCount ? ` (${errorCount} row warnings)` : ''}`,
-        'success'
-    );
-
-    const taHiddenCount = Number(state.customDataset.dataQuality?.rows_without_ta ?? 0);
-    if (realismPolicy.hideSectorsWithoutTa && taHiddenCount > 0) {
-        showNotification(
-            `${taHiddenCount} KPI rows are missing TA. Sector radius stays static for those cells.`,
-            'info'
-        );
-    }
-
-    if (safeSlices.length <= 1) {
-        showNotification('Only one timestamp is available in this import. Playback and date stepping are limited.', 'info');
-    }
+    const notes = [`Imported ${importedCells} cells and ${sessionCopy}.`];
+    if (errorCount) notes.push(`${errorCount} rows were skipped. ${datasetPayload.errors[0].reason} (row ${datasetPayload.errors[0].row}).`);
+    if (safeSlices.length <= 1) notes.push('Only one timestamp is available: playback is off.');
+    // Only one message is shown at a time.
+    showNotification(notes.join(' '), 'success');
 
     return true;
 }
@@ -3111,7 +3032,7 @@ async function parseImportCsvFile(file) {
         importState.matchScores = parsed?.matchScores || {};
         importState.detectedType = normalizeImportType(parsed?.detectedType, true);
         importState.detectionReasons = Array.isArray(parsed?.detectionReasons) ? parsed.detectionReasons : [];
-        importState.totalRows = Number(parsed?.totalRows) || readResult.rowCount || 0;
+        importState.totalRows = Number(parsed?.totalRows) || 0;
 
         if (importState.detectedType === IMPORT_TYPE_REFERENCE || importState.detectedType === IMPORT_TYPE_KPI) {
             importState.selectedType = importState.detectedType;
@@ -3130,15 +3051,21 @@ async function parseImportCsvFile(file) {
         refreshImportProfileSuggestion();
         renderImportMappingUI();
         renderImportPreviewRows();
+        if (!importState.allRows.length) {
+            showNotification(importState.headers.length ? 'This file has a header but no data row.' : 'This file is empty.', 'error');
+        }
     } finally {
         setImportParsingState(false);
         setImportBusyState(false);
+        updateImportSessionUI();
+        updateImportStrictModeUI();
+        updateImportFileInfo();
     }
 }
 
 function runCsvImport() {
     if (!importState.allRows.length) {
-        showNotification('Upload a CSV file before importing', 'error');
+        showNotification(importState.selectedFileName ? 'This file has no data row to import.' : 'Upload a CSV file before importing', 'error');
         return;
     }
 
@@ -3226,13 +3153,11 @@ async function confirmCsvImport() {
             90000
         );
 
-        const warnings = Array.isArray(payload?.warnings) ? payload.warnings : [];
-        warnings.forEach((warning) => showNotification(String(warning), 'warning'));
-
         if (importState.selectedType === IMPORT_TYPE_KPI) {
             const rowsProcessed = Number(payload?.data_quality?.rows_processed ?? 0);
             const hasSlices = Array.isArray(payload?.slices) && payload.slices.length > 0;
             if (!hasSlices || rowsProcessed <= 0) {
+                renderImportSummary(mapping, payload);
                 showNotification(
                     'KPI import has no valid timestamped rows after strict validation. Check timestamp mapping and reference scope.',
                     'error'
@@ -3249,6 +3174,12 @@ async function confirmCsvImport() {
             renderImportSummary(mapping, payload);
             updateImportConfirmButtonState();
             showNotification('Parity report generated. Review it, then click Load Imported Session.', 'info');
+            return;
+        }
+
+        if (!Object.keys(payload?.baseline || {}).length) {
+            const reason = payload?.errors?.[0]?.reason || 'No row has a cell name with coordinates';
+            showNotification(`No cell could be imported. ${reason}.`, 'error');
             return;
         }
 
@@ -3509,20 +3440,17 @@ async function loadUnifiedTimeSliceInternal(index, options = {}) {
     activeSliceAbortController = new AbortController();
     const requestId = ++activeSliceRequestId;
     const { signal } = activeSliceAbortController;
+    const stale = () => signal.aborted || requestId !== activeSliceRequestId;
     state.isLoadingSlice = true;
 
     try {
         unifiedTimeline.currentIndex = index;
-        const data = getDataForIndex(index);
-
-        await loadHistoricalSliceInternal(data.entry, data.localIndex, { signal, requestId });
-
-        if (signal.aborted || requestId !== activeSliceRequestId) return;
-
-        const slider = document.getElementById('time-slider');
-        if (slider) slider.value = index;
+        const shown = await showTimeSlice(state.timeIndex[index], index, signal, stale);
+        if (stale()) return;
+        // The slider goes back to the day still shown when the new one failed.
+        if (!shown) unifiedTimeline.currentIndex = Math.max(0, Math.min(state.currentTimeIndex, unifiedTimeline.totalCount - 1));
         updateUnifiedTimelineControlsState();
-        state.workbench?.dataChanged();
+        if (shown) state.workbench?.dataChanged();
     } finally {
         if (requestId === activeSliceRequestId) {
             state.isLoadingSlice = false;
@@ -3530,48 +3458,32 @@ async function loadUnifiedTimeSliceInternal(index, options = {}) {
     }
 }
 
-async function loadHistoricalSliceInternal(timeEntry, localIndex, requestContext = {}) {
-    if (!timeEntry) return;
-    const { signal, requestId } = requestContext;
-
-    if (state.customDataset.active) {
-        const customSlice = state.customDataset.slices[localIndex] || null;
-        if (!customSlice) return;
-        state.currentTimeIndex = localIndex;
-        state.currentObservations = customSlice.observations || {};
-        state.currentStats = customSlice.stats || null;
-
-        await updateFeaturesForTime(state.currentObservations);
-        applyFilters();
-        updateTimeSliderUI();
-        updateStatsUI(customSlice.stats || {});
-        if (state.selectedSite) {
-            refreshSiteInfoStats(state.selectedSite);
-        }
-        return;
-    }
-    
+/** Shows one day; the page only changes once all its data is ready. False when it could not. */
+async function showTimeSlice(timeEntry, localIndex, signal, stale) {
+    if (!timeEntry) return false;
     try {
-        const sliceData = { observations: await api.loadDay(timeEntry.filename, signal), stats: timeEntry.stats };
-        if (signal?.aborted || requestId !== activeSliceRequestId) return;
-        
+        const slice = state.customDataset.active ? state.customDataset.slices[localIndex] : null;
+        const observations = state.customDataset.active ? slice?.observations || {} : await api.loadDay(timeEntry.filename, signal);
+        if (stale()) return false;
+        const updates = await computeFeatureUpdates(observations);
+        if (stale()) return false;
+
         state.currentTimeIndex = localIndex;
-        state.currentObservations = sliceData.observations;
-        state.currentStats = sliceData.stats;
-
-        await updateFeaturesForTime(sliceData.observations);
+        state.currentObservations = observations;
+        state.currentStats = (slice || timeEntry).stats || {};
+        applyWorkerFeatureUpdates(updates);
         applyFilters();
-
         updateTimeSliderUI();
-        updateStatsUI(sliceData.stats);
-
-        if (state.selectedSite) {
-            refreshSiteInfoStats(state.selectedSite);
-        }
+        updateStatsUI(state.currentStats);
+        refreshSiteInfoStats(state.selectedSite);
+        refreshDayHints(state.selectedCellName);
+        return true;
     } catch (err) {
-        if (err?.name === 'AbortError') return;
+        if (err?.name === 'AbortError' || stale()) return false;
         console.error('Failed to load historical slice:', err);
+        stopUnifiedPlayback();
         showNotification(`Could not load ${timeEntry.timestamp}: ${err.message}`, 'error');
+        return false;
     }
 }
 
@@ -3743,16 +3655,17 @@ function updateStatsUI(stats) {
     const observedCells = Number(stats?.cells_observed || 0);
     const congestedCells = Number(stats?.congested || 0);
     const graded = Object.entries(state.currentObservations || {}).filter(([name]) => !state.scope || state.scope.has(name)).map(([, obs]) => obs);
-    const highLoad = graded.filter((obs) => getCellStatus(obs) === 'high-load').length;
+    const statuses = graded.map(getCellStatus);
+    const highLoad = statuses.filter((status) => status === 'high-load').length;
+    // Cells with weak radio have their own colour on the map: they are not healthy.
+    const healthy = statuses.filter((status) => status === 'normal' || status === 'idle').length;
     const health = graded.length ? graded.reduce((sum, obs) => sum + (obs.health_score ?? 100), 0) / graded.length : 0;
     const coveragePct = totalCells > 0 ? Math.round((observedCells / totalCells) * 100) : 0;
     
     document.querySelector('#stat-total .stat-value').textContent = formatLargeNumber(totalCells);
     document.querySelector('#stat-congested .stat-value').textContent = formatLargeNumber(congestedCells);
     document.querySelector('#stat-high-load .stat-value').textContent = formatLargeNumber(highLoad);
-    document.querySelector('#stat-healthy .stat-value').textContent = formatLargeNumber(
-        observedCells - congestedCells - highLoad
-    );
+    document.querySelector('#stat-healthy .stat-value').textContent = formatLargeNumber(healthy);
     
     document.getElementById('metric-avg-load').textContent = (stats?.avg_load || 0).toFixed(1) + '%';
     document.getElementById('progress-load').style.width = Math.min(stats?.avg_load || 0, 100) + '%';
@@ -3775,13 +3688,13 @@ function updateStatsUI(stats) {
 const _summaryCharts = { actionDist: null, severity: null };
 
 function updateNetworkSummary(features) {
-    const totalCells = features.length;
     const congestedCount = features.filter((f) => f.properties.congested).length;
+    const observedCount = features.filter((f) => f.properties.load !== null).length;
     const sum = (pick) => features.reduce((total, f) => total + (Number(pick(f.properties)) || 0), 0);
     const recommendation = (p) => (state.customDataset.active ? null : api.recommendations.get(p.cell_name));
 
     const el = (id, txt) => { const e = document.getElementById(id); if (e) e.textContent = txt; };
-    el('summary-congestion-rate', `${totalCells ? ((congestedCount / totalCells) * 100).toFixed(1) : '0'}%`);
+    el('summary-congestion-rate', `${observedCount ? ((congestedCount / observedCount) * 100).toFixed(1) : '0'}%`);
     el('summary-lost-ue', formatLargeNumber(Math.round(sum((p) => p.traffic_loss_ue))));
     el('summary-lost-gb', formatLargeNumber(Math.round(sum((p) => p.traffic_loss_gb))));
     const toTreat = (p) => (recommendation(p)?.action_id ? recommendation(p) : null);
@@ -3809,7 +3722,7 @@ function updateNetworkSummary(features) {
         _summaryCharts.actionDist = new Chart(distCtx, {
             type: 'doughnut',
             data: {
-                labels: actionRows.map(([id]) => ACTIONS[id].name),
+                labels: actionRows.map(([id]) => ACTIONS[id]?.name || id),
                 datasets: [{
                     data: actionRows.map(([, count]) => count),
                     backgroundColor: ['#FF7900', '#4BB4E6', '#50BE87', '#FFB4E6', '#A885D8', '#FFD200', '#000000', '#999999'],
@@ -3947,7 +3860,10 @@ function updateAnalyticsCharts(features) {
     if (!issueCtx || !sevCtx || !bandCtx || !loadCtx) return;
 
     const observed = features.filter((f) => f.properties.load !== null);
-    const mean = (key) => observed.length ? observed.reduce((sum, f) => sum + (Number(f.properties[key]) || 0), 0) / observed.length : 0;
+    const mean = (key) => {
+        const values = observed.map((f) => f.properties[key]).filter((value) => value !== null && value !== undefined);
+        return values.length ? values.reduce((sum, value) => sum + Number(value), 0) / values.length : 0;
+    };
     const summary = document.getElementById('analytics-summary');
     if (summary) {
         summary.innerHTML = [
@@ -3958,9 +3874,10 @@ function updateAnalyticsCharts(features) {
         ].map(([label, value]) => `<div class="analytics-summary-row"><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
     }
 
+    // The charts leave out the cells without a measurement: they are not at 0% load.
     // Issue distribution
     const issueCounts = {};
-    features.forEach(f => {
+    observed.forEach(f => {
         const type = f.properties.issue_type || 'Normal';
         issueCounts[type] = (issueCounts[type] || 0) + 1;
     });
@@ -3986,7 +3903,7 @@ function updateAnalyticsCharts(features) {
 
     // Severity distribution
     const severityBuckets = { 'Low (0-30)': 0, 'Medium (30-70)': 0, 'High (70-100)': 0 };
-    features.forEach(f => {
+    observed.forEach(f => {
         const s = f.properties.severity || 0;
         if (s < 30) severityBuckets['Low (0-30)']++;
         else if (s < 70) severityBuckets['Medium (30-70)']++;
@@ -4044,8 +3961,8 @@ function updateAnalyticsCharts(features) {
 
     // Load distribution
     const loadBuckets = { '0-30%': 0, '30-50%': 0, '50-70%': 0, '70-85%': 0, '85-100%': 0 };
-    features.forEach(f => {
-        const l = f.properties.load || 0;
+    observed.forEach(f => {
+        const l = f.properties.load;
         if (l < 30) loadBuckets['0-30%']++;
         else if (l < 50) loadBuckets['30-50%']++;
         else if (l < 70) loadBuckets['50-70%']++;
@@ -4231,6 +4148,7 @@ function workbenchHost() {
 }
 
 // --- Map ---
+const STYLE_TIMEOUT_MS = 10000;
 const TUNISIA_BOUNDS = [[7.4, 30.1], [11.7, 37.6]];
 // Room for the map controls above the network.
 const MAP_PADDING = { top: 100, right: 20, bottom: 20, left: 20 };
@@ -4290,11 +4208,18 @@ function initMap() {
 
     // Runs again after each basemap change, which clears the layers.
     map.on('style.load', () => {
+        styleLoading = false;
         addNetworkLayers(map, CONFIG.COLORS.CONGESTED);
         applyLayerVisibility();
         updateMapData();
         state.workbench?.install();
     });
+    map.on('error', ({ error }) => {
+        console.error('Map:', error?.message || error);
+        // Before the style is there, only the style itself can fail.
+        if (styleLoading) useOutlineMap();
+    });
+    awaitStyle();
     map.on('moveend', updateVisibleSectors);
     map.on('idle', () => setLoading(false));
     // A basemap that does not answer must not hide the network.
@@ -4393,7 +4318,25 @@ async function switchBasemap(key) {
     if (select) select.value = key;
     // A style with relief on cannot be replaced cleanly; the workbench puts it back.
     if (state.map?.getTerrain()) state.map.setTerrain(null);
+    awaitStyle();
     state.map?.setStyle(basemapStyle(key), { diff: false });
+}
+
+// The network is drawn on top of a style: without one, the map stays empty.
+let styleLoading = false;
+let styleTimer = 0;
+
+function awaitStyle() {
+    styleLoading = true;
+    clearTimeout(styleTimer);
+    styleTimer = setTimeout(() => { if (styleLoading) useOutlineMap(); }, STYLE_TIMEOUT_MS);
+}
+
+/** The street map comes from the internet, which a server may not reach. */
+function useOutlineMap() {
+    if (state.basemap !== 'streets') return;
+    showNotification('The street map does not answer. The outline map is shown instead.', 'info');
+    switchBasemap('territory');
 }
 
 // --- Event Handlers ---
@@ -4482,7 +4425,8 @@ function setupEventHandlers() {
     const actionSelect = document.getElementById('action-select');
     actionSelect?.addEventListener('change', () => {
         buildActionParamsUI(actionSelect.value);
-        syncActionRunButtonState(state.selectedCellName);
+        showActionHint(state.selectedCellName);
+        state.workbench?.clearSimulation();
     });
     document.getElementById('action-run')?.addEventListener('click', () => runSimulation(state.selectedCellName, actionSelect?.value));
     document.getElementById('site-planning-run')?.addEventListener('click', () => runSitePlanningSimulation(state.selectedCellName));
@@ -4621,7 +4565,7 @@ async function init() {
         
         // Load first slice using unified system
         await loadUnifiedTimeSlice(unifiedTimeline.currentIndex);
-        populateIssueFilters(collectIssueTypesFromCurrent());
+        populateIssueFilters(collectIssueTypes());
         
         setLoading(true, 'Initializing map...');
         
