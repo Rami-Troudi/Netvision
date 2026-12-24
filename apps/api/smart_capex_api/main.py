@@ -168,25 +168,6 @@ async def population_dot_metadata(request: Request) -> PopulationDotMetadata:
     cache_identity = hashlib.sha256(
         f"{row['dataset_revision']}:{row['output_checksum_sha256']}:{row['base_dot_count']}".encode()
     ).hexdigest()[:20]
-    try:
-        h3_row = await pool.fetchrow(
-            """
-            SELECT h3_resolution, h3_cell_count, input_dot_count,
-                   population_mass, output_checksum_sha256, method_version,
-                   dataset_revision
-            FROM stage4.population_h3_publication
-            WHERE dataset_id = 'stage4.ghsl.population-dots'
-              AND dataset_revision = $1
-        """,
-            row["dataset_revision"],
-        )
-    except asyncpg.UndefinedTableError:
-        h3_row = None
-    h3_cache_identity = None
-    if h3_row and int(h3_row["input_dot_count"] or 0) == int(row["base_dot_count"] or 0):
-        h3_cache_identity = hashlib.sha256(
-            f"{h3_row['dataset_revision']}:{h3_row['output_checksum_sha256']}:{h3_row['h3_resolution']}".encode()
-        ).hexdigest()[:20]
     return PopulationDotMetadata(
         status="available",
         source_revision=row["source_revision"],
@@ -201,17 +182,6 @@ async def population_dot_metadata(request: Request) -> PopulationDotMetadata:
         base_dot_count=int(row["base_dot_count"]),
         residual_population=float(row["residual_population"]),
         method_version=row["method_version"],
-        h3_tile_url=(
-            _versioned_tile_template(
-                "/tiles/vector/population-h3-v1/{z}/{x}/{y}", h3_cache_identity
-            )
-            if h3_cache_identity
-            else None
-        ),
-        h3_resolution=int(h3_row["h3_resolution"]) if h3_row else None,
-        h3_cell_count=int(h3_row["h3_cell_count"]) if h3_row else 0,
-        h3_population_mass=float(h3_row["population_mass"]) if h3_row else None,
-        h3_method_version=h3_row["method_version"] if h3_row else None,
     )
 
 

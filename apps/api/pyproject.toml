@@ -8,7 +8,6 @@ dependencies = [
   "fastapi==0.141.1",
   "lightgbm==4.7.0",
   "numpy>=2.0.0",
-  "openpyxl==3.1.5",
   "opentelemetry-api>=1.45.2,<1.46",
   "opentelemetry-exporter-otlp-proto-http>=1.45.2,<1.46",
   "opentelemetry-instrumentation-fastapi>=0.65b0",
@@ -23,15 +22,9 @@ dependencies = [
 [dependency-groups]
 dev = [
   "httpx==0.28.1",
-  "h3==4.2.2",
-  "osmium==4.2.0",
-  "pyarrow>=21.0.0",
-  "pyproj>=3.7.0",
   "pytest==9.1.1",
   "pytest-asyncio==1.4.0",
-  "rasterio>=1.4.0",
   "ruff==0.16.2",
-  "scipy==1.16.3",
   "shapely>=2.0.0",
 ]
 

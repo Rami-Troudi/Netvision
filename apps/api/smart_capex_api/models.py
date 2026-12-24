@@ -81,12 +81,6 @@ class PopulationDotMetadata(BaseModel):
     base_dot_count: int = 0
     residual_population: float | None = None
     method_version: str = "ghs-pop-systematic-v1"
-    # The hexagons are missing while the dots are being loaded.
-    h3_tile_url: str | None = None
-    h3_resolution: int | None = None
-    h3_cell_count: int = 0
-    h3_population_mass: float | None = None
-    h3_method_version: str | None = None
     deferred_reason: str | None = None
 
 

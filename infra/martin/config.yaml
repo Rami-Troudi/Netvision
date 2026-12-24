@@ -109,26 +109,6 @@ postgres:
         source_dataset: text
         source_revision: text
         dataset_revision: text
-    population-h3-v1:
-      schema: stage4
-      table: population_h3_public
-      geometry_column: geom
-      id_column: h3_index
-      srid: 4326
-      geometry_type: POLYGON
-      minzoom: 4
-      maxzoom: 12
-      bounds: [7.4, 30.1, 11.7, 37.6]
-      extent: 4096
-      buffer: 8
-      clip_geom: false
-      properties:
-        h3_index: text
-        h3_resolution: int2
-        population_mass: numeric
-        dot_count: int4
-        source_revision: text
-        dataset_revision: text
     roads-major-v1:
       schema: stage4
       table: osm_road_major_public
