@@ -293,6 +293,7 @@ body.map-fullscreen .sidebar { display: none; }
 .reco-badges, .action-badges { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 12px; color: var(--text-secondary); }
 .reco-priority-badge, .reco-recovery-badge, .recovery-badge { font-weight: 700; color: var(--text-primary); }
 .reco-recovery-badge, .recovery-badge { color: var(--status-healthy); }
+.reco-evidence-badge { font-weight: 700; color: var(--text-secondary); }
 .reco-body { margin: 8px 0; font-size: 13px; }
 .reco-metrics { display: grid; gap: 2px; font-size: 13px; }
 .reco-metric { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; }

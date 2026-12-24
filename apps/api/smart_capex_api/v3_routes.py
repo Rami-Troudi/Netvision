@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import shared_pool
-from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, evidence, opex_model, synthetic_inputs
+from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, dataset_inputs, opex_model
 from .v3_engine import (
     ACTION_PRIORS,
     CHRONIC_MIN_DAYS,
@@ -36,6 +36,7 @@ from .v3_engine import (
     candidate_actions,
     choose_action,
     classify_cell,
+    evidence,
 )
 from .v3_sim import (
     COEFFICIENT_RANGES,
@@ -421,12 +422,15 @@ async def v3_recommendations(
         "dataset_revision": ds["dataset_revision"],
         "is_synthetic": ds["is_synthetic"],
         "total": total,
-        "items": [_supported(dict(r)) for r in rows],
+        "items": [_supported(dict(r), r["technology"]) for r in rows],
     }
 
 
-def _supported(rec: dict[str, Any]) -> dict[str, Any]:
-    """Drop the simulated results of OPEX actions: real data did not confirm them."""
+def _supported(rec: dict[str, Any], technology: str | None = None) -> dict[str, Any]:
+    """Drop the simulated results of OPEX actions, which real data did not confirm, and say
+    how far it backs the action itself."""
+    if technology and rec.get("family") == "OPEX":
+        rec["evidence"] = evidence(rec["action_id"], technology)
     if rec.get("family") == "OPEX":
         rec.update({k: None for k in rec if k.startswith("sim_")})
     if rec.get("advised_family") == "OPEX":
@@ -499,10 +503,11 @@ async def v3_cell(request: Request, response: Response, cell_key: str) -> dict[s
         helpers = [dict(r) for r in helper_rows]
     recommendation = None
     if rec is not None:
-        recommendation = _supported(dict(rec))
+        recommendation = _supported(dict(rec), cfg["technology"])
         recommendation.pop("dataset_revision", None)
         alts = recommendation.get("alternatives")
-        recommendation["alternatives"] = json.loads(alts) if isinstance(alts, str) else alts
+        alts = json.loads(alts) if isinstance(alts, str) else alts
+        recommendation["alternatives"] = [_supported(a, cfg["technology"]) for a in alts or []]
         recommendation["sim_params"] = _json(recommendation.get("sim_params"))
     congestion = None
     if cong is not None:
@@ -645,7 +650,7 @@ def _candidates(configs, days, cell_key: str, sites: SiteIndex | None = None):
         cong.mean_prb_congested = max((d.prb or 0 for d in series), default=0)
     found = candidate_actions(cfg, cong, by_key, by_site, days_by_cell, sites)
     ranked = cong.chronic and cong.exclusion is None
-    return cfg, sim, {c.action_id: c for c in found}, choose_action(found), ranked
+    return cfg, sim, {c.action_id: c for c in found}, choose_action(found, cfg.technology), ranked
 
 
 def _action_list(
@@ -662,7 +667,7 @@ def _action_list(
     ordered = [c.action_id for c in ([best] if best else []) + list(rest)]
     ordered += [a for a in SIM_ACTIONS if a not in ordered]
     model = opex_model(model_dir, is_synthetic)
-    kpis = synthetic_inputs(configs, days, cell_key) if is_synthetic else None
+    kpis = dataset_inputs(configs, days, cell_key, is_synthetic)
     outcomes: dict[str, ActionOutcome] = {}
     out = []
     for action_id in ordered:
@@ -685,10 +690,15 @@ def _action_list(
                 "reason": blocked or (cand.reason if cand else None),
                 "helpers": helpers,
                 "evidence": (
-                    evidence(action_id, cfg.technology) if action_id in OPEX_ACTIONS else None
+                    model.evidence(cfg, action_id, kpis) if action_id in OPEX_ACTIONS else None
                 ),
                 "share_needed": asdict(share) if share else None,
                 "share_range": model.share_range(cfg, action_id, kpis) if not blocked else None,
+                "antenna": (
+                    {"height_m": cfg.height_m, "tilt_deg": cfg.tilt_deg}
+                    if action_id == "downtilt" and cfg.technology == "4G"
+                    else None
+                ),
                 "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
             }
         )
@@ -737,7 +747,7 @@ def _run_simulation(
                 body.action_id,
                 body.share,
                 body.tilt_delta_deg,
-                synthetic_inputs(configs, days, cell_key) if is_synthetic else None,
+                dataset_inputs(configs, days, cell_key, is_synthetic),
             )
         except PredictionUnavailable as exc:
             raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc

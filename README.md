@@ -70,17 +70,24 @@ OPEX actions show only what real data supports, see `apps/api/smart_capex_api/op
 - Shares outside the real cases are refused. There is no number either when the model finds an effect in the wrong direction, when a receiving band is already above 80 % PRB, or when its extra users are too few to predict.
 - For a 4G cell above 80 % PRB, the simulator first fills in the share of users that must leave to go below 80 %. It is a need, not the effect of a setting.
 - The load added to neighbor sites and the congested days are not predicted.
-- Tilt adjustment in 4G shows a range, from comparing sectors with different tilts and radio models. It is always shown as an estimate, not validated.
+- Tilt adjustment in 4G shows a range, from comparing sectors with different tilts and radio models. It is always shown as an estimate, not validated. Next to it come the share of users that must leave a cell above 80 % PRB, and the distance where the center of the beam reaches the ground before and after, from geometry alone (flat ground).
 - Power, uptilt of the facing site and every other OPEX action in 5G show no number.
+- Recommendations put the OPEX actions that real data backs first, then the estimate, then those marked "no proven effect". A network imported before this order keeps the old one until it is imported again.
 
 These models are confidential too and are read from the same private folder, which then also holds `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
 
 With a synthetic dataset, none of these CSV files is needed or read. The KPIs of a cell are its means over the days of the dataset, one busy hour a day, and the result says that they are synthetic:
 
-- 4G rebalancing and offload need `model.json` and its tree files. Tilt adjustment only needs `model.json`. Without them there is no prediction.
-- 5G offload uses the trees when they are there. Without them it shows load in proportion to users up to 80 % PRB, marked as not validated, and no number above.
+- 4G rebalancing and offload use `model.json` and its tree files. Tilt adjustment only needs `model.json` and gives no prediction without it.
+- 5G offload uses the trees when they are there.
 
-A real dataset never uses this path: its KPIs always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
+Without the private folder, on any dataset, published load formulas with no fitted value take over. They use the dataset's own KPIs and are always marked as not validated:
+
+- 4G cell that loses users: it is loaded while at least one user is active, and the number of active users is Poisson (M/G/infinity queue), so load = 1 - exp(-active users).
+- 4G band that gains users: processor sharing queue, active users = load / (1 - load).
+- 5G offload: load in proportion to users up to 80 % PRB, and no number above.
+
+With the private folder, the KPIs of a real dataset always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
 
 ## Stack
 

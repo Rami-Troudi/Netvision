@@ -167,8 +167,21 @@ test("an action without a validated effect answers No prediction, not a failure"
   api.expectedErrors.push(/status of 422/);
   await open(page);
   await pick(page, CELL_5G);
+  await expect(page.locator("#cell-suggestion")).toContainText("No proven effect");
+  await expect(page.locator("#reco-list")).toContainText("No proven effect");
   await page.getByRole("button", { name: "Simulate this action" }).click();
   await expect(page.locator("#action-result")).toHaveText("No prediction: the effect of this action is not validated.");
+});
+
+test("a downtilt shows the users that must leave and the area it acts on", async ({ page }) => {
+  await open(page);
+  await pick(page, BALANCED);
+  await unfold(page, "action-panel");
+  await page.locator("#action-select").selectOption("downtilt");
+  await expect(page.locator("[data-share-needed]")).toContainText("about 32% of the users must leave");
+  await expect(page.locator("[data-tilt-area]")).toContainText("about 290 m from the antenna, instead of 430 m");
+  await page.locator("#param-value").fill("4");
+  await expect(page.locator("[data-tilt-area]")).toContainText("With 4° more tilt, the center of the beam would reach the ground about 210 m");
 });
 
 test("the simulator never sends a value out of range, nor an action that cannot apply", async ({ page }) => {

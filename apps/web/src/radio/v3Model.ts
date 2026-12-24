@@ -283,7 +283,7 @@ export interface V3LearnedResult {
   throughput_error_percent?: number | null;
   active_error_percent?: number | null;
   helper_error_points?: number | null;
-  /** False without a measured error: downtilt, or 5G offload when the model is not on the server. */
+  /** False without a measured error: downtilt, or a formula when the model is not on the server. */
   validated?: boolean;
   notes: string[];
   /** Why this result deserves extra care. */

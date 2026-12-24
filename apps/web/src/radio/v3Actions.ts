@@ -36,10 +36,12 @@ export interface NvAction {
   helpers: string[];
   /** How far real data backs an OPEX action; null for CAPEX. */
   evidence?: "validated" | "estimate" | "none" | null;
-  /** Offload and balancing only, null when the question does not apply. */
+  /** Offload, balancing and downtilt only, null when the question does not apply. */
   share_needed?: NvShareNeeded | null;
   /** Smallest and largest share of the users that the server accepts. */
   share_range?: [number, number] | null;
+  /** Downtilt only: the antenna as it is now. */
+  antenna?: { height_m: number; tilt_deg: number } | null;
 }
 
 export async function fetchCellActions(apiUrl: string, cellKey: string, signal?: AbortSignal, compare = true): Promise<NvAction[]> {

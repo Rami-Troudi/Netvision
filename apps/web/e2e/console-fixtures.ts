@@ -54,7 +54,7 @@ function recommendation(key: string, action_id: string, family: "OPEX" | "CAPEX"
 }
 // Not in order of gain: the worklist has to sort them.
 const RECOMMENDATIONS = [
-  recommendation(CELL_5G, "tilt_power", "OPEX", 3, "puissance 40.0 dBm sur 46.0 max"),
+  { ...recommendation(CELL_5G, "tilt_power", "OPEX", 3, "puissance 40.0 dBm sur 46.0 max"), evidence: "none" },
   recommendation(BALANCED, "interband_balancing", "OPEX", 12, "1 bande(s) sœur(s) sous 70 % PRB"),
   recommendation(NEW_BAND, "add_band", "CAPEX", 7, "bande absente : L800"),
 ];
@@ -88,6 +88,7 @@ const ACTIONS = [
   { ...action("interband_balancing", "validated"), share_needed: { needed: 0.32, safer: 0.41, most: 0.5, sector_full: false }, share_range: [0.1, 0.5] },
   action("neighbour_offload", "validated", "Aucune cellule d’appui disponible."),
   action("tilt_power", "none"),
+  { ...action("downtilt", "estimate"), share_needed: { needed: 0.32, safer: null, most: 0.7, sector_full: false }, antenna: { height_m: 30, tilt_deg: 4 } },
   action("add_band", null),
 ];
 

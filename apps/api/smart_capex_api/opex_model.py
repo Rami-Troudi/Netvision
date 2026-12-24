@@ -14,6 +14,11 @@
   All were tested on areas left out, inside the limits that the folder gives. Outside
   them, or when the trees give an effect in the wrong direction, there is no number.
   The load added to neighbour sites could not be predicted and is not given.
+* Balancing and offload in 4G without the trees: two load formulas without any fitted
+  value. A cell that loses users is loaded while at least one user is active, and the
+  number of active users is Poisson (M/G/infinity queue, Takacs, 1962): load =
+  1 - exp(-active users). A band that gains users follows the processor sharing queue.
+  Always returned as not validated, without an error or a range.
 * Downtilt in 4G: a range per degree, seen when comparing sectors that have different
   tilts. No dated tilt change was available to check it, so it is an estimate and is
   always returned as not validated.
@@ -38,8 +43,9 @@ from the same private folder as the CAPEX model (``CAPEX_MODEL_DIR``):
     busy_cells_5g.csv   the same for the 5G cells, with their band
 
 For a synthetic dataset the CSV files are not used: the KPIs are the means of the
-cell's own days in the dataset, which has one busy hour a day. Only a synthetic
-dataset does this, because the KPIs of a real one are defined in another way.
+cell's own days in the dataset, which has one busy hour a day. A real dataset does
+this only for the formulas, on a server without the trees: the trees expect KPIs
+that are defined in another way.
 
 Every number of the private folder reaches the page only as a result, an error or a
 limit; none is written here.
@@ -60,7 +66,7 @@ from typing import Any
 import numpy as np
 
 from .capex_model import CapexCell, CapexPrediction, PredictionUnavailable, load_trees
-from .v3_engine import ACTION_PRIORS, CellConfig, CellDay
+from .v3_engine import ACTION_PRIORS, CellConfig, CellDay, evidence
 
 logger = logging.getLogger(__name__)
 
@@ -71,12 +77,34 @@ NOT_VALIDATED = "l’effet de cette action n’est pas validé."
 NO_KPI = "cette cellule n’a pas les KPI nécessaires."
 TOO_LIGHT = "la charge de cette cellule est trop faible."
 WRONG_SIGN = "le modèle ne trouve pas d’effet net dans le sens attendu pour cette cellule."
-MIN_PRB_5G = 10.0
-MIN_SHARE_5G = 0.10
-MAX_SHARE_5G_UNTESTED = 0.70
-"""Limits in 5G when no folder gives those of the real cases. They are a choice, not a
-measurement: the shares that both simulators of the app let you enter."""
 HIGH_PRB = 80.0
+MIN_PRB_FORMULA = 10.0
+MIN_SHARE_FORMULA = 0.10
+MAX_SHARE_FORMULA = 0.70
+"""Limits of the formulas, when no folder gives those of the real cases. They are a
+choice, not a measurement: the shares that the simulator of the page lets you enter."""
+FORMULA_4G: dict[str, Any] = {
+    "neighbour_offload": {
+        "min_prb0": MIN_PRB_FORMULA,
+        "min_share": MIN_SHARE_FORMULA,
+        "max_share": MAX_SHARE_FORMULA,
+    },
+    "interband_balancing": {
+        "min_prb0": MIN_PRB_FORMULA,
+        "max_loss": MAX_SHARE_FORMULA,
+        "min_gain_factor": 1.1,
+        "max_gain_factor": 2.0,
+    },
+    "below_80": {
+        "target_prb": HIGH_PRB,
+        "safer_kept_factor": None,
+        "min_prb0": HIGH_PRB,
+        "min_share": MIN_SHARE_FORMULA,
+        "max_share": MAX_SHARE_FORMULA,
+        "share_step": 0.01,
+    },
+}
+"""The same entries as the folder has for 4G, without errors and ranges."""
 TILT_ON_4_HOURS = (
     "L’effet par degré a été observé sur les 4 heures les plus chargées, pas sur une heure de "
     "pointe par jour comme ici."
@@ -101,17 +129,6 @@ Kpis = dict[str, dict[str, float]]
 """prb0, usr0, act0 and thr0 by cell key."""
 
 
-def evidence(action_id: str, technology: str) -> str:
-    """How far an OPEX action is backed by data: validated, estimate or none."""
-    if technology == "4G" and action_id == "interband_balancing":
-        return "validated"
-    if technology in ("4G", "5G") and action_id == "neighbour_offload":
-        return "validated"
-    if technology == "4G" and action_id == "downtilt":
-        return "estimate"
-    return "none"
-
-
 @dataclass(frozen=True)
 class CellInputs:
     """KPIs before the action, for each method."""
@@ -121,8 +138,9 @@ class CellInputs:
     cells_5g: Kpis = field(default_factory=dict)
     sector_of: dict[str, str] = field(default_factory=dict)
     band_5g: dict[str, str] = field(default_factory=dict)
-    synthetic_days: int | None = None
-    """Days of synthetic KPIs of the cell; None when the KPIs come from the private folder."""
+    days: int | None = None
+    """Days of KPIs of the cell in the dataset; None when they come from the private folder."""
+    synthetic: bool = False
 
 
 @dataclass(frozen=True)
@@ -151,10 +169,10 @@ class ShareNeeded:
     """Balancing: another band is above 80 % PRB, or would go above it."""
 
 
-def synthetic_kpis(days: Iterable[CellDay]) -> Kpis:
+def dataset_kpis(days: Iterable[CellDay]) -> Kpis:
     """Means of a cell over its days, without the missing values.
 
-    The dataset has one busy hour a day. It has no connected users: active users stand
+    A dataset has one busy hour a day. It has no connected users: active users stand
     for them in usr0, which only weighs the bands of a sector against each other. A
     cell without any PRB is left out, a KPI without any value is NaN.
     """
@@ -172,14 +190,14 @@ def synthetic_kpis(days: Iterable[CellDay]) -> Kpis:
     return {key: {**kpi, "usr0": kpi["act0"]} for key, kpi in means.items()}
 
 
-def synthetic_inputs(
-    configs: Sequence[CellConfig], days: Iterable[CellDay], target: str
+def dataset_inputs(
+    configs: Sequence[CellConfig], days: Iterable[CellDay], target: str, synthetic: bool
 ) -> CellInputs:
-    """The inputs of a cell and of its site from a synthetic dataset, never from a real one."""
+    """The inputs of a cell and of its site from the dataset itself."""
     site = next(c.site_id for c in configs if c.cell_key == target)
     cells = {c.cell_key: c for c in configs if c.site_id == site}
     days = [d for d in days if d.cell_key in cells]
-    kpis = synthetic_kpis(days)
+    kpis = dataset_kpis(days)
     kpis_4g = {k: v for k, v in kpis.items() if cells[k].technology == "4G"}
     return CellInputs(
         cells_4g=kpis_4g,
@@ -192,7 +210,8 @@ def synthetic_inputs(
             for k, c in cells.items()
             if c.technology == "5G"
         },
-        synthetic_days=sum(d.cell_key == target and d.prb is not None for d in days),
+        days=sum(d.cell_key == target and d.prb is not None for d in days),
+        synthetic=synthetic,
     )
 
 
@@ -311,6 +330,29 @@ class OpexModel:
         if method in self._missing:
             raise PredictionUnavailable(self._missing[method])
 
+    def _own(self, action_id: str, cell: CellConfig, dataset: CellInputs | None) -> CellInputs:
+        """The KPIs to start from. A real dataset gives its own for the formulas only."""
+        if dataset is None or dataset.synthetic:
+            return dataset or self.inputs
+        method = "5G" if cell.technology == "5G" else "busy"
+        formula = action_id != "downtilt" and self._missing.get(method) == NOT_INSTALLED
+        return dataset if formula else self.inputs
+
+    def _limits_4g(self, kpis: CellInputs) -> dict[str, Any] | None:
+        """Limits of the trees or, without them, of the formulas; None when neither can be used."""
+        if self._busy:
+            return self._busy
+        formula = kpis.days is not None and self._missing.get("busy") == NOT_INSTALLED
+        return FORMULA_4G if formula else None
+
+    def evidence(self, cell: CellConfig, action_id: str, dataset: CellInputs | None = None) -> str:
+        """An action backed by real cases is only an estimate where a formula replaces the trees."""
+        found = evidence(action_id, cell.technology)
+        if found != "validated" or self._own(action_id, cell, dataset).days is None:
+            return found
+        trees = self._nr if cell.technology == "5G" else self._busy
+        return found if trees else "estimate"
+
     def predict(
         self,
         configs: Sequence[CellConfig],
@@ -318,11 +360,11 @@ class OpexModel:
         action_id: str,
         share: float | None = None,
         tilt_delta_deg: float | None = None,
-        synthetic: CellInputs | None = None,
+        dataset: CellInputs | None = None,
     ) -> CapexPrediction:
-        """``synthetic``: the KPIs of a synthetic dataset, in place of those of the folder."""
-        kpis = synthetic or self.inputs
+        """``dataset``: the KPIs of the dataset itself, see ``_own``."""
         cell = next(c for c in configs if c.cell_key == target)
+        kpis = self._own(action_id, cell, dataset)
         if evidence(action_id, cell.technology) == "none":
             raise PredictionUnavailable(NOT_VALIDATED)
         if action_id == "downtilt":
@@ -331,56 +373,66 @@ class OpexModel:
         elif cell.technology == "5G":
             result = self._offload_5g(cell, share, kpis)
         else:
-            self._require("busy")
+            if self._limits_4g(kpis) is None:
+                self._require("busy")
             method = self._offload_4g if action_id == "neighbour_offload" else self._balancing
             result = method(cell, share, kpis)
-        if synthetic is None:
+            if not self._busy:
+                result = replace(result, validated=False)
+        if kpis.days is None:
             return result
         if result.error_points is not None:
             result = replace(result, warnings=[*result.warnings, ERROR_ON_4_HOURS])
-        note = f"KPI synthétiques, moyenne de {kpis.synthetic_days} jours à l’heure de pointe"
+        source = "synthétiques" if kpis.synthetic else "du réseau importé"
+        note = f"KPI {source}, moyenne de {kpis.days} jours à l’heure de pointe"
         return replace(result, notes=[*result.notes, note])
 
     def share_range(
-        self, cell: CellConfig, action_id: str, synthetic: CellInputs | None = None
+        self, cell: CellConfig, action_id: str, dataset: CellInputs | None = None
     ) -> tuple[float, float] | None:
         """Smallest and largest share that ``predict`` accepts; None without a prediction."""
         if evidence(action_id, cell.technology) == "none":
             return None
-        kpis = synthetic or self.inputs
+        kpis = self._own(action_id, cell, dataset)
         if cell.technology == "5G":
             if self._nr:
                 high = kpis.cells_5g.get(cell.cell_key, {}).get("prb0", 0) > HIGH_PRB
                 most = self._nr["max_share_over_80" if high else "max_share"]
                 return self._nr["min_share"], most
-            untested = (MIN_SHARE_5G, MAX_SHARE_5G_UNTESTED)
-            return None if kpis.synthetic_days is None else untested
-        if not self._busy:
+            untested = (MIN_SHARE_FORMULA, MAX_SHARE_FORMULA)
+            return None if kpis.days is None else untested
+        limits = self._limits_4g(kpis)
+        if limits is None:
             return None
-        offload = self._busy["neighbour_offload"]
+        offload = limits["neighbour_offload"]
         if action_id == "neighbour_offload":
             return offload["min_share"], offload["max_share"]
         if action_id == "interband_balancing":
-            return offload["min_share"], self._busy["interband_balancing"]["max_loss"]
+            return offload["min_share"], limits["interband_balancing"]["max_loss"]
         return None
 
     def share_needed(
-        self, cell: CellConfig, action_id: str, synthetic: CellInputs | None = None
+        self, cell: CellConfig, action_id: str, dataset: CellInputs | None = None
     ) -> ShareNeeded | None:
         """For a 4G cell above 80 % PRB: the smallest share that brings it below, if any.
 
-        None when the question does not apply: other actions, a lighter cell, no model.
+        For a downtilt it is the target, the same as for an offload: how many users a
+        degree moves is not known. None when the question does not apply: other actions,
+        a lighter cell, no model.
         """
-        if cell.technology != "4G" or not self._busy:
+        # The target of a downtilt comes from the offload method, with the KPIs of that method.
+        method = "neighbour_offload" if action_id == "downtilt" else action_id
+        kpis = self._own(method, cell, dataset)
+        limits = self._limits_4g(kpis)
+        if cell.technology != "4G" or limits is None:
             return None
-        kpis = synthetic or self.inputs
-        if action_id == "neighbour_offload":
-            table, most = kpis.cells_4g, self._busy["neighbour_offload"]["max_share"]
-        elif action_id == "interband_balancing":
-            table, most = kpis.bands_4g, self._busy["interband_balancing"]["max_loss"]
+        if method == "neighbour_offload":
+            table, most = kpis.cells_4g, limits["neighbour_offload"]["max_share"]
+        elif method == "interband_balancing":
+            table, most = kpis.bands_4g, limits["interband_balancing"]["max_loss"]
         else:
             return None
-        rule = self._busy["below_80"]
+        rule = limits["below_80"]
         kpi = table.get(cell.cell_key)
         if kpi is None or not kpi["prb0"] > rule["min_prb0"]:
             return None
@@ -389,7 +441,7 @@ class OpexModel:
             users = sum(v["usr0"] for v in others.values())
             if not users > 0:
                 return None
-            room = (self._busy["interband_balancing"]["max_gain_factor"] - 1) * users
+            room = (limits["interband_balancing"]["max_gain_factor"] - 1) * users
             most = min(most, room / kpi["usr0"]) if kpi["usr0"] > 0 else most
         step = rule["share_step"]
         first, last = round(rule["min_share"] / step), round(rule["max_share"] / step)
@@ -403,7 +455,9 @@ class OpexModel:
                     break
         if needed is None:
             return ShareNeeded(None, None, round(shares[-1], 2) if shares else None)
-        safer = 1 - rule["safer_kept_factor"] * (1 - needed)
+        # The margin was measured with the trees: the formula has none.
+        kept = rule["safer_kept_factor"]
+        safer = 1 - kept * (1 - needed) if kept else math.inf
         full = action_id == "interband_balancing" and self._sector_full(cell, needed, kpis)
         return ShareNeeded(
             round(needed, 2),
@@ -435,7 +489,7 @@ class OpexModel:
             warnings.append(
                 f"Aucun effet n’a été vu sous {limit:g}° de tilt, et cette cellule est en dessous."
             )
-        if kpis.synthetic_days is not None:
+        if kpis.days is not None:
             warnings.append(TILT_ON_4_HOURS)
         return CapexPrediction(
             "downtilt",
@@ -452,8 +506,8 @@ class OpexModel:
         self, cell: CellConfig, share: float | None, kpis: CellInputs
     ) -> CapexPrediction:
         if self._nr is None:
-            # Load in proportion to users needs no file, only synthetic KPIs.
-            if kpis.synthetic_days is None:
+            # Load in proportion to users needs no file, only the KPIs of the dataset.
+            if kpis.days is None:
                 self._require("5G")
             return self._proportional_5g(cell, share, kpis)
         limits = self._nr
@@ -501,9 +555,9 @@ class OpexModel:
     ) -> CapexPrediction:
         if cell.cell_key not in kpis.cells_5g:
             raise PredictionUnavailable(NO_KPI)
-        share = _checked_share(share, MIN_SHARE_5G, MAX_SHARE_5G_UNTESTED, tested=False)
+        share = _checked_share(share, MIN_SHARE_FORMULA, MAX_SHARE_FORMULA, tested=False)
         before = kpis.cells_5g[cell.cell_key]["prb0"]
-        if not before >= MIN_PRB_5G:
+        if not before >= MIN_PRB_FORMULA:
             raise PredictionUnavailable(TOO_LIGHT)
         if before > HIGH_PRB:
             # The proportion promises far too much relief on a full cell.
@@ -528,6 +582,8 @@ class OpexModel:
         """
         prb = kpi["prb0"]
         p = min(max(prb / 100, 0.001), 0.995)
+        if output not in self._trees:
+            return [_formula_change(prb, p, ratio) for ratio in ratios]
         features, boosters, start = self._trees[output]
         rows, base = [], []
         for ratio in ratios:
@@ -568,11 +624,13 @@ class OpexModel:
     def _offload_4g(
         self, cell: CellConfig, share: float | None, kpis: CellInputs
     ) -> CapexPrediction:
-        limits, errors = self._busy["neighbour_offload"], self._busy["errors"]
+        busy = self._limits_4g(kpis)
+        limits, errors = busy["neighbour_offload"], busy.get("errors", {})
         kpi = kpis.cells_4g.get(cell.cell_key)
         if kpi is None:
             raise PredictionUnavailable(NO_KPI)
-        share = _checked_share(share, limits["min_share"], limits["max_share"])
+        tested = bool(self._busy)
+        share = _checked_share(share, limits["min_share"], limits["max_share"], tested)
         before = kpi["prb0"]
         if not before >= limits["min_prb0"]:
             raise PredictionUnavailable(TOO_LIGHT)
@@ -581,12 +639,12 @@ class OpexModel:
         result = CapexPrediction(
             "neighbour_offload",
             cell.cell_key,
-            [self._moved(cell.cell_key, "target", kpi, ratio, self._busy["losing"])],
-            errors["offload_over_80" if high else "offload"],
+            [self._moved(cell.cell_key, "target", kpi, ratio, busy.get("losing", NO_RANGE))],
+            errors.get("offload_over_80" if high else "offload"),
             [f"{100 * share:.0f} % des utilisateurs quittent la cellule"],
             busy_hour=True,
         )
-        if not (kpi["thr0"] > 0 and kpi["act0"] > MIN_ACTIVE):
+        if not tested or not (kpi["thr0"] > 0 and kpi["act0"] > MIN_ACTIVE):
             return result
         after = {
             name: kpi[name] * math.exp(self._changes(output, kpi, [ratio])[0])
@@ -614,12 +672,13 @@ class OpexModel:
     def _balancing(
         self, cell: CellConfig, share: float | None, kpis: CellInputs
     ) -> CapexPrediction:
-        limits, errors = self._busy["interband_balancing"], self._busy["errors"]
+        busy = self._limits_4g(kpis)
+        limits, errors = busy["interband_balancing"], busy.get("errors", {})
         kpi = kpis.bands_4g.get(cell.cell_key)
         if kpi is None:
             raise PredictionUnavailable(NO_KPI)
-        least = self._busy["neighbour_offload"]["min_share"]
-        share = _checked_share(share, least, limits["max_loss"])
+        least = busy["neighbour_offload"]["min_share"]
+        share = _checked_share(share, least, limits["max_loss"], bool(self._busy))
         before = kpi["prb0"]
         if not before >= limits["min_prb0"]:
             raise PredictionUnavailable(TOO_LIGHT)
@@ -661,9 +720,10 @@ class OpexModel:
                     "effet trop faible pour être prédit."
                 )
         else:
+            spread = busy.get("gaining", NO_RANGE)
             for key, band in known.items():
                 try:
-                    helpers.append(self._moved(key, "helper", band, gain, self._busy["gaining"]))
+                    helpers.append(self._moved(key, "helper", band, gain, spread))
                 except PredictionUnavailable:
                     continue
             if len(helpers) < len(known):
@@ -677,17 +737,31 @@ class OpexModel:
         return CapexPrediction(
             "interband_balancing",
             cell.cell_key,
-            [self._moved(cell.cell_key, "target", kpi, 1 - share, self._busy["losing"]), *helpers],
-            errors["giving_over_80" if high else "giving"],
+            [
+                self._moved(cell.cell_key, "target", kpi, 1 - share, busy.get("losing", NO_RANGE)),
+                *helpers,
+            ],
+            errors.get("giving_over_80" if high else "giving"),
             [
                 f"{100 * share:.0f} % des utilisateurs quittent la cellule",
                 "répartis entre les autres bandes selon leurs utilisateurs "
-                + ("actuels" if kpis.synthetic_days is None else "actifs"),
+                + ("actuels" if kpis.days is None else "actifs"),
             ],
             warnings=warnings,
             busy_hour=True,
-            helper_error_points=errors["receiving"] if helpers else None,
+            helper_error_points=errors.get("receiving") if helpers else None,
         )
+
+
+NO_RANGE = Spread((), (None,))
+
+
+def _formula_change(prb: float, p: float, ratio: float) -> float:
+    """PRB change in points from the two queueing formulas; ``p`` is the load before, 0 to 1."""
+    if ratio < 1:
+        return 100 * (1 - (1 - p) ** ratio) - prb
+    active = p / (1 - p) * ratio
+    return 100 * active / (1 + active) - prb
 
 
 def _percent(value: float) -> float:

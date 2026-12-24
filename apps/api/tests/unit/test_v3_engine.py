@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from smart_capex_api.v3_engine import (
+    ACTION_PRIORS,
+    ActionCandidate,
     CellConfig,
     CellDay,
+    choose_action,
     classify_cell,
     excess_share,
     is_congested,
@@ -159,6 +162,24 @@ def test_neighbour_offload_and_facing_uptilt() -> None:
     rec = next(r for r in recs if r.cell_key == "A-1-L1800")
     assert rec.action.action_id == "uptilt_facing"
     assert rec.action.helpers == ("B-1-L1800",)
+
+
+def test_an_action_backed_by_real_data_comes_before_the_others() -> None:
+    def option(action: str, users: float) -> ActionCandidate:
+        family, rate, label = ACTION_PRIORS[action]
+        return ActionCandidate(action, family, label, rate, 1.0, users, 0.0, (), "")
+
+    options = [
+        option("add_band", 9), option("tilt_power", 8), option("uptilt_facing", 7),
+        option("downtilt", 6), option("neighbour_offload", 1), option("interband_balancing", 2),
+    ]  # fmt: skip
+    best, rest = choose_action(options, "4G")
+    assert [best.action_id, *(c.action_id for c in rest)] == [
+        "interband_balancing", "neighbour_offload", "downtilt",
+        "tilt_power", "uptilt_facing", "add_band",
+    ]  # fmt: skip
+    # In 5G only the offload was tested.
+    assert choose_action(options, "5G")[0].action_id == "neighbour_offload"
 
 
 def test_capex_ladder_band_then_sector_then_new_site() -> None:

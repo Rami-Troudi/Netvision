@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 from test_v3_sim import _network
 
-from smart_capex_api.opex_model import OPEX_ACTIONS, OpexModel, opex_model, synthetic_kpis
+from smart_capex_api.opex_model import OPEX_ACTIONS, OpexModel, dataset_kpis, opex_model
 from smart_capex_api.v3_engine import CellDay
 from smart_capex_api.v3_routes import (
     SimulationRequest,
@@ -239,7 +239,7 @@ def test_the_share_needed_to_go_below_80(network, tmp_path, prb, needed, safer) 
     folder = _bundle(tmp_path, network[0], target_prb=prb)
     actions = _action_list(*network, TARGET, model_dir=folder)
     found = {a["action_id"]: a["share_needed"] for a in actions}
-    assert found["downtilt"] is None
+    assert found["downtilt"] == found["neighbour_offload"]
     if needed is None:
         assert found["neighbour_offload"] is None
         return
@@ -262,7 +262,6 @@ def test_no_share_is_offered_when_none_is_enough(network, tmp_path, monkeypatch)
     assert found["interband_balancing"]["share_needed"]["most"] == 0.66
     nr = _action_list(*_as_5g(network), TARGET, model_dir=folder)
     assert all(a["share_needed"] is None for a in nr)
-    assert all(a["share_needed"] is None for a in _action_list(*network, TARGET))
 
 
 def test_balancing_says_when_another_band_would_be_too_loaded(network, tmp_path) -> None:
@@ -352,7 +351,7 @@ def test_moves_that_the_real_cases_do_not_cover_are_refused(network, tmp_path) -
             _run(network, str(light), action, share=0.3)
 
 
-def test_a_folder_without_these_methods_gives_no_number(network, tmp_path) -> None:
+def test_a_folder_without_these_methods_leaves_the_formulas(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
     meta = json.loads((tmp_path / "model.json").read_text())
     del meta["opex"]["busy_hour_5g"], meta["opex"]["busy_hour_4g"]["prb_v2"]
@@ -360,8 +359,8 @@ def test_a_folder_without_these_methods_gives_no_number(network, tmp_path) -> No
     (tmp_path / "busy_cells_5g.csv").unlink()
     for net in (network, _as_5g(network)):
         for where in (folder, ""):
-            with pytest.raises(HTTPException, match="pas installé"):
-                _run(net, where, "neighbour_offload", share=0.3)
+            found = _run(_load_of(net, TARGET, 60.0), where, "neighbour_offload", share=0.3)
+            assert found["cells"][0]["prb_before"] == 60.0 and found["validated"] is False
     assert _run(network, folder, "downtilt", tilt_delta_deg=2)["cells"]
 
 
@@ -401,13 +400,15 @@ def test_the_page_learns_the_shares_accepted(network, tmp_path) -> None:
     nr = _as_5g(network)
     assert ranges(nr, folder)["neighbour_offload"] == (0.1, 0.6)
     assert ranges(nr, folder, is_synthetic=True)["neighbour_offload"] == (0.1, 0.5)  # above 80 %
-    assert ranges(network, "") == {}
+    formulas = {"neighbour_offload": (0.1, 0.7), "interband_balancing": (0.1, 0.7)}
+    assert ranges(network, "") == formulas
     assert ranges(nr, "", is_synthetic=True) == {"neighbour_offload": (0.1, 0.7)}
 
 
 def test_other_opex_actions_give_no_number(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
-    evidence = {a["action_id"]: a["evidence"] for a in _action_list(*network, TARGET)}
+    actions = _action_list(*network, TARGET, model_dir=folder)
+    evidence = {a["action_id"]: a["evidence"] for a in actions}
     for action in set(OPEX_ACTIONS) - {"interband_balancing", "neighbour_offload", "downtilt"}:
         assert evidence[action] == "none"
         with pytest.raises(HTTPException) as err:
@@ -424,10 +425,13 @@ def test_5g_and_a_missing_private_model_give_no_number(network, tmp_path) -> Non
     old = tmp_path / "old"
     old.mkdir()
     (old / "model.json").write_text(json.dumps({"period": "test", "actions": {}}))
-    for action in ("interband_balancing", "downtilt"):
-        for net, where in ((_as_5g(network), folder), (network, ""), (network, str(old))):
-            with pytest.raises(HTTPException, match="Pas de prédiction"):
-                _run(net, where, action, share=0.5)
+    for net, where, action in (
+        (_as_5g(network), folder, "interband_balancing"), (_as_5g(network), "", "downtilt"),
+        (_as_5g(network), "", "interband_balancing"), (_as_5g(network), folder, "downtilt"),
+        (network, "", "downtilt"), (network, str(old), "downtilt"),
+    ):  # fmt: skip
+        with pytest.raises(HTTPException, match="Pas de prédiction"):
+            _run(net, where, action, share=0.5)
 
 
 def test_stored_simulations_of_opex_actions_are_not_returned() -> None:
@@ -438,7 +442,10 @@ def test_stored_simulations_of_opex_actions_are_not_returned() -> None:
     out = _supported(dict(rec))
     assert out["sim_target_days_after"] is None and out["advised_days_after"] == 3
     assert out["rank"] == 1
-    out = _supported({**rec, "family": "CAPEX", "advised_family": "OPEX"})
+    assert "evidence" not in out
+    assert _supported({**rec, "action_id": "tilt_power"}, "4G")["evidence"] == "none"
+    out = _supported({**rec, "family": "CAPEX", "advised_family": "OPEX"}, "4G")
+    assert "evidence" not in out
     assert out["sim_target_days_after"] == 0 and out["advised_days_after"] is None
 
 
@@ -468,7 +475,7 @@ def _load_of(network, cell_key, prb, users=5.0):
     return cells, [replace(d, prb=prb, users=users) if d.cell_key == cell_key else d for d in days]
 
 
-def test_synthetic_kpis_are_means_without_the_missing_values() -> None:
+def test_dataset_kpis_are_means_without_the_missing_values() -> None:
     days = [
         CellDay("a", "2026-12-01", 80.0, 1000.0, 4.0, None),
         CellDay("a", "2026-12-02", 90.0, None, None, None),
@@ -477,7 +484,7 @@ def test_synthetic_kpis_are_means_without_the_missing_values() -> None:
         CellDay("b", "2026-12-01", None, 1000.0, 4.0, None),
         CellDay("c", "2026-12-01", 50.0, None, None, None),
     ]
-    kpis = synthetic_kpis(days)
+    kpis = dataset_kpis(days)
     assert kpis["a"] == {"prb0": 85.0, "act0": 6.0, "thr0": 2000.0, "usr0": 6.0}
     assert "b" not in kpis
     assert kpis["c"]["prb0"] == 50.0 and np.isnan(kpis["c"]["usr0"])
@@ -545,11 +552,61 @@ def test_5g_offload_needs_no_folder_on_a_synthetic_dataset(network) -> None:
             _synthetic(nr, "", "neighbour_offload", share=share)
     with pytest.raises(HTTPException, match="trop faible"):
         _synthetic(_load_of(nr, TARGET, 9.0), "", "neighbour_offload", share=0.2)
-    with pytest.raises(HTTPException, match="pas installé"):
-        _run(nr, "", "neighbour_offload", share=0.25)
-    for action in ("neighbour_offload", "interband_balancing", "downtilt"):
-        with pytest.raises(HTTPException, match="entraîné n’est pas installé"):
-            _synthetic(network, "", action, share=0.25)
+    real = _run(nr, "", "neighbour_offload", share=0.25)
+    assert real["cells"] == res["cells"] and real["validated"] is False
+    with pytest.raises(HTTPException, match="entraîné n’est pas installé"):
+        _synthetic(network, "", "downtilt")
+
+
+def test_4g_without_the_trees_uses_the_published_formulas(network) -> None:
+    for run, source in ((_synthetic, "synthétiques"), (_run, "du réseau importé")):
+        res = run(network, "", "neighbour_offload", share=0.4)
+        # Loaded while one user is active: 1 - 0.08 ** 0.6.
+        assert [(c["prb_before"], c["prb_after"]) for c in res["cells"]] == [(92.0, 78.0)]
+        assert res["validated"] is False and res["error_points"] is None
+        assert res["cells"][0]["prb_after_range"] is None
+        assert res["throughput_kbps"] is None and res["active_users"] is None
+        assert res["warnings"] == [] and res["busy_hour"]
+        assert res["notes"][-1] == f"KPI {source}, moyenne de 14 jours à l’heure de pointe"
+        res = run(network, "", "interband_balancing", share=0.2)
+        # The other band has 1.7 times its users: 0.3 / 0.7 * 1.7 active users in the queue.
+        assert [(c["prb_before"], c["prb_after"]) for c in res["cells"]] == [
+            (92.0, 86.7), (30.0, 42.1),
+        ]  # fmt: skip
+        assert res["validated"] is False and res["helper_error_points"] is None
+    for share in (0.09, 0.71):
+        with pytest.raises(HTTPException, match="acceptée ici va de 10 à 70 %"):
+            _run(network, "", "neighbour_offload", share=share)
+
+
+def test_the_formulas_are_never_shown_as_validated(network, tmp_path) -> None:
+    def shown(net, folder, synthetic=False):
+        found = _action_list(*net, TARGET, model_dir=folder, is_synthetic=synthetic)
+        return {a["action_id"]: a for a in found}
+
+    nr = _load_of(_as_5g(network), TARGET, 60.0)
+    for synthetic in (True, False):
+        actions = shown(network, "", synthetic)
+        assert actions["neighbour_offload"]["evidence"] == "estimate"
+        assert actions["interband_balancing"]["evidence"] == "estimate"
+        assert shown(nr, "", synthetic)["neighbour_offload"]["evidence"] == "estimate"
+        # 1 - 0.08 ** kept is under 0.8 from 37 % of the users; no margin was measured.
+        need = actions["neighbour_offload"]["share_needed"]
+        assert (need["needed"], need["safer"], need["most"]) == (0.37, None, 0.7)
+    folder = _bundle(tmp_path, network[0])
+    assert shown(network, folder)["neighbour_offload"]["evidence"] == "validated"
+
+
+def test_a_downtilt_shows_its_target_and_the_antenna(network, tmp_path) -> None:
+    for folder in ("", _bundle(tmp_path, network[0])):
+        actions = {a["action_id"]: a for a in _action_list(*network, TARGET, model_dir=folder)}
+        tilt = actions["downtilt"]
+        assert tilt["share_needed"] == actions["neighbour_offload"]["share_needed"]
+        assert tilt["share_needed"]["needed"]
+        cell = next(c for c in network[0] if c.cell_key == TARGET)
+        assert tilt["antenna"] == {"height_m": cell.height_m, "tilt_deg": cell.tilt_deg}
+        assert actions["tilt_power"]["antenna"] is None
+        assert actions["tilt_power"]["share_needed"] is None
 
 
 def test_the_5g_test_error_is_shown_with_the_load_it_was_measured_on(network, trees_only) -> None:
@@ -609,7 +666,7 @@ def test_damaged_trees_stop_the_4g_methods_only(network, trees_only, tmp_path, d
 
 
 @pytest.mark.parametrize(
-    "text", ["", "{", "[]", "null", '{"opex": 3}', '{"opex": {"downtilt": 1}}']
+    "text", ["", "{", "[]", "null", '{"opex": 3}', '{"opex": {"downtilt": 1, "busy_hour_4g": 1}}']
 )
 def test_a_damaged_model_file_is_no_prediction(network, tmp_path, text) -> None:
     (tmp_path / "model.json").write_text(text)

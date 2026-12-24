@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
-import { ACTIONS, ConsoleData, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, shareNeededText, timelineLabel, type Rules } from "./consoleData";
+import { ACTIONS, ConsoleData, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, shareNeededText, tiltAreaText, timelineLabel, type Rules } from "./consoleData";
 import { buildSiteHierarchy, dayProperties } from "./cellModel";
 import { dayDate, explore } from "./explore";
 import { consoleMarkup } from "./markup";
@@ -139,7 +139,7 @@ it("says which load a result is about, and passes on its warnings in English", (
 it("claims a measured error only when the server has one, and names synthetic KPIs", () => {
   const res = { method: "learned" as const, action_id: "neighbour_offload", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: null, validated: false, busy_hour: true, notes: [], is_synthetic: true };
   const bare = consoleLearnedResult(res);
-  expect(bare.unproven).toBe("Not validated: load in proportion to users. The tested model is not installed on this server.");
+  expect(bare.unproven).toBe("Not validated: published load formula, not checked on this network. The tested model is not installed on this server.");
   expect(bare.note).toBe("Not predicted: load added to other sites, throughput, congested days.");
   expect([bare.learnedError, bare.synthetic]).toEqual([null, true]);
   const tested = consoleLearnedResult({ ...res, action_id: "interband_balancing", error_points: 2, validated: true });
@@ -158,6 +158,19 @@ it("says which share of users is needed to go below 80% load", () => {
   expect(shareNeededText({ ...share, sector_full: true })).toContain("balancing alone is not enough");
   expect(shareNeededText({ ...share, needed: null })).toContain("No share up to 60%");
   expect(shareNeededText({ ...share, needed: null, most: null })).toBe("This action cannot bring this cell below 80% PRB.");
+});
+
+it("shows the area a downtilt acts on, from geometry alone", () => {
+  // 30 m high: 429 m at 4 degrees, 285 m at 6 degrees.
+  expect(tiltAreaText({ height_m: 30, tilt_deg: 4 }, 2)).toBe("With 2° more tilt, the center of the beam would reach the ground about 290 m from the antenna, instead of 430 m: users beyond are the most affected. Geometry only: flat ground, antenna at 30 m.");
+  expect(tiltAreaText({ height_m: 30, tilt_deg: 0 }, 2)).toContain("today it points to the horizon");
+  expect(tiltAreaText({ height_m: 30, tilt_deg: -3 }, 2)).toBe("");
+});
+
+it("says which recommended actions have no proven effect", () => {
+  const alternative = { action_id: "tilt_power", family: "OPEX", reason: null, recovery_rate: 0.1, feasibility: 1, recovered_users_month: 1, recovered_gb_month: 1, evidence: "none" };
+  const recommendation = { ...alternative, action_id: "downtilt", evidence: "estimate", exclusion: null, alternatives: [alternative, { ...alternative, action_id: "add_band", family: "CAPEX", evidence: undefined }] } as unknown as V3CellDetail["recommendation"];
+  expect(recommendationCards({ congestion: null, recommendation }).cards.map((c) => c.evidence)).toEqual(["estimate", "none", null]);
 });
 
 it("translates the reasons for giving no OPEX prediction", () => {

@@ -1,7 +1,7 @@
 // The Action Simulator and Site Planning sections.
 import Chart from 'chart.js/auto';
 import { simParam } from '../../radio/v3Model';
-import { ACTIONS, shareNeededText } from '../consoleData';
+import { ACTIONS, shareNeededText, tiltAreaText } from '../consoleData';
 import { announce } from '../panels';
 import { decimal, language, percent, t } from '../text';
 import { showNotification } from './dialogs';
@@ -278,7 +278,8 @@ export function buildActionParamsUI(actionId) {
             <input type="number" id="param-value" class="action-input" placeholder="${required ? '' : t('Automatic')}"
                 min="${Math.round(param.min * scale * 10) / 10}" max="${Math.round(param.max * scale * 10) / 10}" step="${param.step * scale}">
             <div class="action-hint">${required ? t('Share of the connected users that leaves this cell.') : t('Leave empty for the automatic setting.')} ${t('Range {0} to {1}.', Math.round(param.min * scale * 10) / 10, Math.round(param.max * scale * 10) / 10)}</div>
-            ${share ? `<div class="action-hint" data-share-needed>${escapeHtml(shareNeededText(share))}</div>` : ''}` : ''}
+            ${share ? `<div class="action-hint" data-share-needed>${escapeHtml(shareNeededText(share))}</div>` : ''}
+            ${known?.antenna ? '<div class="action-hint" data-tilt-area></div>' : ''}` : ''}
     `);
     const input = document.getElementById('param-value');
     if (!input) return;
@@ -286,7 +287,12 @@ export function buildActionParamsUI(actionId) {
     const start = share ? share.needed : param.fallback;
     if (typed) input.dataset.typed = '1';
     if (typed || (required && start !== null)) input.value = typed || String(Math.round(start * scale));
-    input.addEventListener('input', () => { input.dataset.typed = '1'; });
+    const area = container.querySelector('[data-tilt-area]');
+    const showArea = () => {
+        if (area) area.textContent = tiltAreaText(known.antenna, Math.min(param.max, Math.max(param.min, Number(input.value) || param.fallback)));
+    };
+    showArea();
+    input.addEventListener('input', () => { input.dataset.typed = '1'; showArea(); });
 }
 
 const PARAM_LABELS = Object.freeze({

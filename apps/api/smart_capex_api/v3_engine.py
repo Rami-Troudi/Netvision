@@ -76,6 +76,20 @@ ACTION_PRIORS: dict[str, tuple[str, float | None, str]] = {
     "add_sector": ("CAPEX", 0.85, "Ajout de secteur"),
     "new_site": ("CAPEX", None, "Nouveau site"),
 }
+EVIDENCE_ORDER = ("validated", "estimate", "none")
+
+
+def evidence(action_id: str, technology: str) -> str:
+    """How far real data backs the effect of an OPEX action: validated, estimate or none."""
+    if technology == "4G" and action_id == "interband_balancing":
+        return "validated"
+    if technology in ("4G", "5G") and action_id == "neighbour_offload":
+        return "validated"
+    if technology == "4G" and action_id == "downtilt":
+        return "estimate"
+    return "none"
+
+
 CAPEX_LADDER = ("add_band", "add_sector", "new_site")
 BANDS_4G = ("L800", "L1800", "L2100", "L2600")
 MAX_SECTORS = 4
@@ -476,16 +490,19 @@ def candidate_actions(
 
 def choose_action(
     candidates: Sequence[ActionCandidate],
+    technology: str,
 ) -> tuple[ActionCandidate | None, list[ActionCandidate]]:
     """OPEX first when one is feasible, else the first CAPEX rung.
 
-    Among feasible OPEX actions the one recovering the most users wins, then GB.
+    Among feasible OPEX actions the one best backed by real data wins, then the one
+    recovering the most users, then GB.
     """
 
-    def key(c: ActionCandidate) -> tuple[float, float]:
-        return (c.recovered_users_month or 0.0, c.recovered_gb_month or 0.0)
+    def key(c: ActionCandidate) -> tuple[int, float, float]:
+        backed = EVIDENCE_ORDER.index(evidence(c.action_id, technology))
+        return (backed, -(c.recovered_users_month or 0.0), -(c.recovered_gb_month or 0.0))
 
-    opex = sorted((c for c in candidates if c.family == "OPEX"), key=key, reverse=True)
+    opex = sorted((c for c in candidates if c.family == "OPEX"), key=key)
     capex = [c for c in candidates if c.family == "CAPEX"]
     capex.sort(key=lambda c: CAPEX_LADDER.index(c.action_id))
     ordered = opex + capex
@@ -536,7 +553,7 @@ def recommend(
             recs.append(Recommendation(**base, action=None, exclusion=cong.exclusion))
             continue
         cands = candidate_actions(cfg, cong, config_by_key, cells_by_site, days_by_cell, sites)
-        action, alternatives = choose_action(cands)
+        action, alternatives = choose_action(cands, cfg.technology)
         recs.append(Recommendation(**base, action=action, alternatives=alternatives))
 
     def rank_key(r: Recommendation) -> tuple[int, float, float, float]:

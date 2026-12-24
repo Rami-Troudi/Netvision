@@ -167,6 +167,8 @@ export interface RecommendationCard {
   daysBefore: number | null;
   daysAfter: number | null;
   spills: number;
+  /** How far real data backs an OPEX action. */
+  evidence: NvAction["evidence"];
 }
 
 const EXCLUSIONS: Record<string, string> = {
@@ -185,7 +187,7 @@ export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "r
     return { cards: [], message: days > 0 ? t("No action needed: congested on only {0} of {1} days.", days, congestion?.days_observed) : t("No action needed: this cell is not congested.") };
   }
   // The rule-based gains of OPEX actions are hidden: real data did not confirm them.
-  const card = (a: Pick<V3Alternative, "action_id" | "recovery_rate" | "feasibility" | "recovered_users_month" | "recovered_gb_month"> & { family: string | null; reason: string | null }): RecommendationCard => ({
+  const card = (a: { evidence?: NvAction["evidence"] } & Pick<V3Alternative, "action_id" | "recovery_rate" | "feasibility" | "recovered_users_month" | "recovered_gb_month"> & { family: string | null; reason: string | null }): RecommendationCard => ({
     actionId: a.action_id,
     title: ACTIONS[a.action_id]?.name ?? a.action_id,
     timeline: ACTIONS[a.action_id]?.timeline ?? "court_terme",
@@ -198,6 +200,7 @@ export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "r
     daysBefore: null,
     daysAfter: null,
     spills: 0,
+    evidence: a.evidence ?? null,
   });
   const first = card({ ...rec, action_id: rec.action_id, feasibility: rec.feasibility ?? 0 });
   first.daysBefore = rec.sim_target_days_before ?? null;
@@ -277,6 +280,24 @@ export function shareNeededText(share: NvShareNeeded): string {
   return `${t("To go below 80% PRB, about {0} of the users must leave.", pct(share.needed))}${safer} ${t("This is the share needed, not what a setting will do.")}${full}`;
 }
 
+/** Where the center of the beam meets flat ground, in metres; null at the horizon or above. */
+function beamReach(heightM: number, tiltDeg: number): number | null {
+  return tiltDeg > 0 ? heightM / Math.tan((tiltDeg * Math.PI) / 180) : null;
+}
+
+/** The area that a downtilt acts on, from geometry alone. */
+export function tiltAreaText(antenna: NonNullable<NvAction["antenna"]>, degrees: number): string {
+  const short = (value: number) => (Number.isInteger(value) ? String(value) : decimal(value));
+  const metres = (value: number | null) => (value === null || value > 10_000 ? null : String(Math.round(value / 10) * 10));
+  const now = metres(beamReach(antenna.height_m, antenna.tilt_deg));
+  const after = metres(beamReach(antenna.height_m, antenna.tilt_deg + degrees));
+  if (after === null) return "";
+  const move = now === null
+    ? t("With {0}° more tilt, the center of the beam would reach the ground about {1} m from the antenna; today it points to the horizon.", short(degrees), after)
+    : t("With {0}° more tilt, the center of the beam would reach the ground about {1} m from the antenna, instead of {2} m: users beyond are the most affected.", short(degrees), after, now);
+  return `${move} ${t("Geometry only: flat ground, antenna at {0} m.", short(antenna.height_m))}`;
+}
+
 /** Busy-hour or average load of the target and the cells around it, learned from past cases. */
 export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   const target = res.cells.find((c) => c.role === "target");
@@ -288,7 +309,7 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   const error = res.validated === false ? null : res.error_points;
   const unproven = res.action_id === "downtilt"
     ? t("Estimate, not validated.")
-    : t("Not validated: load in proportion to users. The tested model is not installed on this server.");
+    : t("Not validated: published load formula, not checked on this network. The tested model is not installed on this server.");
   const points = (value: number) => decimal(Math.abs(value));
   let verdict = t("{0}: no result.", loadName);
   if (range) verdict = t("{0} may fall by {1} to {2} points.", loadName, points(change(range[1])), points(change(range[0])));
