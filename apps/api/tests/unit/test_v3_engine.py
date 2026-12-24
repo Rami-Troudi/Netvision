@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from smart_capex_api.v3_engine import (
     ACTION_PRIORS,
     ActionCandidate,
@@ -175,8 +177,8 @@ def test_an_action_backed_by_real_data_comes_before_the_others() -> None:
     ]  # fmt: skip
     best, rest = choose_action(options, "4G")
     assert [best.action_id, *(c.action_id for c in rest)] == [
-        "interband_balancing", "neighbour_offload", "downtilt",
-        "tilt_power", "uptilt_facing", "add_band",
+        "interband_balancing", "neighbour_offload", "tilt_power",
+        "uptilt_facing", "downtilt", "add_band",
     ]  # fmt: skip
     # In 5G only the offload was tested.
     assert choose_action(options, "5G")[0].action_id == "neighbour_offload"
@@ -231,3 +233,21 @@ def test_nearest_sites_are_found_beyond_the_first_grid_cells() -> None:
         radius = max(1_500.0, 2.5 * truth[0][0])
         assert index.nearest_m[site] == truth[0][0]
         assert [s for s, _ in index.neighbours[site]] == [s for d, s in truth if d <= radius]
+
+
+def test_an_overshooting_cell_is_turned_down_only_when_the_radio_model_agrees() -> None:
+    def options(tilt: float, ta: float = 2_000.0) -> set[str]:
+        cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.01, az0=180.0)
+        cells += _site("C", 10.012, 35.994, az0=60.0) + _site("D", 9.988, 35.994, az0=60.0)
+        hot = "A-1-L1800"
+        cells = [replace(c, tilt_deg=tilt if c.cell_key == hot else 6.0) for c in cells]
+        days = [replace(d, ta_p90_m=ta) for d in _days(cells, hot, {})]
+        _, recs = recommend(cells, days)
+        rec = next(r for r in recs if r.cell_key == hot)
+        return {a.action_id for a in (rec.action, *rec.alternatives) if a.family == "OPEX"}
+
+    assert {"downtilt", "tilt_power"} <= options(3.0)
+    # At the horizon, 2 degrees more bring users to the cell: only less power helps.
+    assert "tilt_power" in options(0.0) and "downtilt" not in options(0.0)
+    assert "tilt_power" in options(5.0) and "downtilt" not in options(5.0)
+    assert not options(3.0, ta=300.0) & {"downtilt", "tilt_power"}

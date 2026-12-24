@@ -38,6 +38,7 @@ import numpy as np
 
 from .v3_engine import (
     BANDS_4G,
+    TRIAL_POWER_DB,
     CellConfig,
     CellDay,
     SiteIndex,
@@ -360,8 +361,7 @@ class Simulator:
         elif action_id == "downtilt":
             spec.tilt_delta_deg = 2.0
         elif action_id == "tilt_power":
-            c = self.configs[target]
-            spec.power_delta_db = max(0.0, min(3.0, c.max_power_dbm - c.power_dbm))
+            spec.power_delta_db = TRIAL_POWER_DB
         return spec
 
     def simulate(
@@ -790,8 +790,6 @@ def action_blocker(
 
         if len({c.sector for c in site_cells} | {cell.sector}) >= MAX_SECTORS:
             return "Le site a déjà le nombre maximal de secteurs."
-    if action_id == "tilt_power" and cell.max_power_dbm - cell.power_dbm < 0.5:
-        return "Déjà à la puissance maximale."
     if action_id in HELPER_ACTIONS and not helpers:
         return "Aucune cellule d’appui disponible."
     return None

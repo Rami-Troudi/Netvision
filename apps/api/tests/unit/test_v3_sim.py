@@ -191,7 +191,8 @@ def test_action_blocker_checks_bands_sectors_power_and_helpers() -> None:
     four = others + [replace(others[0], cell_key="F-S4-L800", sector=4)]
     assert action_blocker(cell, four, "add_sector", None) is not None
     assert action_blocker(cell, others, "tilt_power", None) is None
-    assert action_blocker(replace(cell, power_dbm=46.0), others, "tilt_power", None) is not None
+    # At full power the cell can still be turned down.
+    assert action_blocker(replace(cell, power_dbm=46.0), others, "tilt_power", None) is None
     assert action_blocker(cell, others, "neighbour_offload", None) is not None
     assert action_blocker(cell, others, "neighbour_offload", ["x"]) is None
 

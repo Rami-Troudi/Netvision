@@ -71,10 +71,10 @@ OPEX actions show only what real data supports, see `apps/api/smart_capex_api/op
 - For a 4G cell above 80 % PRB, the simulator first fills in the share of users that must leave to go below 80 %. It is a need, not the effect of a setting.
 - The load added to neighbor sites and the congested days are not predicted.
 - Tilt, power and uptilt of the facing site come from a radio model, see `apps/api/smart_capex_api/antenna_model.py`: 3GPP path loss (TR 36.942) and antenna pattern (TR 36.942 and TR 36.814), flat ground, no fitted value. It finds the area where the cell is the strongest before and after the change, then the load formulas below give the new PRB. The result is always a range and is shown as a physical estimate, not validated. It needs three neighbor sites on the same band.
-- Comparing real 4G sectors confirms the direction of the downtilt. It does not confirm power, the facing site or anything in 5G, so those ranges include no change.
-- More power attracts users: the load of the cell rises. The page says so.
+- Real sectors could not confirm these effects, so every range includes no change. Only a dated change, compared with cells that were not touched, can prove them.
+- A downtilt or a lower power is recommended only for a cell that reaches beyond its neighbors, and when the radio model finds fewer users on it. More power attracts users and adds load; the page says so.
 - Next to a downtilt come the share of users that must leave a cell above 80 % PRB, and the distance where the center of the beam reaches the ground before and after, from geometry alone (flat ground).
-- Recommendations put the OPEX actions that real data backs first, then the 4G downtilt, then those marked "effect not confirmed". A network imported before this order keeps the old one until it is imported again.
+- Recommendations put the OPEX actions that real data backs first, then those marked "effect not confirmed". A network imported before this order keeps the old one until it is imported again.
 
 These models are confidential too and are read from the same private folder, which then also holds `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
 

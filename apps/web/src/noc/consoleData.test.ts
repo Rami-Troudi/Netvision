@@ -114,14 +114,13 @@ it("shows a learned CAPEX result as monthly load only", () => {
 });
 
 it("words a range of load by its two ends", () => {
-  const verdict = (low: number, high: number, action_id = "tilt_power", evidence: "estimate" | "physics" = "physics") => consoleLearnedResult({ method: "learned", action_id, evidence, target: "A", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: null, prb_after_range: [low, high] }], error_points: null, validated: false, busy_hour: true, notes: [], is_synthetic: false });
+  const verdict = (low: number, high: number, action_id = "tilt_power") => consoleLearnedResult({ method: "learned", action_id, target: "A", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: null, prb_after_range: [low, high] }], error_points: null, validated: false, busy_hour: true, notes: [], is_synthetic: false });
   expect(verdict(55, 60).verdict).toBe("Busy-hour load may fall by up to 5.0 points.");
   expect(verdict(60, 66).verdict).toBe("Busy-hour load may rise by up to 6.0 points.");
   expect(verdict(62, 66).verdict).toBe("Busy-hour load may rise by 2.0 to 6.0 points.");
   expect(verdict(58, 61).verdict).toBe("Busy-hour load may fall by up to 2.0 points or rise by up to 1.0.");
   expect(verdict(60, 60).verdict).toBe("Busy-hour load: no visible change.");
   expect(verdict(55, 60).note).toContain("Real sectors did not confirm this effect");
-  expect(verdict(55, 59, "downtilt", "estimate").note).toContain("confirms the direction");
   expect(verdict(35, 45, "interband_balancing").unproven).toBe("Not validated: two published load formulas, the range covers both.");
 });
 

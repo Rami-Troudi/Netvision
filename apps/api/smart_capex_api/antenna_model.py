@@ -14,7 +14,7 @@ to it. The two results are the ends of the range.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 
@@ -48,7 +48,7 @@ def _signal(cell: CellConfig, x: np.ndarray, y: np.ndarray, at: tuple[float, flo
 
 
 def users_kept(
-    configs: Sequence[CellConfig], target: CellConfig, changed: CellConfig
+    configs: Iterable[CellConfig], target: CellConfig, changed: CellConfig
 ) -> tuple[float, float]:
     """Users of ``target`` after / before, lowest and highest of the two cases.
 

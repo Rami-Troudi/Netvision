@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
+from .antenna_model import MAX_SITES
 from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import shared_pool
@@ -542,7 +543,8 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
 
     In remote areas the closest sites are further than that. Without them the engine
     would find no neighbour here, and not the action it recommended on the whole network.
-    So the sites that can be neighbours are always read, with the one closest to each.
+    So the sites that can be neighbours are always read, with the one closest to each, and
+    the closest sites of the same band, which the radio model needs.
 
     Only the days of the target's site and of its neighbour sites are read: no other cell
     can help or be affected, and in a city their days took most of the time.
@@ -560,10 +562,17 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
             FROM sites s, own WHERE s.site_id <> own.site_id
         ), near AS (
             SELECT site_id, geom FROM others ORDER BY m, site_id LIMIT $4
+        ), same_band AS (
+            SELECT o.site_id FROM others o WHERE EXISTS (
+                SELECT 1 FROM netvision_v3.cell_config g
+                JOIN netvision_v3.cell_config t USING (dataset_revision, technology, band)
+                WHERE t.dataset_revision = $1 AND t.cell_key = $2 AND g.site_id = o.site_id
+            ) ORDER BY o.m, o.site_id LIMIT $5
         ), kept AS (
             SELECT site_id FROM own
             UNION SELECT site_id FROM others WHERE m <= $3
             UNION SELECT site_id FROM near
+            UNION SELECT site_id FROM same_band
             UNION SELECT c.site_id FROM near n CROSS JOIN LATERAL (
                 SELECT s.site_id FROM sites s WHERE s.site_id <> n.site_id
                 ORDER BY ST_DistanceSphere(s.geom, n.geom) LIMIT 1
@@ -579,6 +588,7 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
         cell_key,
         SIM_RADIUS_M,
         NEIGHBOUR_MAX_SITES,
+        MAX_SITES + 2,  # a margin: the two distances are not computed in the same way
     )
     configs = [
         CellConfig(

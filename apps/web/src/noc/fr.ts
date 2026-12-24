@@ -192,7 +192,6 @@ export const FR: Record<string, string> = {
   "Not validated: two published load formulas, the range covers both.": "Non validé : deux formules de charge publiées, la fourchette couvre les deux.",
   "Physical estimate, not validated.": "Estimation physique, non validée.",
   "Computed from physics: 3GPP path loss and antenna pattern, flat ground, no buildings. The range covers two ways of spreading the users.": "Calculé par la physique : pertes de propagation et diagramme d’antenne 3GPP, sol plat, sans bâtiments. La fourchette couvre deux répartitions des utilisateurs.",
-  "Comparing real 4G sectors confirms the direction, often with less effect than the best end of the range.": "La comparaison de secteurs 4G réels confirme le sens, souvent avec moins d’effet que le meilleur bout de la fourchette.",
   "Real sectors did not confirm this effect, so the range includes no change.": "Les secteurs réels n’ont pas confirmé cet effet : la fourchette inclut donc l’absence de changement.",
   "Not validated: published load formula, not checked on this network. The tested model is not installed on this server.": "Non validé : formule de charge publiée, non vérifiée sur ce réseau. Le modèle testé n’est pas installé sur ce serveur.",
   "With {0}° more tilt, the center of the beam would reach the ground about {1} m from the antenna; today it points to the horizon.": "Avec {0}° de tilt en plus, le centre du faisceau toucherait le sol à environ {1} m de l’antenne ; aujourd’hui il vise l’horizon.",

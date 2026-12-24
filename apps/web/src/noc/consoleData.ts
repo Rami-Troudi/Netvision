@@ -257,7 +257,7 @@ function learnedNote(res: V3LearnedResult, error: number | null): string {
   if (ANTENNA_ACTIONS.has(res.action_id)) {
     return [
       t("Computed from physics: 3GPP path loss and antenna pattern, flat ground, no buildings. The range covers two ways of spreading the users."),
-      res.evidence === "estimate" ? t("Comparing real 4G sectors confirms the direction, often with less effect than the best end of the range.") : t("Real sectors did not confirm this effect, so the range includes no change."),
+      t("Real sectors did not confirm this effect, so the range includes no change."),
       t("Not predicted: {0}.", [t("load added to other sites"), t("throughput"), t("congested days")].join(", ")),
     ].join(" ");
   }

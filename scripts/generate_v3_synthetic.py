@@ -389,7 +389,7 @@ def build(args: argparse.Namespace) -> None:
             hot["tilt_deg"] = _r(rng.uniform(0.5, 2.5), 1)
             hot["_ta"] = near * rng.uniform(1.15, 1.7)
         elif scen == "tilt_power":
-            hot["power_dbm"] = _r(hot["max_power_dbm"] - rng.uniform(3.2, 5.0), 1)
+            hot["_ta"] = near * rng.uniform(1.15, 1.7)
         elif scen == "exclude_coverage":
             hot["_cqi"] = rng.uniform(4.8, 6.3)
         elif scen == "exclude_core":

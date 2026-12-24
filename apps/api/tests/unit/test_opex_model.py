@@ -384,8 +384,8 @@ def _range(res) -> tuple[float, float, float]:
 def test_a_downtilt_is_a_range_from_the_radio_model(area, tmp_path) -> None:
     res = _run(area, "", "downtilt", tilt_delta_deg=2)
     before, low, high = _range(res)
-    assert res["evidence"] == "estimate"
-    assert before == 92.0 and 60 < low < high < 92
+    assert res["evidence"] == "physics"
+    assert before == high == 92.0 and 60 < low < 92
     # More tilt, more relief. With the private folder only the KPIs change.
     assert _range(_run(area, "", "downtilt", tilt_delta_deg=4))[1] < low
     folder = _bundle(tmp_path, area[0])
@@ -399,7 +399,8 @@ def test_a_downtilt_is_a_range_from_the_radio_model(area, tmp_path) -> None:
 def test_power_and_facing_uptilt_may_have_no_effect(area) -> None:
     before, low, high = _range(_run(area, "", "tilt_power", power_delta_db=-2))
     assert low < high == before == 92.0
-    up = _run(area, "", "tilt_power")  # automatic: 3 dB more
+    assert _range(_run(area, "", "tilt_power"))[1] < low  # automatic: 3 dB less
+    up = _run(area, "", "tilt_power", power_delta_db=3)
     assert up["evidence"] == "physics" and _range(up)[1] == 92.0 < _range(up)[2]
     assert any("Plus de puissance attire" in w for w in up["warnings"])
     with pytest.raises(HTTPException, match="monter de 3.0 dB au plus"):
@@ -474,7 +475,6 @@ def test_each_action_says_what_backs_it(network, tmp_path) -> None:
     assert shown(_as_5g(network)) == {**physics, "neighbour_offload": "validated"}
     assert shown(network) == {
         **physics, "neighbour_offload": "validated", "interband_balancing": "validated",
-        "downtilt": "estimate",
     }  # fmt: skip
 
 

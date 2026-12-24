@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # --- Congestion rule -------------------------------------------------------
 
@@ -62,7 +62,9 @@ UPTILT_MIN_TILT = 6.0
 DOWNTILT_MAX_TILT = 3.0
 OVERSHOOT_TA_FACTOR = 1.5
 """Overshooting: busy-hour TA p90 above 1.5x half the distance to the nearest site."""
-POWER_HEADROOM_DB = 3.0
+TRIAL_TILT_DEG = 2.0
+TRIAL_POWER_DB = -3.0
+"""The changes tried in the radio model before a downtilt or a lower power is put forward."""
 
 # --- Actions ---------------------------------------------------------------
 
@@ -82,15 +84,13 @@ EVIDENCE_ORDER = ("validated", "estimate", "physics")
 def evidence(action_id: str, technology: str) -> str:
     """How far real data backs the effect of an OPEX action.
 
-    validated: tested on real cases. estimate: a radio model, and real sectors confirm the
-    direction. physics: a model or formula that real data did not confirm.
+    validated: tested on real cases. physics: a model or formula that real data did not
+    confirm. ``OpexModel.evidence`` adds estimate: a tested action, by formula only.
     """
     if technology == "4G" and action_id == "interband_balancing":
         return "validated"
     if technology in ("4G", "5G") and action_id == "neighbour_offload":
         return "validated"
-    if technology == "4G" and action_id == "downtilt":
-        return "estimate"
     return "physics"
 
 
@@ -359,6 +359,17 @@ def _candidate(
     )
 
 
+def _sheds_users(cell: CellConfig, changed: CellConfig, configs: Iterable[CellConfig]) -> bool:
+    """Whether the radio model finds fewer users on the cell, wherever they stand."""
+    from .antenna_model import users_kept  # it needs this module
+    from .capex_model import PredictionUnavailable
+
+    try:
+        return users_kept(configs, cell, changed)[1] < 1
+    except PredictionUnavailable:
+        return False
+
+
 def candidate_actions(
     cell: CellConfig,
     cong: CellCongestion,
@@ -448,36 +459,23 @@ def candidate_actions(
             )
         )
 
-    # Downtilt: overshooting cell with little tilt.
+    # Overshooting cell: more tilt when it has little, or less power. Only when the radio
+    # model agrees: on some cells a small downtilt brings users instead of moving them away.
     nearest = sites.nearest_m.get(cell.site_id, float("inf"))
     if (
         cong.median_ta_p90_m is not None
         and math.isfinite(nearest)
         and cong.median_ta_p90_m > OVERSHOOT_TA_FACTOR * nearest / 2
-        and cell.tilt_deg <= DOWNTILT_MAX_TILT
     ):
-        out.append(
-            _candidate(
-                "downtilt",
-                1.0,
-                cong,
-                (),
-                f"TA p90 {cong.median_ta_p90_m:.0f} m pour un site voisin à "
-                f"{nearest:.0f} m, tilt {cell.tilt_deg:.1f}°",
-            )
-        )
-
-    # Tilt/power: transmit power well below the maximum.
-    if cell.max_power_dbm - cell.power_dbm >= POWER_HEADROOM_DB:
-        out.append(
-            _candidate(
-                "tilt_power",
-                1.0,
-                cong,
-                (),
-                f"puissance {cell.power_dbm:.1f} dBm sur {cell.max_power_dbm:.1f} max",
-            )
-        )
+        far = f"TA p90 {cong.median_ta_p90_m:.0f} m pour un site voisin à {nearest:.0f} m"
+        lower = replace(cell, tilt_deg=cell.tilt_deg + TRIAL_TILT_DEG)
+        if cell.tilt_deg <= DOWNTILT_MAX_TILT and _sheds_users(cell, lower, configs.values()):
+            reason = f"{far}, tilt {cell.tilt_deg:.1f}°"
+            out.append(_candidate("downtilt", 1.0, cong, (), reason))
+        weaker = replace(cell, power_dbm=cell.power_dbm + TRIAL_POWER_DB)
+        if _sheds_users(cell, weaker, configs.values()):
+            reason = f"{far}, puissance {cell.power_dbm:.1f} dBm à baisser"
+            out.append(_candidate("tilt_power", 1.0, cong, (), reason))
 
     # CAPEX ladder: band, then sector, then new site.
     site_bands = {c.band for c in same_site if c.technology == cell.technology} | {cell.band}

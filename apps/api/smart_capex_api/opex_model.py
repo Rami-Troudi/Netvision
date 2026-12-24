@@ -21,9 +21,8 @@
   Always returned as not validated, without an error or a range.
 * Downtilt, power and uptilt of the facing cell: the radio model of ``antenna_model``
   gives the users that stay, and the load formulas give the new PRB. Always a range,
-  returned as not validated: no dated change was available to check it. Comparing real
-  sectors confirmed the direction for the downtilt in 4G. It did not for the others,
-  so their range starts at no change.
+  returned as not validated: no dated change was available to check it, and comparing
+  real sectors could not confirm it. So the range always includes no change.
 * Balancing in 5G: the same formulas as in 4G and load in proportion to users, which
   give the two ends of a range. Never checked on real cases.
 
@@ -68,7 +67,14 @@ import numpy as np
 
 from .antenna_model import users_kept
 from .capex_model import CapexCell, CapexPrediction, PredictionUnavailable, load_trees
-from .v3_engine import ACTION_PRIORS, CellConfig, CellDay, evidence
+from .v3_engine import (
+    ACTION_PRIORS,
+    TRIAL_POWER_DB,
+    TRIAL_TILT_DEG,
+    CellConfig,
+    CellDay,
+    evidence,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -489,7 +495,7 @@ class OpexModel:
         warnings = []
         if action_id == "tilt_power":
             room = cell.max_power_dbm - cell.power_dbm
-            change = min(3.0, room) if change is None else change
+            change = TRIAL_POWER_DB if change is None else change
             if change == 0:
                 raise PredictionUnavailable("indiquez un changement de puissance.")
             if change > room + 0.05:
@@ -499,7 +505,7 @@ class OpexModel:
             if change > 0:
                 warnings.append(MORE_POWER)
         else:
-            change = 2.0 if change is None else change
+            change = TRIAL_TILT_DEG if change is None else change
             name = "downtilt" if action_id == "downtilt" else "uptilt"
             if change <= 0:
                 raise PredictionUnavailable(f"indiquez un {name} de plus de 0°.")
@@ -517,9 +523,8 @@ class OpexModel:
                 changed = replace(other, tilt_deg=other.tilt_deg - change)
                 done += f" de {other.cell_key}"
         ratios = users_kept(configs, cell, changed)
-        if evidence(action_id, cell.technology) == "physics":
-            # Real sectors did not confirm it: having no effect stays possible.
-            ratios = (min(1.0, *ratios), max(1.0, *ratios))
+        # Real sectors did not confirm it: having no effect stays possible.
+        ratios = (min(1.0, *ratios), max(1.0, *ratios))
         if cell.technology == "5G":
             warnings.append(FIXED_BEAM)
         return CapexPrediction(
