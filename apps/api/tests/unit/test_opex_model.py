@@ -487,6 +487,8 @@ def test_a_stored_action_comes_with_what_backs_it_and_its_setting() -> None:
     # Real new sites were only a success for the radio model closer than 1.5 km.
     far = _supported({**rec, "sim_params": {"distance_m": 1600}}, "4G")
     assert far["evidence"] == "physics"
+    # The engine's numbers come from the formulas, even for the actions tested with the trees.
+    assert _supported({"action_id": "interband_balancing"}, "4G")["evidence"] == "estimate"
     assert "evidence" not in _supported({"action_id": None, "sim_params": None}, "4G")
 
 

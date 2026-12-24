@@ -238,8 +238,9 @@ async def load(data: Path, database_url: str) -> dict:
                 "dataset_revision=EXCLUDED.dataset_revision, activated_at=now()",
                 revision,
             )
-        await conn.execute("ANALYZE netvision_v3.cell_day_kpi")
-        await conn.execute("ANALYZE netvision_v3.recommendation")
+        # Without fresh statistics the first page takes over 30 s on a full network.
+        for table in ("cell_config", "site", "cell_day_kpi", "cell_congestion", "recommendation"):
+            await conn.execute(f"ANALYZE netvision_v3.{table}")
     finally:
         await conn.close()
     return {"dataset_revision": revision, **summary}

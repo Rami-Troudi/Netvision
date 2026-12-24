@@ -413,7 +413,9 @@ def _supported(rec: dict[str, Any], technology: str) -> dict[str, Any]:
         rec["setting"] = _json(rec.pop("sim_params")) or {}
     if rec.get("action_id"):
         away = (rec.get("setting") or {}).get("distance_m", 0.0)
-        rec["evidence"] = evidence(rec["action_id"], technology, away)
+        backed = evidence(rec["action_id"], technology, away)
+        # The engine uses the formulas, not the tested trees.
+        rec["evidence"] = "estimate" if backed == "validated" else backed
     return rec
 
 
