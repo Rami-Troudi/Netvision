@@ -49,4 +49,3 @@ export function sanitizeRichHtml(html) {
     return template.innerHTML;
 }
 
-export const signedNumber = (value, decimals = 1) => `${value > 0 ? '+' : ''}${formatNumber(value, decimals)}`;

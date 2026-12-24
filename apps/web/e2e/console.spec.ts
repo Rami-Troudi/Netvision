@@ -93,7 +93,7 @@ test("the cell panel and the map controls never cover each other", async ({ page
   await open(page);
   await pick(page, BALANCED);
   await page.getByRole("button", { name: "Simulate this action" }).click();
-  await expect(page.locator("#action-result")).toContainText("Busy-hour load falls");
+  await expect(page.locator("#action-result")).toContainText("90% → 70%");
   for (const [width, height] of [[1440, 900], [1100, 768], [1024, 768], [390, 844]]) {
     await page.setViewportSize({ width, height });
     const panel = (await page.locator("#cell-info-panel").boundingBox())!;
@@ -154,10 +154,12 @@ test("a recommendation is simulated and its result shown", async ({ page }) => {
   await expect(page.locator("#reco-list")).toContainText("Move 32% of the users to the other bands of this sector");
   await page.getByRole("button", { name: "Simulate this action" }).click();
   const result = page.locator("#action-result");
-  await expect(result).toContainText("Busy-hour load falls by 20.0 points.");
-  await expect(result).toContainText("Load: 90.0%");
-  await expect(result).toContainText("Load: 70.0%");
-  await expect(result).toContainText("DEMO-A-S1-L2100");
+  await expect(result).toContainText("90% → 70%");
+  await expect(result).toContainText("Goes below the 80% limit");
+  await expect(result).toContainText("Estimate, not verified");
+  await expect(result.getByText("DEMO-A-S1-L2100")).toBeHidden();
+  await result.getByText("Details").click();
+  await expect(result.getByText("DEMO-A-S1-L2100")).toBeVisible();
   await expect(result).toContainText("Estimate from a trained model, not checked on this network.");
 });
 
@@ -172,11 +174,11 @@ test("an action that real data did not confirm shows a physical estimate, marked
   expect((await sent).postDataJSON()).toEqual({ action_id: "tilt_power", power_delta_db: -4 }); // The setting that the engine kept.
   const result = page.locator("#action-result");
   await expect(result).toContainText("Physical estimate, not validated.");
-  await expect(result).toContainText("Load: 74.0% to 92.0%");
-  await expect(result).toContainText("Busy-hour load may fall by up to 18.0 points.");
+  await expect(result).toContainText("92% → 74–92%");
+  await expect(result).toContainText("May go below the 80% limit");
   await expect(result).toContainText("In 5G, the radio model assumes one fixed beam.");
   await expect(result).toContainText("Simulated: power -4 dB.");
-  await expect(result).toContainText(/DEMO-C-S1-L800\s*\+?0(\.0)? to \+4/);
+  await expect(result).toContainText(/DEMO-C-S1-L800\s*30% → 30–34%/);
   await expect(result).toContainText("Nothing proves this effect on a real antenna");
 });
 
@@ -214,10 +216,10 @@ test("a downtilt shows the users that must leave and the area it acts on", async
   await pick(page, BALANCED);
   await unfold(page, "action-panel");
   await page.locator("#action-select").selectOption("downtilt");
-  await expect(page.locator("[data-share-needed]")).toContainText("about 32% of the users must leave");
-  await expect(page.locator("[data-tilt-area]")).toContainText("about 290 m from the antenna, instead of 430 m");
+  await expect(page.locator("[data-share-needed]")).toContainText("About 32% of the users must leave");
+  await expect(page.locator("[data-tilt-area]")).toContainText("2° more: the beam reaches about 290 m instead of 430 m");
   await page.locator("#param-value").fill("4");
-  await expect(page.locator("[data-tilt-area]")).toContainText("With 4° more tilt, the center of the beam would reach the ground about 210 m");
+  await expect(page.locator("[data-tilt-area]")).toContainText("4° more: the beam reaches about 210 m");
 });
 
 test("the simulator never sends a value out of range, nor an action that cannot apply", async ({ page }) => {
@@ -234,7 +236,7 @@ test("the simulator never sends a value out of range, nor an action that cannot 
 
   await action.selectOption("interband_balancing");
   await expect(value).toHaveValue("32"); // The share needed to go below 80% PRB.
-  await expect(page.locator("[data-share-needed]")).toContainText("about 32% of the users");
+  await expect(page.locator("[data-share-needed]")).toContainText("About 32% of the users");
   for (const [typed, used] of [["500", "50"], ["-5", "10"]]) {
     await value.fill(typed);
     const sent = page.waitForRequest(/\/simulate$/);
@@ -264,7 +266,7 @@ test("the share simulated stays in the box when the list of actions arrives late
   await open(page);
   await pick(page, BALANCED);
   await page.getByRole("button", { name: "Simulate this action" }).click();
-  await expect(page.locator("#action-result")).toContainText("Busy-hour load falls by 20.0 points.");
+  await expect(page.locator("#action-result")).toContainText("90% → 70%");
   await expect(page.locator("#param-value")).toHaveValue("40");
   release();
   await expect(page.locator("[data-share-needed]")).toBeVisible();
@@ -310,7 +312,7 @@ test.describe("when the API fails", () => {
     const result = page.locator("#action-result");
     await expect(result).toHaveText("Simulation failed: Out of service");
     await page.locator("#action-run").click();
-    await expect(result).toContainText("Busy-hour load falls");
+    await expect(result).toContainText("90% → 70%");
   });
 });
 
@@ -338,7 +340,7 @@ test("the card shows the worst cell of a site and leads to the simulator", async
   await page.getByRole("button", { name: "Open the simulator" }).click();
   await expect(page.locator("#action-select")).toHaveValue("interband_balancing");
   await expect(page.locator("#action-select")).toBeFocused();
-  await expect(page.locator("#action-result")).not.toContainText("Before"); // Nothing runs by itself.
+  await expect(page.locator("#action-result")).toBeEmpty(); // Nothing runs by itself.
 
   await page.locator("#cell-select").selectOption("DEMO-A-S2-L800");
   await expect(page.locator("#cell-suggestion")).toContainText("No action needed");

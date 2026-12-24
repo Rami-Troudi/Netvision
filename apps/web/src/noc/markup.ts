@@ -195,7 +195,7 @@ export const consoleMarkup = `
         <!-- Map Controls Overlay -->
         <div class="map-controls">
             <div class="control-group">
-                <label class="control-label" for="basemap-select">Base Map</label>
+                <label class="sr-only" for="basemap-select">Base Map</label>
                 <select id="basemap-select" class="control-select">
                     <option value="streets">Streets</option>
                     <option value="satellite">Satellite</option>
@@ -203,21 +203,18 @@ export const consoleMarkup = `
                 </select>
             </div>
             <div class="control-group">
-                <span class="control-label">View</span>
                 <div class="toggle-group" role="group" aria-label="View">
                     <button class="toggle-btn" data-view="3d" aria-pressed="false">3D</button>
                     <button class="toggle-btn active" data-view="2d" aria-pressed="true">2D</button>
                 </div>
             </div>
             <div class="control-group">
-                <span class="control-label">Visualization</span>
                 <div class="toggle-group" role="group" aria-label="Visualization">
                     <button class="toggle-btn active" data-viz="sectors" aria-pressed="true">Sectors</button>
                     <button class="toggle-btn" data-viz="heatmap" aria-pressed="false">Heatmap</button>
                 </div>
             </div>
             <div class="control-group tool-control">
-                <span class="control-label">Tools</span>
                 <div class="toggle-group" role="group" aria-label="Tools">
                     <button type="button" class="toggle-btn tool-btn" id="tool-measure" title="Measure" aria-label="Measure"><span class="icon">straighten</span></button>
                     <button type="button" class="toggle-btn tool-btn" id="tool-select" title="Select cells" aria-label="Select cells"><span class="icon">select_area</span></button>
@@ -390,7 +387,7 @@ export const consoleMarkup = `
             </h2>
             <div class="action-field">
                 <span class="action-label">Selected cell</span>
-                <div class="site-planning-selected-cell" id="site-planning-selected-cell">Select a cell on the map to run site planning.</div>
+                <div class="site-planning-selected-cell" id="site-planning-selected-cell"></div>
             </div>
             <button class="btn-primary action-run" id="site-planning-run">
                 <span class="icon">play_arrow</span>

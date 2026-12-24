@@ -49,19 +49,13 @@ describe("cell history", () => {
 
 describe("simulation on the map", () => {
   it("shows the target first and then the neighbours by size of change", async () => {
-    const { affectedText, loadChange, simCells } = await import("./simOverlay");
+    const { simCells } = await import("./simOverlay");
     const result = { before: { load: 90 }, after: { load: 60 }, affected: Array.from({ length: 20 }, (_, i) => ({ name: `N${i}`, delta: 1, before: 40, after: 41 })) } as unknown as ConsoleSimResult;
-    expect(affectedText("add_sector", 2)).toContain("2 neighbors affected");
-    expect(affectedText("neighbour_offload", 0)).toBe("No neighbor affected.");
-    expect(affectedText("interband_balancing", 3)).not.toContain("affected");
     const cells = simCells("T", result);
     expect(cells).toHaveLength(21);
     expect(cells[0]).toEqual({ key: "T", target: true, before: 90, after: 60 });
-    expect(loadChange(cells[0])).toBe("90% to 60%");
     const ranged = { before: { load: 90 }, after: { load: null }, loadRange: [60, 80], affected: [] } as unknown as ConsoleSimResult;
     expect(simCells("T", ranged)[0]).toMatchObject({ before: 90, after: 70 });
-    expect(loadChange(simCells("T", ranged)[0])).toBe("90% to 60–80%");
-    expect(loadChange({ before: 90, after: 80, range: [80.1, 79.9] })).toBe("90% to 80%");
   });
 });
 

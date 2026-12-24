@@ -7,7 +7,6 @@ import { updateStatsUI } from './figures';
 import { applyFilters } from './filters';
 import { debounce } from './format';
 import { updateMapData } from './map';
-import { refreshDayHints } from './simulator';
 import { api, CONFIG, state } from './state';
 
 export const unifiedTimeline = {
@@ -145,7 +144,6 @@ async function showTimeSlice(timeEntry, localIndex, signal, stale) {
         updateTimeSliderUI();
         updateStatsUI(state.currentStats);
         refreshSiteInfoStats(state.selectedSite);
-        refreshDayHints(state.selectedCellName);
         return true;
     } catch (err) {
         if (err?.name === 'AbortError' || stale()) return false;

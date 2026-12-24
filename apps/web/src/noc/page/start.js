@@ -15,7 +15,7 @@ import { buildFeaturesForTime, cellFacts, factsCache } from './features';
 import { updateStatsUI } from './figures';
 import { applyFilters, collectIssueTypes, populateFrequencyFilters, populateIssueFilters, resetFiltersUI, setupRange, syncFilterInputs, updateScopedFigures } from './filters';
 import { applyLayerVisibility, initMap, resetView, setViewButtons, setViewMode, setVisualizationMode, switchBasemap, toggleMapFullscreen, updateVisibleSectors } from './map';
-import { buildActionParamsUI, renderActionPanel, runSimulation, runSitePlanningSimulation, showActionHint } from './simulator';
+import { buildActionParamsUI, clearActionResult, renderActionPanel, runSimulation, runSitePlanningSimulation } from './simulator';
 import { api, state } from './state';
 import { loadUnifiedTimeSlice, setupUnifiedTimelineControls, unifiedTimeline } from './timeline';
 
@@ -160,7 +160,7 @@ function setupEventHandlers() {
     const actionSelect = document.getElementById('action-select');
     actionSelect?.addEventListener('change', () => {
         buildActionParamsUI(actionSelect.value);
-        showActionHint(state.selectedCellName);
+        clearActionResult(state.selectedCellName);
         state.workbench?.clearSimulation();
     });
     document.getElementById('action-run')?.addEventListener('click', () => runSimulation(state.selectedCellName, actionSelect?.value));

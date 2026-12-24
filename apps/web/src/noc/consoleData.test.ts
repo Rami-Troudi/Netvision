@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { CellDetail, SimResult } from "../radio/model";
-import { ACTIONS, ConsoleData, consoleSimResult, gradeCell, recommendationCards, shareNeededText, tiltAreaText, timelineLabel, type Rules } from "./consoleData";
+import { ACTIONS, ConsoleData, consoleSimResult as simResult, gradeCell, loadChange, recommendationCards, shareNeededText, tiltAreaText, timelineLabel, type Rules } from "./consoleData";
 import { buildSiteHierarchy, dayProperties } from "./cellModel";
 import { dayDate, explore } from "./explore";
 import { consoleMarkup } from "./markup";
@@ -54,15 +54,15 @@ describe("recommendationCards", () => {
   it("lists the recommendation first, then the alternatives, each with its simulation", () => {
     const { cards } = recommendationCards({ congestion, recommendation: rec });
     expect(cards.map((c) => c.title)).toEqual(["Tilt Adjustment", "Carrier Extension"]);
-    expect(cards[0]).toMatchObject({ recoveryPct: 30, gainUe: 5, gainGb: 9, daysBefore: 20, daysAfter: 2, daysRange: [0, 20], spills: 1, evidence: "physics", setting: { tilt_delta_deg: 3 } });
-    expect(cards[1]).toMatchObject({ recoveryPct: 60, gainUe: 8, gainGb: 12, daysAfter: 7, daysRange: [3, 20], spills: 0, evidence: "estimate" });
+    expect(cards[0]).toMatchObject({ gainUe: 5, gainGb: 9, daysBefore: 20, daysAfter: 2, daysRange: [0, 20], spills: 1, evidence: "physics", setting: { tilt_delta_deg: 3 } });
+    expect(cards[1]).toMatchObject({ gainUe: 8, gainGb: 12, daysAfter: 7, daysRange: [3, 20], spills: 0, evidence: "estimate" });
   });
 
-  it("names both actions when two go together, with the longest delay", () => {
+  it("names both actions when two go together", () => {
     const setting = { share: 0.3, also: { action_id: "add_sector" } };
     const pair = { ...rec, action_id: "neighbour_offload", reason: "décalage de 5 dB : environ 30 % des utilisateurs ; nouveau secteur à 171°", setting } as unknown as CellDetail["recommendation"];
     expect(recommendationCards({ congestion, recommendation: pair }).cards[0]).toMatchObject({
-      title: "Neighbor Offload + Add Sector", timeline: "long_terme", setting,
+      title: "Neighbor Offload + Add Sector", setting,
       reason: "Offset of 5 dB to the neighbors: about 30% of the users leave; new sector at 171°",
     });
   });
@@ -118,6 +118,7 @@ const answer = (over: Partial<SimResult>): SimResult => ({
   action_id: "neighbour_offload", also: null, evidence: "estimate", notes: ["30 % des utilisateurs quittent la cellule", KPIS], warnings: [], throughput_kbps: null, active_users: null,
   cells: [{ cell_key: "A", role: "target", prb_before: 90, prb_after: 70, prb_after_range: null }], ...over,
 });
+const consoleSimResult = (res: SimResult) => simResult(res, 80);
 const ranged = (low: number, high: number, over: Partial<SimResult> = {}) => answer({ action_id: "tilt_power", evidence: "physics", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: null, prb_after_range: [low, high] }], ...over });
 
 it("shows the result of a trained model as an estimate", () => {
@@ -126,7 +127,7 @@ it("shows the result of a trained model as an estimate", () => {
     cells: [...answer({}).cells, { cell_key: "B", role: "helper", prb_before: 40, prb_after: 43, prb_after_range: null }],
     warnings: ["1 bande(s) du secteur déjà au-dessus de 80 % de PRB : peu de place pour ces utilisateurs, effet non prédit."],
   }));
-  expect(shown.verdict).toBe("Busy-hour load falls by 20.0 points.");
+  expect([shown.verdict, shown.tone]).toEqual(["Goes below the 80% limit", "good"]);
   expect([shown.before.throughput, shown.after.throughput, shown.activeUsers]).toEqual([2000, 4500, [6, 2]]);
   expect(shown.affected).toEqual([{ name: "B", delta: 3, before: 40, after: 43 }]);
   expect(shown.basis).toBe("Estimate from a trained model, not checked on this network.");
@@ -135,14 +136,24 @@ it("shows the result of a trained model as an estimate", () => {
   expect(consoleSimResult(answer({})).note).toContain("The throughput is not predicted.");
 });
 
-it("words a range of load by its two ends", () => {
-  const verdict = (low: number, high: number) => consoleSimResult(ranged(low, high)).verdict;
-  expect(verdict(55, 60)).toBe("Busy-hour load may fall by up to 5.0 points.");
-  expect(verdict(57, 59)).toBe("Busy-hour load may fall by 1.0 to 3.0 points.");
-  expect(verdict(60, 66)).toBe("Busy-hour load may rise by up to 6.0 points.");
-  expect(verdict(62, 66)).toBe("Busy-hour load may rise by 2.0 to 6.0 points.");
-  expect(verdict(58, 61)).toBe("Busy-hour load may fall by up to 2.0 points or rise by up to 1.0.");
-  expect(verdict(60, 60)).toBe("Busy-hour load: no visible change.");
+it("says on which side of the limit the load ends", () => {
+  const verdict = (before: number, low: number, high: number) => {
+    const shown = consoleSimResult(answer({ cells: [{ cell_key: "A", role: "target", prb_before: before, prb_after: null, prb_after_range: [low, high] }] }));
+    return [shown.verdict, shown.tone];
+  };
+  expect(verdict(90, 70, 80)).toEqual(["Goes below the 80% limit", "good"]);
+  expect(verdict(90, 70, 85)).toEqual(["May go below the 80% limit", ""]);
+  expect(verdict(90, 81, 85)).toEqual(["Stays above the 80% limit", "bad"]);
+  expect(verdict(60, 50, 70)).toEqual(["Stays below the 80% limit", "good"]);
+  expect(verdict(60, 70, 85)).toEqual(["May go above the 80% limit", ""]);
+  expect(verdict(60, 81, 85)).toEqual(["Goes above the 80% limit", "bad"]);
+  expect(verdict(90, 90, 90)).toEqual(["No visible change", ""]);
+});
+
+it("writes the load before and after", () => {
+  expect(loadChange({ before: 90, after: 60 })).toBe("90% → 60%");
+  expect(loadChange({ before: 90, after: null, range: [60, 80] })).toBe("90% → 60–80%");
+  expect(loadChange({ before: 90, after: 80, range: [80.1, 79.9] })).toBe("90% → 80%");
 });
 
 it("says what each range rests on", () => {
@@ -162,15 +173,15 @@ it("says what each range rests on", () => {
 
 it("says which share of users is needed to go below 80% load", () => {
   const share = { needed: 0.32, most: 0.6, sector_full: false };
-  expect(shareNeededText(share)).toBe("To go below 80% PRB, about 32% of the users must leave. This is the share needed, not what a setting will do.");
-  expect(shareNeededText({ ...share, sector_full: true })).toContain("balancing alone is not enough");
-  expect(shareNeededText({ ...share, needed: null })).toContain("No share up to 60%");
-  expect(shareNeededText({ ...share, needed: null, most: null })).toBe("This action cannot bring this cell below 80% PRB.");
+  expect(shareNeededText(share)).toBe("About 32% of the users must leave to go below 80%.");
+  expect(shareNeededText({ ...share, sector_full: true })).toContain("Not enough alone");
+  expect(shareNeededText({ ...share, needed: null })).toContain("Even 60% of the users");
+  expect(shareNeededText({ ...share, needed: null, most: null })).toBe("This action cannot bring this cell below 80%.");
 });
 
 it("shows the area a downtilt acts on, from geometry alone", () => {
   // 30 m high: 429 m at 4 degrees, 285 m at 6 degrees.
-  expect(tiltAreaText({ height_m: 30, tilt_deg: 4 }, 2)).toBe("With 2° more tilt, the center of the beam would reach the ground about 290 m from the antenna, instead of 430 m: users beyond are the most affected. Geometry only: flat ground, antenna at 30 m.");
+  expect(tiltAreaText({ height_m: 30, tilt_deg: 4 }, 2)).toBe("2° more: the beam reaches about 290 m instead of 430 m.");
   expect(tiltAreaText({ height_m: 30, tilt_deg: 0 }, 2)).toContain("today it points to the horizon");
   expect(tiltAreaText({ height_m: 30, tilt_deg: -3 }, 2)).toBe("");
 });

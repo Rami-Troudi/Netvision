@@ -1,12 +1,12 @@
 // The Action Simulator and Site Planning sections.
 import { simParam } from '../../radio/model';
-import { ACTIONS, actionName, shareNeededText, tiltAreaText } from '../consoleData';
+import { ACTIONS, actionName, loadChange, shareNeededText, tiltAreaText } from '../consoleData';
 import { announce } from '../panels';
-import { language, t } from '../text';
+import { t } from '../text';
 import { showNotification } from './dialogs';
-import { escapeHtml, formatNumber, formatPercent, formatThroughput, sanitizeRichHtml, signedNumber } from './format';
-import { renderRecommendationsPanel, TIER_TO_UI } from './recommendations';
-import { api, CONFIG, state } from './state';
+import { escapeHtml, formatNumber, formatPercent, formatThroughput, sanitizeRichHtml } from './format';
+import { renderRecommendationsPanel } from './recommendations';
+import { api, state } from './state';
 
 let actionsRequestSeq = 0;
 
@@ -19,62 +19,38 @@ function renderSitePlanningPanel(cellName) {
     const resultEl = document.getElementById('site-planning-result');
     if (!panel || !selectedCellEl || !runBtn || !resultEl) return;
     resultEl.dataset.seq = '';
+    resultEl.innerHTML = '';
 
     if (!cellName) {
         panel.classList.add('disabled');
         runBtn.disabled = true;
-        selectedCellEl.textContent = t('Select a cell on the map to run site planning.');
-        resultEl.innerHTML = `<div class="action-hint">${t('Choose a cell first, then run the simulation of a new site.')}</div>`;
+        resultEl.innerHTML = `<div class="action-hint">${t('Select a cell to simulate.')}</div>`;
         return;
     }
 
     panel.classList.remove('disabled');
     runBtn.disabled = false;
     selectedCellEl.innerHTML = sanitizeRichHtml(`<strong>${escapeHtml(cellName)}</strong>`);
-    resultEl.innerHTML = '<div class="action-hint" data-day-hint></div>';
-    refreshDayHints(cellName);
 }
 
-/** The texts about the day shown, until a simulation result takes their place. */
-export function refreshDayHints(cellName) {
-    if (!cellName) return;
-    const obs = state.currentObservations[cellName];
-    const planning = document.querySelector('#site-planning-result [data-day-hint]');
-    if (planning) planning.textContent = obs
-        ? t('On this day: load {0}, throughput {1}, {2} active users.', formatPercent(obs.load), formatThroughput(obs.throughput), formatNumber(obs.active_users, 2))
-        : t('{0} has no measurement on this day.', cellName);
-    const action = document.querySelector('#action-result [data-day-hint]');
-    if (!action) return;
-    const critical = Boolean(obs && (obs.congested || (obs.cqi !== null && obs.cqi < CONFIG.CQI_THRESHOLD)));
-    action.classList.toggle('action-hint-warning', critical);
-    action.textContent = critical
-        ? t('This cell is congested or has poor radio quality (CQI) on this day.')
-        : obs ? t('{0} is healthy on this day. You can still simulate an action.', cellName) : t('{0} has no measurement on this day.', cellName);
-}
-
-/** Before and after for one simulated action, shared by both simulator panels. */
+/** The answer first: the load before and after. What it rests on is folded. */
 function renderSimulationResult(container, result) {
     const { before, after } = result;
-    // Name and value each stay in one piece when the line is too long.
-    const line = (name, value) => `<div><span>${name}${language === 'fr' ? ' :' : ':'}</span> <span>${value}</span></div>`;
-    const ends = ([low, high], format) => (format(low) === format(high) ? format(low) : t('{0} to {1}', format(low), format(high)));
-    const side = (label, kpi, users) => `
-        <div>
-            <div class="action-label">${label}</div>
-            ${line(t('Load'), kpi === after && result.loadRange ? ends(result.loadRange, formatPercent) : formatPercent(kpi.load))}
-            ${kpi.throughput === null ? '' : line(t('Throughput'), formatThroughput(kpi.throughput))}
-            ${users === undefined ? '' : line(t('Active users'), formatNumber(users, 1))}
-        </div>`;
-    const shown = result.affected.slice(0, 5);
-    const more = result.affected.length - shown.length;
-    const change = (c) => (c.range ? ends(c.range.map((load) => load - c.before), signedNumber) : signedNumber(c.delta));
+    const row = (name, from, to) => `<div class="sim-row"><span>${name}</span><strong>${from} → ${to}</strong></div>`;
+    const others = result.affected.map((c) => `<div class="sim-row"><span>${escapeHtml(c.name)}</span><span>${loadChange(c)}</span></div>`).join('');
     container.innerHTML = sanitizeRichHtml(`
-        <div class="action-unproven">${escapeHtml(result.basis)}</div>
-        <div class="action-comparison">${side(t('Before'), before, result.activeUsers?.[0])}<div class="action-arrow" aria-hidden="true">→</div>${side(t('After'), after, result.activeUsers?.[1])}</div>
-        <div class="action-reco">${escapeHtml(result.verdict)}</div>
+        <div class="action-label">${t('Busy-hour load')}</div>
+        <div class="sim-load">${loadChange({ before: before.load, after: after.load, range: result.loadRange })}</div>
+        <div class="sim-verdict ${result.tone}">${escapeHtml(result.verdict)}</div>
+        ${before.throughput === null || after.throughput === null ? '' : row(t('Throughput'), formatThroughput(before.throughput), formatThroughput(after.throughput))}
+        ${result.activeUsers ? row(t('Active users'), ...result.activeUsers.map((users) => formatNumber(users, 1))) : ''}
         ${result.warnings.map((w) => `<div class="action-warning">${escapeHtml(w)}</div>`).join('')}
-        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? t('Load change of the other bands (points)') : t('Load change of the neighbors (points)')}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${change(c)}</span></div>`).join('')}${more > 0 ? `<div>${t('and {0} more', more)}</div>` : ''}</div>` : ''}
-        <div class="action-note">${escapeHtml(result.note)}</div>
+        <div class="action-hint">${t('Estimate, not verified')}</div>
+        <details class="sim-details">
+            <summary>${t('Details')}</summary>
+            ${others ? `<div class="action-label">${result.action === 'interband_balancing' ? t('Load of the other bands') : t('Load of the neighbors')}</div>${others}` : ''}
+            <p>${escapeHtml(result.basis)} ${escapeHtml(result.note)}</p>
+        </details>
     `);
 }
 
@@ -96,7 +72,7 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId }) 
         if (current()) {
             renderSimulationResult(resultEl, result);
             announce(`${name}: ${result.verdict}`);
-            state.workbench?.simulated(cellName, t('{0} on {1}', name, cellName), result);
+            state.workbench?.simulated(cellName, name, result);
         }
     } catch (err) {
         // "No prediction" is an answer, not a failure.
@@ -147,17 +123,16 @@ export function renderActionPanel(cellName) {
     }
 
     panel.classList.remove('disabled');
-    showActionHint(cellName);
+    clearActionResult(cellName);
     buildActionParamsUI(select.value || '');
 }
 
 /** Removes the result of another action or cell, and stops waiting for one. */
-export function showActionHint(cellName) {
+export function clearActionResult(cellName) {
     const result = document.getElementById('action-result');
     if (!cellName || !result) return;
     result.dataset.seq = '';
-    result.innerHTML = '<div class="action-hint" data-day-hint></div>';
-    refreshDayHints(cellName);
+    result.innerHTML = '';
     syncActionRunButtonState(cellName);
 }
 
@@ -204,7 +179,7 @@ export function buildActionParamsUI(actionId, setting) {
     const info = ACTIONS[actionId];
     if (!info) {
         container.dataset.action = '';
-        container.innerHTML = `<div class="action-hint">${t('Choose an action to estimate its impact.')}</div>`;
+        container.innerHTML = '';
         return;
     }
     const known = cellActions.get(actionId);
@@ -226,19 +201,14 @@ export function buildActionParamsUI(actionId, setting) {
     const typed = given !== undefined ? String(Number((given * scale).toFixed(2))) : previous?.dataset.typed ? previous.value : undefined;
     // These need the share of users that leaves the cell; they have no automatic setting.
     const required = ['interband_balancing', 'neighbour_offload'].includes(actionId);
-    const capex = ['add_band', 'add_sector', 'new_site'].includes(actionId);
+    const bound = (value) => Math.round(value * scale * 10) / 10;
     container.innerHTML = sanitizeRichHtml(`
-        <div class="action-info-box">
-            <span class="timeline-badge ${info.timeline}">${TIER_TO_UI[info.timeline].label}</span>
-            <span class="${capex ? 'capex-badge' : 'opex-badge'}">${capex ? 'CAPEX' : 'OPEX'}</span>
-            <div class="action-effect">${escapeHtml(info.effect)}</div>
-        </div>
+        <div class="action-hint">${escapeHtml(info.effect)}</div>
         ${blocked ? `<div class="action-warning">${escapeHtml(blocked)}</div>` : ''}
         ${param && !blocked ? `
-            <label class="action-label" for="param-value">${PARAM_LABELS[actionId]} (${param.unit === '°' ? t('degrees') : param.unit})</label>
+            <label class="action-label" for="param-value">${PARAM_LABELS[actionId]} (${t('{0} to {1}', bound(param.min), bound(param.max))} ${param.unit})</label>
             <input type="number" id="param-value" class="action-input" placeholder="${required ? '' : t('Automatic')}"
-                min="${Math.round(param.min * scale * 10) / 10}" max="${Math.round(param.max * scale * 10) / 10}" step="${param.step * scale}">
-            <div class="action-hint">${required ? t('Share of the connected users that leaves this cell.') : t('Leave empty for the automatic setting.')} ${t('Range {0} to {1}.', Math.round(param.min * scale * 10) / 10, Math.round(param.max * scale * 10) / 10)}</div>
+                min="${bound(param.min)}" max="${bound(param.max)}" step="${param.step * scale}">
             ${share ? `<div class="action-hint" data-share-needed>${escapeHtml(shareNeededText(share))}</div>` : ''}
             ${known?.antenna ? '<div class="action-hint" data-tilt-area></div>' : ''}` : ''}
         ${also ? `<div class="action-also"><span>${t('Together with: {0}', escapeHtml(stepText(also)))}</span> <button type="button" class="link-btn" data-drop-also>${t('Remove')}</button></div>` : ''}

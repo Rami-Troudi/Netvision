@@ -1,10 +1,10 @@
 // After a simulation: the target and the affected neighbours on the map, each
 // with its load before and after.
 import { LngLatBounds, type Map as MapLibreMap } from "maplibre-gl";
-import type { ConsoleSimResult } from "./consoleData";
+import { loadChange, type ConsoleSimResult } from "./consoleData";
 import { byId, h, setGeoJson, type ConsoleHost } from "./host";
 import { mapStatus } from "./panels";
-import { percent, plural, t } from "./text";
+import { t } from "./text";
 import { dimNetwork, networkWedge } from "./networkLayers";
 
 /** Beyond this the labels cover each other. */
@@ -24,17 +24,6 @@ export function simCells(cellKey: string, result: ConsoleSimResult): SimCell[] {
   const after = range ? (range[0] + range[1]) / 2 : result.after.load;
   const target: SimCell[] = result.before.load === null || after === null ? [] : [{ key: cellKey, target: true, before: result.before.load, after, ...(range ? { range } : {}) }];
   return [...target, ...result.affected.map((c) => ({ key: c.name, target: false, before: c.before, after: c.after, ...(c.range ? { range: c.range } : {}) }))];
-}
-
-export function loadChange(c: Pick<SimCell, "before" | "after" | "range">): string {
-  const [low, high] = (c.range ?? [c.after, c.after]).map((load) => percent(load));
-  return t("{0} to {1}", percent(c.before), low === high ? low : `${low.replace(/\s*%$/, "")}–${high}`);
-}
-
-/** What the banner says about the cells around. */
-export function affectedText(action: string, count: number): string {
-  if (action === "interband_balancing") return t("Load of this cell, before to after. The other bands of the sector are listed in the result.");
-  return count ? plural(count, "{0} neighbor affected. Load before to after, largest change per sector.", "{0} neighbors affected. Load before to after, largest change per sector.") : t("No neighbor affected.");
 }
 
 const LOAD_UP = "#CD3C14";
@@ -63,11 +52,9 @@ export class SimOverlay {
     const panel = byId("cell-info-panel");
     const right = panel.classList.contains("hidden") ? 70 : panel.offsetWidth + 40;
     if (!bounds.isEmpty()) this.host.map.fitBounds(bounds, { padding: { top: 150, bottom: 60, left: 60, right: Math.min(right, area.clientWidth / 2) }, maxZoom: 15 });
-    const neighbours = cells.filter((c) => !c.target).length;
     mapStatus(
       "simulation",
-      h("strong", {}, t("Simulated: {0}", title)),
-      h("span", {}, affectedText(result.action, neighbours)),
+      h("strong", {}, t("Simulation: {0}", title)),
       changeKey(LOAD_UP, t("Load goes up")),
       changeKey(LOAD_DOWN, t("Load goes down")),
       h("button", { type: "button", class: "link-btn", onclick: () => this.clear() }, t("Clear")),

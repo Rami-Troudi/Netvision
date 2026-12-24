@@ -137,20 +137,19 @@ async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface ActionInfo {
   name: string;
-  timeline: "court_terme" | "moyen_terme" | "long_terme";
   effect: string;
 }
 
 /** The console's action names for the engine's actions. */
 export const ACTIONS: Record<string, ActionInfo> = {
-  downtilt: { name: t("Tilt Adjustment"), timeline: "court_terme", effect: t("Tilt the antenna down to shrink its footprint and reduce interference") },
-  tilt_power: { name: t("Power Adjustment"), timeline: "court_terme", effect: t("Change the transmit power within the cell's configured maximum") },
-  uptilt_facing: { name: t("Uptilt Facing Site"), timeline: "court_terme", effect: t("Raise the facing cell so it takes over edge users") },
-  interband_balancing: { name: t("Load Rebalancing"), timeline: "court_terme", effect: t("Move load to the other bands of the same sector") },
-  neighbour_offload: { name: t("Neighbor Offload"), timeline: "court_terme", effect: t("Move load to less loaded neighbor cells") },
-  add_band: { name: t("Carrier Extension"), timeline: "moyen_terme", effect: t("Add a band that the sector does not have yet") },
-  add_sector: { name: t("Add Sector"), timeline: "long_terme", effect: t("Split the traffic with an extra sector on the site") },
-  new_site: { name: t("Add Capacity Site"), timeline: "long_terme", effect: t("Build a new site to take part of the traffic") },
+  downtilt: { name: t("Tilt Adjustment"), effect: t("Tilt the antenna down to shrink its footprint and reduce interference") },
+  tilt_power: { name: t("Power Adjustment"), effect: t("Change the transmit power within the cell's configured maximum") },
+  uptilt_facing: { name: t("Uptilt Facing Site"), effect: t("Raise the facing cell so it takes over edge users") },
+  interband_balancing: { name: t("Load Rebalancing"), effect: t("Move load to the other bands of the same sector") },
+  neighbour_offload: { name: t("Neighbor Offload"), effect: t("Move load to less loaded neighbor cells") },
+  add_band: { name: t("Carrier Extension"), effect: t("Add a band that the sector does not have yet") },
+  add_sector: { name: t("Add Sector"), effect: t("Split the traffic with an extra sector on the site") },
+  new_site: { name: t("Add Capacity Site"), effect: t("Build a new site to take part of the traffic") },
 };
 
 /** "Neighbor Offload + Add Sector" when two actions go together. */
@@ -160,10 +159,8 @@ export const actionName = (id: string, also?: string | null): string =>
 export interface RecommendationCard {
   actionId: string;
   title: string;
-  timeline: ActionInfo["timeline"];
   family: string;
   reason: string;
-  recoveryPct: number | null;
   gainUe: number | null;
   gainGb: number | null;
   daysBefore: number | null;
@@ -183,12 +180,6 @@ const EXCLUSIONS: Record<string, string> = {
   core_limited: t("Adding capacity would not help: connections to the core network fail (S1). Check the transmission link first."),
 };
 
-const TIMELINES: Array<ActionInfo["timeline"]> = ["court_terme", "moyen_terme", "long_terme"];
-const slowest = (...ids: Array<string | undefined>) =>
-  TIMELINES[Math.max(0, ...ids.map((id) => TIMELINES.indexOf(ACTIONS[id ?? ""]?.timeline)))];
-
-const pct = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100));
-
 /** Recommendation first, then the engine's alternatives. */
 export function recommendationCards(detail: Pick<CellDetail, "congestion" | "recommendation">): { cards: RecommendationCard[]; message: string } {
   const { congestion, recommendation: rec } = detail;
@@ -200,10 +191,8 @@ export function recommendationCards(detail: Pick<CellDetail, "congestion" | "rec
   const card = (a: Omit<Alternative, "family" | "label" | "helpers" | "reason"> & { family: string | null; reason: string | null }): RecommendationCard => ({
     actionId: a.action_id,
     title: actionName(a.action_id, a.setting?.also?.action_id),
-    timeline: slowest(a.action_id, a.setting?.also?.action_id),
     family: a.family ?? "",
     reason: serverText(a.reason).replace(/^\p{Ll}/u, (first) => first.toUpperCase()),
-    recoveryPct: pct(a.recovery_rate),
     gainUe: a.recovered_users_month,
     gainGb: a.recovered_gb_month,
     daysBefore: a.days_before ?? null,
@@ -224,6 +213,7 @@ export interface ConsoleSimResult {
   /** The other cells; `after` is the middle of `range` when only a range is known. */
   affected: Array<{ name: string; delta: number; before: number; after: number; range?: [number, number] }>;
   verdict: string;
+  tone: "good" | "bad" | "";
   /** Load after the action when only a range is known; `after.load` is then null. */
   loadRange?: [number, number];
   /** Why this result deserves extra care. */
@@ -239,16 +229,19 @@ export interface ConsoleSimResult {
 /** Actions whose users are placed by the radio model. */
 const RADIO_ACTIONS = new Set(["downtilt", "tilt_power", "uptilt_facing", "add_sector", "new_site"]);
 
-/** The change of load, in words; a range when only its two ends are known. */
-function changeText(name: string, low: number, high: number): string {
-  const points = (value: number) => decimal(Math.abs(value));
-  if (Math.max(Math.abs(low), Math.abs(high)) < 0.05) return t("{0}: no visible change.", name);
-  if (low === high) return low < 0 ? t("{0} falls by {1} points.", name, points(low)) : t("{0} rises by {1} points.", name, points(low));
-  if (Math.abs(high) < 0.05) return t("{0} may fall by up to {1} points.", name, points(low));
-  if (Math.abs(low) < 0.05) return t("{0} may rise by up to {1} points.", name, points(high));
-  if (high < 0) return t("{0} may fall by {1} to {2} points.", name, points(high), points(low));
-  if (low > 0) return t("{0} may rise by {1} to {2} points.", name, points(low), points(high));
-  return t("{0} may fall by up to {1} points or rise by up to {2}.", name, points(low), points(high));
+/** "87% → 78%", or "87% → 74–82%" when only a range is known. */
+export function loadChange(c: { before: number | null; after: number | null; range?: [number, number] }): string {
+  const [low, high] = (c.range ?? [c.after, c.after]).map((load) => (load === null ? "–" : percent(load)));
+  return `${c.before === null ? "–" : percent(c.before)} → ${low === high ? low : `${low.replace(/\s*%$/, "")}–${high}`}`;
+}
+
+/** The answer in a few words: on which side of the congestion limit the load ends. */
+function limitText(before: number, low: number, high: number, limit: number): Pick<ConsoleSimResult, "verdict" | "tone"> {
+  const tone = high <= limit ? "good" : low > limit ? "bad" : "";
+  if (Math.max(Math.abs(low - before), Math.abs(high - before)) < 0.05) return { tone: "", verdict: t("No visible change") };
+  const shown = percent(limit);
+  if (before > limit) return { tone, verdict: tone === "good" ? t("Goes below the {0} limit", shown) : tone === "bad" ? t("Stays above the {0} limit", shown) : t("May go below the {0} limit", shown) };
+  return { tone, verdict: tone === "good" ? t("Stays below the {0} limit", shown) : tone === "bad" ? t("Goes above the {0} limit", shown) : t("May go above the {0} limit", shown) };
 }
 
 /** What was simulated, how, and what is not predicted. */
@@ -276,11 +269,11 @@ export function shareNeededText(share: ShareNeeded): string {
   const pct = (value: number) => percent(Math.round(value * 100));
   if (share.needed === null) {
     return share.most === null
-      ? t("This action cannot bring this cell below 80% PRB.")
-      : t("No share up to {0}, the most that can be predicted here, brings this cell below 80% PRB.", pct(share.most));
+      ? t("This action cannot bring this cell below 80%.")
+      : t("Even {0} of the users, the most that can be simulated, is not enough to go below 80%.", pct(share.most));
   }
-  const full = share.sector_full ? ` ${t("Another band of this sector is above 80% PRB, or would go above it: balancing alone is not enough for this sector.")}` : "";
-  return `${t("To go below 80% PRB, about {0} of the users must leave.", pct(share.needed))} ${t("This is the share needed, not what a setting will do.")}${full}`;
+  const needed = t("About {0} of the users must leave to go below 80%.", pct(share.needed));
+  return share.sector_full ? `${needed} ${t("Not enough alone: another band of this sector is also too loaded.")}` : needed;
 }
 
 /** Where the center of the beam meets flat ground, in metres; null at the horizon or above. */
@@ -295,14 +288,13 @@ export function tiltAreaText(antenna: NonNullable<CellAction["antenna"]>, degree
   const now = metres(beamReach(antenna.height_m, antenna.tilt_deg));
   const after = metres(beamReach(antenna.height_m, antenna.tilt_deg + degrees));
   if (after === null) return "";
-  const move = now === null
-    ? t("With {0}° more tilt, the center of the beam would reach the ground about {1} m from the antenna; today it points to the horizon.", short(degrees), after)
-    : t("With {0}° more tilt, the center of the beam would reach the ground about {1} m from the antenna, instead of {2} m: users beyond are the most affected.", short(degrees), after, now);
-  return `${move} ${t("Geometry only: flat ground, antenna at {0} m.", short(antenna.height_m))}`;
+  return now === null
+    ? t("{0}° more: the beam reaches about {1} m; today it points to the horizon.", short(degrees), after)
+    : t("{0}° more: the beam reaches about {1} m instead of {2} m.", short(degrees), after, now);
 }
 
 /** Busy-hour load of the target and of the cells around it. */
-export function consoleSimResult(res: SimResult): ConsoleSimResult {
+export function consoleSimResult(res: SimResult, limit: number): ConsoleSimResult {
   const target = res.cells.find((c) => c.role === "target");
   if (!target) throw new Error(t("The prediction returned no result for this cell"));
   const range = target.prb_after === null ? target.prb_after_range : null;
@@ -317,7 +309,7 @@ export function consoleSimResult(res: SimResult): ConsoleSimResult {
       if (c.role === "target" || after === null) return [];
       return [{ name: c.cell_key, delta: after - c.prb_before, before: c.prb_before, after, ...(ends ? { range: ends } : {}) }];
     }),
-    verdict: changeText(t("Busy-hour load"), low - target.prb_before, high - target.prb_before),
+    ...limitText(target.prb_before, low, high, limit),
     ...(range ? { loadRange: range } : {}),
     basis: basisText(res, Boolean(range)),
     note: simulationNote(res),
@@ -464,7 +456,7 @@ export class ConsoleData {
 
   async recommend(cellKey: string) {
     const detail = await this.detail(cellKey);
-    return { ...recommendationCards(detail), lossUe: detail.congestion?.lost_users_month ?? 0, lossGb: detail.congestion?.lost_gb_month ?? 0 };
+    return recommendationCards(detail);
   }
 
   async actions(cellKey: string): Promise<CellAction[]> {
@@ -477,7 +469,7 @@ export class ConsoleData {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action_id: actionId, ...params }),
-    }));
+    }), this.rules?.prb_congested ?? 80);
   }
 
   /** One row per cell: its KPIs on the day shown and the engine's recommendation. */
