@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""Publish the reconciled current administrative hierarchy transactionally.
+"""Loads the governorates, delegations and imadas of the 2024 census, in one transaction.
 
-The generated hierarchy is the INS RGPH 2024 statistical identity surface,
-with Ministry/DGAR counts and the provisional geometry audit retained in
-provenance. The previous database rows are copied to the versioned history
-table before the current surface is replaced. A missing polygon stays NULL;
-this script never invents a boundary.
+The areas that were there before are kept in the history table. An area without a
+polygon stays without one.
 """
 
 from __future__ import annotations
@@ -222,19 +219,14 @@ async def publish(
                 ON CONFLICT (revision, code) DO NOTHING
                 """
             )
-            # The legacy summary surface is tied directly to the replaced
-            # geometry and has no independent governed publisher.
+            # These figures belong to the boundaries that are replaced.
             await conn.execute("DELETE FROM stage4.territorial_summary_metric")
-            # Stage 7 metrics are independently published by derivation. Do
-            # not wipe a valid current-revision publication during an admin
-            # re-run; invalidate only rows produced for an older revision.
+            # Only the figures of an older revision go.
             await conn.execute(
                 "DELETE FROM stage4.stage7_metric_public WHERE admin_revision <> $1",
                 REVISION,
             )
-            # Retain current code rows so foreign keys and stable database IDs
-            # survive an idempotent republication. Remove only codes absent
-            # from the validated replacement hierarchy.
+            # Areas that stay keep their row; only those that no longer exist go.
             await conn.execute(
                 "DELETE FROM stage2.admin_unit WHERE code <> ALL($1::text[])",
                 sorted(codes),

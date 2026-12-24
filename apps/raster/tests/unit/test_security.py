@@ -6,7 +6,7 @@ from smart_capex_raster.config import Settings
 from smart_capex_raster.main import (
     ArtifactCatalogEntry,
     DiskCacheMiddleware,
-    _bootstrap_stage1_artifact,
+    _add_test_image,
     _is_approved_s3_uri,
     app,
 )
@@ -54,7 +54,7 @@ def test_s3_uri_validation_rules() -> None:
 
 def test_stage1_bootstrap_artifact_is_available() -> None:
     cache: dict[str, ArtifactCatalogEntry] = {}
-    _bootstrap_stage1_artifact(cache)
+    _add_test_image(cache)
     assert "stage1-quadrants-cog-v1" in cache
     assert cache["stage1-quadrants-cog-v1"].uri.startswith("s3://smart-capex-stage1/")
 
@@ -65,7 +65,7 @@ def test_approved_artifacts_endpoint_reflects_cache() -> None:
         assert response.status_code == 200
         artifacts = response.json().get("artifacts", [])
         artifact_ids = [a["id"] for a in artifacts]
-        # Stage 1 bootstrap must be present
+        # The test image must be there
         assert "stage1-quadrants-cog-v1" in artifact_ids
 
 

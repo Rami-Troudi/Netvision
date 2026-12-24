@@ -1,8 +1,6 @@
-"""Smart CapEx Materialization Engine & Startup Coordinator.
+"""Prepares the map tiles when the API starts: boundaries, census values and images.
 
-Implements the "Compute Once → Materialize → Persist → Serve Fast" philosophy.
-Manages deterministic pre-generation and verification of raster pyramids,
-vector MVTs, INS statistical pre-calculations, and startup readiness states.
+Prepared tiles stay on disk and are made again only when the map data changes.
 """
 
 import asyncio
@@ -33,14 +31,14 @@ DEFAULT_MASK_VERSION = "none"
 VALID_EMPTY_MARKER = b"valid-empty\n"
 
 STAGES = [
-    {"name": "VERIFYING_ARTIFACTS", "label": "Artifact Verification", "weight": 5},
+    {"name": "VERIFYING_ARTIFACTS", "label": "Map data check", "weight": 5},
     {"name": "PREPARING_ADMIN", "label": "Administrative Geography", "weight": 15},
-    {"name": "PREPARING_INS", "label": "Census Intelligence (RGPH 2024)", "weight": 15},
+    {"name": "PREPARING_INS", "label": "Census (RGPH 2024)", "weight": 15},
     {"name": "PREPARING_GHS_POP", "label": "Population Distribution (~100m)", "weight": 20},
     {"name": "PREPARING_GHS_BUILT", "label": "Built-up Surface (~100m)", "weight": 15},
     {"name": "PREPARING_GHS_SMOD", "label": "Settlement Model (1km)", "weight": 15},
     {"name": "PREPARING_WORLDCOVER", "label": "Land Cover (ESA WorldCover 10m)", "weight": 10},
-    {"name": "WARMING_FIRST_VIEW", "label": "Visual Workspace Warmup", "weight": 5},
+    {"name": "WARMING_FIRST_VIEW", "label": "First view", "weight": 5},
 ]
 
 ADMIN_MANIFEST_TILE_SPECS = {
@@ -215,7 +213,7 @@ def raster_render_plan_from_catalog(
         raise ValueError(f"catalog artifact {artifact_id} has invalid metadata")
     render_metadata = metadata.get("render_metadata")
     if not isinstance(render_metadata, dict):
-        raise ValueError(f"catalog artifact {artifact_id} lacks authoritative render_metadata")
+        raise ValueError(f"catalog artifact {artifact_id} has no render_metadata")
 
     resampling = str(render_metadata.get("resampling") or "bilinear").strip().lower()
     nodata_value = render_metadata.get("nodata")
@@ -250,9 +248,9 @@ def raster_render_plan_from_catalog(
         "metadata": metadata,
     }
     artifact_revision = hashlib.sha256(
-        _canonical_json(revision_payload).encode("utf-8")
+        _stable_json(revision_payload).encode("utf-8")
     ).hexdigest()
-    cache_key = canonical_raster_cache_key(
+    cache_key = raster_cache_key(
         artifact=artifact_id,
         source_checksum=checksum,
         catalog_revision=artifact_revision,
@@ -317,7 +315,7 @@ def get_tunisia_tiles(min_zoom: int, max_zoom: int) -> list[tuple[int, int, int]
     return tiles
 
 
-def _canonical_number(value: str) -> str:
+def _stable_number(value: str) -> str:
     try:
         number = Decimal(value.strip())
     except (InvalidOperation, ValueError):
@@ -330,35 +328,35 @@ def _canonical_number(value: str) -> str:
     return normalized.rstrip("0").rstrip(".") if "." in normalized else normalized
 
 
-def _canonical_value(value: Any) -> Any:
+def _stable_value(value: Any) -> Any:
     if isinstance(value, dict):
         normalized_items = [
-            (_canonical_number(str(key)), _canonical_value(item)) for key, item in value.items()
+            (_stable_number(str(key)), _stable_value(item)) for key, item in value.items()
         ]
         return {key: item for key, item in sorted(normalized_items)}
     if isinstance(value, list):
-        return [_canonical_value(item) for item in value]
+        return [_stable_value(item) for item in value]
     if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
-        return {"__canonical_decimal__": _canonical_number(str(value))}
+        return {"__canonical_decimal__": _stable_number(str(value))}
     return value
 
 
-def _canonical_json(value: Any) -> str:
+def _stable_json(value: Any) -> str:
     return json.dumps(
-        _canonical_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        _stable_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True
     )
 
 
-def _canonical_pair(value: str) -> str:
+def _stable_pair(value: str) -> str:
     if not value:
         return ""
     parts = [part.strip() for part in value.split(",")]
     if len(parts) != 2 or not all(parts):
         return value.strip()
-    return ",".join(_canonical_number(part) for part in parts)
+    return ",".join(_stable_number(part) for part in parts)
 
 
-def canonical_raster_cache_key(
+def raster_cache_key(
     artifact: str,
     source_checksum: str = "",
     catalog_revision: str = "",
@@ -371,11 +369,11 @@ def canonical_raster_cache_key(
     nodata: str = "",
     mask_version: str = DEFAULT_MASK_VERSION,
 ) -> str:
-    """Match the raster service's complete, canonical prepared-cache identity."""
+    """The name of a prepared tile, the same as in the raster service."""
     normalized_colormap = ""
     if colormap_json:
         try:
-            normalized_colormap = _canonical_json(json.loads(colormap_json))
+            normalized_colormap = _stable_json(json.loads(colormap_json))
         except Exception:
             normalized_colormap = colormap_json.strip()
     identity = {
@@ -386,15 +384,15 @@ def canonical_raster_cache_key(
         "materializer_version": str(materializer_version).strip(),
         "render_profile_version": str(render_profile_version).strip(),
         "render": {
-            "rescale": _canonical_pair(rescale),
+            "rescale": _stable_pair(rescale),
             "colormap_name": (colormap_name or "").strip().lower(),
             "colormap": normalized_colormap,
             "resampling": (resampling or "bilinear").strip().lower(),
-            "nodata": _canonical_number(nodata) if nodata else "",
+            "nodata": _stable_number(nodata) if nodata else "",
         },
         "mask_version": str(mask_version or DEFAULT_MASK_VERSION).strip().lower(),
     }
-    digest = hashlib.sha256(_canonical_json(identity).encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(_stable_json(identity).encode("utf-8")).hexdigest()[:16]
     return f"{identity['artifact_id']}_{digest}"
 
 
@@ -792,8 +790,8 @@ class MaterializationCoordinator:
             return
 
         admin_cache = self.cache_dir / "admin-mvt"
-        legacy_nested_rasters = self.cache_dir / "rasters" / "rasters"
-        for generated_path in (admin_cache, legacy_nested_rasters):
+        old_nested_rasters = self.cache_dir / "rasters" / "rasters"
+        for generated_path in (admin_cache, old_nested_rasters):
             if generated_path.is_dir():
                 shutil.rmtree(generated_path)
 
@@ -879,7 +877,7 @@ class MaterializationCoordinator:
                 for attempt in range(3):
                     try:
                         req = urllib.request.Request(
-                            url, headers={"User-Agent": "SmartCapEx-Materializer/0.4"}
+                            url, headers={"User-Agent": "NetVision"}
                         )
                         with urllib.request.urlopen(req, timeout=10) as resp:
                             if resp.status == 200:
@@ -1015,13 +1013,13 @@ class MaterializationCoordinator:
 
             self.current_stage = "VERIFYING_ARTIFACTS"
             self.stage_statuses["VERIFYING_ARTIFACTS"] = "running"
-            self.message = "Verifying canonical spatial artifacts & upstream services..."
+            self.message = "Checking the map data and the tile services..."
             if not await self._wait_for_upstream_services():
                 self.failed_items += 1
                 raise RuntimeError("required raster or Martin dependency is unavailable")
             if pool is None:
                 self.failed_items += 1
-                raise RuntimeError("authoritative PostGIS catalog is unavailable")
+                raise RuntimeError("the PostGIS catalog is unavailable")
             try:
                 async with pool.acquire() as conn:
                     rows = await conn.fetch(
@@ -1030,10 +1028,10 @@ class MaterializationCoordinator:
                     )
             except Exception as exc:
                 self.failed_items += 1
-                raise RuntimeError("authoritative artifact catalog verification failed") from exc
+                raise RuntimeError("the artifact catalog could not be checked") from exc
             if not rows:
                 self.failed_items += 1
-                raise RuntimeError("authoritative artifact catalog is empty")
+                raise RuntimeError("the artifact catalog is empty")
             logger.info("Verified %d database catalog artifacts", len(rows))
             catalog_by_id = {row["id"]: row for row in rows}
             plan_specs = (
@@ -1143,7 +1141,7 @@ class MaterializationCoordinator:
                 raise
             except Exception as exc:
                 self.failed_items += 1
-                raise RuntimeError("INS authoritative value validation failed") from exc
+                raise RuntimeError("the census values could not be checked") from exc
             self.stage_statuses["PREPARING_INS"] = "failed" if ins_failed else "completed"
 
             self.current_stage = "PREPARING_GHS_POP"

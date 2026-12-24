@@ -1,7 +1,7 @@
 apiVersion: 1
 providers:
-  - name: Smart CapEx
-    folder: Smart CapEx
+  - name: NetVision
+    folder: NetVision
     type: file
     options:
       path: /var/lib/grafana/dashboards

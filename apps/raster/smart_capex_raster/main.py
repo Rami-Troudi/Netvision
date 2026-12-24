@@ -1,20 +1,8 @@
-"""Smart CapEx secured TiTiler raster service — Phase 2 catalog-backed resolver.
+"""Image tiles of the map.
 
-Architecture:
-    1. On application startup, query catalog.artifact WHERE artifact_type = 'cog'.
-    2. Validate each URI: must be s3://<approved-bucket>/<approved-prefix>.
-    3. Build an immutable in-process dict: artifact_id → s3_uri.
-    4. Tile requests use O(1) dict lookup — zero database queries per tile.
-    5. The Stage 1 bootstrap fixture is always available as a fallback, even
-       when the catalog is unreachable (for diagnostics).
-
-Rules:
-    - No per-tile database queries.
-    - No run_until_complete() inside synchronous dependency functions.
-    - Hardcoded Phase 2 artifact IDs are NOT present here; they come from catalog.
-    - Arbitrary remote URLs, file:// paths, path traversal, unapproved buckets: all rejected.
-    - Phase 2 catalog artifacts are ONLY available after publish_phase2_artifact.py
-      has inserted them with confirmed upload checksums.
+The images come from catalog.artifact, read once at startup: no database query per tile.
+Only files of the approved bucket and folders are served, never another address or path.
+One small test image is always there, also when the catalog cannot be read.
 """
 
 import asyncio
@@ -47,7 +35,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-# ─── Artifact resolution cache ────────────────────────────────────────────────
+# Artifact resolution cache
 # Populated at startup from catalog.artifact. Immutable after startup.
 # {artifact_id: immutable catalog metadata used for resolution and cache identity}
 @dataclass(frozen=True)
@@ -139,7 +127,7 @@ async def _populate_artifact_cache_from_catalog(
                         "metadata": metadata,
                     }
                     catalog_revision = hashlib.sha256(
-                        _canonical_json(revision_payload).encode("utf-8")
+                        _stable_json(revision_payload).encode("utf-8")
                     ).hexdigest()
                     cache[artifact_id] = ArtifactCatalogEntry(
                         uri=uri,
@@ -166,19 +154,17 @@ async def _populate_artifact_cache_from_catalog(
     return cache
 
 
-def _bootstrap_stage1_artifact(
+def _add_test_image(
     cache: dict[str, ArtifactCatalogEntry],
 ) -> dict[str, ArtifactCatalogEntry]:
     """
-    Ensure the Stage 1 bootstrap fixture is always resolvable for diagnostics,
-
-    even if the catalog is unreachable. Uses configured settings directly.
+    Add the test image of the settings, also when the catalog cannot be read.
     """
-    stage1_id = settings.raster_artifact_id
+    test_id = settings.raster_artifact_id
     stage1_uri = settings.controlled_uri
-    if stage1_id not in cache and _is_approved_s3_uri(stage1_uri, settings.s3_bucket):
-        revision = hashlib.sha256(f"{stage1_id}:{stage1_uri}".encode()).hexdigest()
-        cache[stage1_id] = ArtifactCatalogEntry(
+    if test_id not in cache and _is_approved_s3_uri(stage1_uri, settings.s3_bucket):
+        revision = hashlib.sha256(f"{test_id}:{stage1_uri}".encode()).hexdigest()
+        cache[test_id] = ArtifactCatalogEntry(
             uri=stage1_uri,
             source_checksum="",
             catalog_revision=revision,
@@ -186,11 +172,11 @@ def _bootstrap_stage1_artifact(
             render_profile_version=DEFAULT_RENDER_PROFILE_VERSION,
             mask_version=DEFAULT_MASK_VERSION,
         )
-        logger.info("Stage 1 bootstrap artifact added from settings: %s", stage1_id)
+        logger.info("Test image added from settings: %s", test_id)
     return cache
 
 
-# ─── TiTiler path dependency ───────────────────────────────────────────────────
+# TiTiler path dependency
 def controlled_dataset(
     artifact: Annotated[
         str,
@@ -202,7 +188,7 @@ def controlled_dataset(
 ) -> str:
     """
     Resolve an artifact ID to its approved S3 URI.
-    Uses the in-process cache built at startup — zero database queries per tile.
+    Uses the list read at startup.
     Raises 404 for unknown artifacts. Raises 422 for invalid artifact ID patterns
     (handled by FastAPI query parameter validation).
     """
@@ -212,7 +198,7 @@ def controlled_dataset(
     return _dataset_location(entry.uri)
 
 
-def _canonical_number(value: str) -> str:
+def _stable_number(value: str) -> str:
     """Return one stable decimal spelling for numerically equivalent values."""
     try:
         number = Decimal(value.strip())
@@ -226,36 +212,36 @@ def _canonical_number(value: str) -> str:
     return normalized.rstrip("0").rstrip(".") if "." in normalized else normalized
 
 
-def _canonical_value(value: Any) -> Any:
+def _stable_value(value: Any) -> Any:
     if isinstance(value, dict):
         normalized_items = []
         for key, item in value.items():
-            normalized_key = _canonical_number(str(key))
-            normalized_items.append((normalized_key, _canonical_value(item)))
+            normalized_key = _stable_number(str(key))
+            normalized_items.append((normalized_key, _stable_value(item)))
         return {key: item for key, item in sorted(normalized_items)}
     if isinstance(value, list):
-        return [_canonical_value(item) for item in value]
+        return [_stable_value(item) for item in value]
     if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
-        return {"__canonical_decimal__": _canonical_number(str(value))}
+        return {"__canonical_decimal__": _stable_number(str(value))}
     return value
 
 
-def _canonical_json(value: Any) -> str:
+def _stable_json(value: Any) -> str:
     return json.dumps(
-        _canonical_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        _stable_value(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True
     )
 
 
-def _canonical_pair(value: str) -> str:
+def _stable_pair(value: str) -> str:
     if not value:
         return ""
     parts = [part.strip() for part in value.split(",")]
     if len(parts) != 2 or not all(parts):
         return value.strip()
-    return ",".join(_canonical_number(part) for part in parts)
+    return ",".join(_stable_number(part) for part in parts)
 
 
-def canonical_raster_cache_key(
+def raster_cache_key(
     artifact: str,
     source_checksum: str = "",
     catalog_revision: str = "",
@@ -269,19 +255,19 @@ def canonical_raster_cache_key(
     mask_version: str = DEFAULT_MASK_VERSION,
 ) -> str:
     artifact_id = (artifact or "").strip()
-    norm_rescale = _canonical_pair(rescale)
+    norm_rescale = _stable_pair(rescale)
 
     norm_cmap = ""
     if colormap_json:
         try:
             parsed = json.loads(colormap_json)
-            norm_cmap = _canonical_json(parsed)
+            norm_cmap = _stable_json(parsed)
         except Exception:
             norm_cmap = colormap_json.strip()
 
     norm_cm_name = (colormap_name or "").strip().lower()
     norm_resampling = (resampling or "bilinear").strip().lower()
-    norm_nodata = _canonical_number(nodata) if nodata else ""
+    norm_nodata = _stable_number(nodata) if nodata else ""
 
     identity = {
         "identity_version": RASTER_CACHE_IDENTITY_VERSION,
@@ -299,7 +285,7 @@ def canonical_raster_cache_key(
         },
         "mask_version": str(mask_version or DEFAULT_MASK_VERSION).strip().lower(),
     }
-    h = hashlib.sha256(_canonical_json(identity).encode("utf-8")).hexdigest()[:16]
+    h = hashlib.sha256(_stable_json(identity).encode("utf-8")).hexdigest()[:16]
     return f"{artifact_id}_{h}"
 
 
@@ -328,7 +314,7 @@ class DiskCacheMiddleware(BaseHTTPMiddleware):
             if entry is None:
                 return await call_next(request)
 
-            cache_key = canonical_raster_cache_key(
+            cache_key = raster_cache_key(
                 artifact=artifact,
                 source_checksum=entry.source_checksum,
                 catalog_revision=entry.catalog_revision,
@@ -430,16 +416,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logger.warning("Catalog artifact load failed at startup: %s", exc)
     else:
-        logger.info("DATABASE_URL not configured — catalog-backed Phase 2 artifacts unavailable.")
+        logger.info("DATABASE_URL is not set: only the test image is available.")
 
-    # Always ensure Stage 1 bootstrap artifact is available
-    _bootstrap_stage1_artifact(_ARTIFACT_CACHE)
+    # The test image is always there
+    _add_test_image(_ARTIFACT_CACHE)
     _CACHE_INITIALIZED = True
     logger.info("Artifact cache initialized with %d artifacts.", len(_ARTIFACT_CACHE))
     yield
 
 
-# ─── FastAPI application ───────────────────────────────────────────────────────
+# FastAPI application
 app = FastAPI(title="Smart CapEx secured TiTiler", version="0.2.0", lifespan=lifespan)
 configure_observability(app, "smart-capex-raster")
 app.add_middleware(DiskCacheMiddleware, cache_dir=settings.prepared_cache_dir)
@@ -505,8 +491,6 @@ async def ready() -> dict[str, str] | JSONResponse:
 async def approved_artifacts() -> dict[str, list[dict[str, str]]]:
     """
     List all artifacts currently in the resolution cache.
-    This reflects what is actually in the catalog — not hardcoded IDs.
-    Returns empty for Phase 2 artifacts until publish_phase2_artifact.py has run.
     """
     return {
         "artifacts": [

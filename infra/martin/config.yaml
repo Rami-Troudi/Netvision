@@ -7,19 +7,6 @@ postgres:
   auto_bounds: calc
   auto_publish: false
   tables:
-    stage1-synthetic:
-      schema: stage1
-      table: synthetic_feature
-      geometry_column: geom
-      id_column: id
-      srid: 4326
-      geometry_type: GEOMETRY
-      minzoom: 0
-      maxzoom: 14
-      bounds: [9.8, 36.7, 10.0, 36.9]
-      extent: 4096
-      buffer: 64
-      clip_geom: true
     stage2-governorates:
       schema: stage2
       table: governorates
@@ -39,37 +26,6 @@ postgres:
         name_ar: text
         parent_code: text
         geometry_status: text
-    stage2-governorate-boundaries:
-      schema: stage2
-      table: governorate_internal_boundaries
-      geometry_column: geom
-      id_column: id
-      srid: 4326
-      geometry_type: MULTILINESTRING
-      minzoom: 0
-      maxzoom: 14
-      bounds: [7.4, 30.1, 11.7, 37.6]
-      extent: 4096
-      buffer: 64
-      clip_geom: true
-      properties:
-        code: text
-        neighbor_code: text
-    stage2-admin-internal-boundaries:
-      schema: stage2
-      table: administrative_internal_boundaries
-      geometry_column: geom
-      id_column: id
-      srid: 4326
-      geometry_type: MULTILINESTRING
-      minzoom: 5
-      maxzoom: 14
-      bounds: [7.4, 30.1, 11.7, 37.6]
-      extent: 4096
-      buffer: 64
-      clip_geom: true
-      properties:
-        admin_level: text
     stage2-delegations:
       schema: stage2
       table: delegations
@@ -108,74 +64,9 @@ postgres:
         name_ar: text
         parent_code: text
         geometry_status: text
-    operational-sites-v1:
-      schema: stage4
-      table: operational_site_public
-      geometry_column: geom
-      id_column: id
-      srid: 4326
-      geometry_type: POINT
-      minzoom: 9
-      maxzoom: 22
-      bounds: [7.4, 30.1, 11.7, 37.6]
-      extent: 4096
-      buffer: 64
-      clip_geom: true
-      properties:
-        site_id: text
-        infrastructure_type: text
-        technology_code: int2
-        operational_status_code: int2
-        capacity: numeric
-        utilization_pct: numeric
-        investment_priority: int2
-        dataset_revision: text
-    operational-site-aggregates-v1:
-      schema: stage4
-      table: operational_site_aggregate
-      geometry_column: geom
-      id_column: id
-      srid: 4326
-      geometry_type: POINT
-      minzoom: 4
-      maxzoom: 13
-      bounds: [7.4, 30.1, 11.7, 37.6]
-      extent: 4096
-      buffer: 64
-      clip_geom: true
-      properties:
-        site_count: int4
-        avg_utilization_pct: numeric
-        total_capacity: numeric
-        max_priority: int2
-        dataset_revision: text
     buildings-v1:
       schema: stage4
       table: overture_buildings_public
-      geometry_column: geom
-      srid: 4326
-      geometry_type: MULTIPOLYGON
-      minzoom: 15
-      maxzoom: 22
-      bounds: [7.4, 30.1, 11.7, 37.6]
-      extent: 4096
-      buffer: 16
-      clip_geom: true
-      properties:
-        id: text
-        source_feature_id: text
-        source_provider: text
-        source_dataset: text
-        source_release: text
-        upstream_dataset: text
-        dataset_revision: text
-        height_m: numeric
-        height_source: text
-        height_quality: text
-        footprint_area_m2: numeric
-    gba-buildings-v1:
-      schema: stage4
-      table: gba_buildings_public
       geometry_column: geom
       srid: 4326
       geometry_type: MULTIPOLYGON
@@ -238,28 +129,6 @@ postgres:
         dot_count: int4
         source_revision: text
         dataset_revision: text
-    morphology-local-v1:
-      schema: stage4
-      table: morphology_local_h3_public
-      geometry_column: geom
-      id_column: h3_index
-      srid: 4326
-      geometry_type: POLYGON
-      minzoom: 7
-      maxzoom: 14
-      bounds: [7.4, 30.1, 11.7, 37.6]
-      extent: 4096
-      buffer: 8
-      clip_geom: false
-      properties:
-        h3_index: text
-        h3_resolution: int2
-        building_count: int4
-        footprint_area_m2: numeric
-        ground_space_index: numeric
-        building_density_per_km2: numeric
-        height_known_count: int4
-        height_mean_m: numeric
     roads-major-v1:
       schema: stage4
       table: osm_road_major_public

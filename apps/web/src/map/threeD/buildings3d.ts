@@ -1,7 +1,7 @@
 import type maplibregl from "maplibre-gl";
 
-export const BUILDING_SOURCE_ID = "overture-buildings";
-export const BUILDING_SOURCE_LAYER = "buildings-v1";
+const BUILDING_SOURCE_ID = "overture-buildings";
+const BUILDING_SOURCE_LAYER = "buildings-v1";
 export const BUILDING_EXTRUSION_LAYER_ID = "overture-buildings-extrusion";
 export const BUILDING_FILL_LAYER_ID = "overture-buildings-fill";
 export const BUILDING_LINE_LAYER_ID = "overture-buildings-line";

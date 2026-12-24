@@ -56,6 +56,7 @@ const RULES: Array<[RegExp, string]> = [
   [/^indiquez un changement de puissance\.$/, "enter a power change."],
   [/^la puissance peut monter de ([\d.]+) dB au plus\.$/, "the power can rise by $1 dB at most."],
   [/^aucune cellule en face\.$/, "no facing cell."],
+  [/^aucun emplacement à (\d+) m ou plus des sites existants\.$/, "there is no place in front of the cell $1 m or more from the existing sites."],
   [/^trop peu de sites voisins sur cette bande\.$/, "too few neighbor sites on this band."],
   [/^la cellule en face n.utilise pas la même bande\.$/, "the facing cell is on another band."],
   [/^le modèle radio ne donne presque aucune zone à cette cellule\.$/, "the radio model gives this cell almost no area."],

@@ -57,7 +57,7 @@ export interface RasterRenderConfig {
   resampling?: "nearest" | "bilinear" | "average";
 }
 
-// ─── INS RGPH 2024 Frontend Types ─────────────────────────────────────────────
+// Census (INS, RGPH 2024)
 
 export interface InsLegendBreak {
   min: number;

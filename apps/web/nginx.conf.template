@@ -40,25 +40,6 @@ server {
     add_header Cache-Control "no-store" always;
   }
 
-  # Operational tiles are revision-addressed by the API. Keep the query string
-  # in the immutable cache key so revision B can never reuse revision A.
-  location ~ ^/tiles/vector/(operational-sites-v1|operational-site-aggregates-v1)/ {
-    set $martin_upstream martin:3000;
-    rewrite ^/tiles/vector/(.*)$ /$1 break;
-    proxy_pass http://$martin_upstream;
-    proxy_cache vector_cache;
-    proxy_cache_key "$scheme$proxy_host$request_uri";
-    proxy_cache_bypass $revision_cache_bypass;
-    proxy_no_cache $revision_cache_bypass;
-    proxy_cache_valid 200 206 301 302 365d;
-    proxy_cache_lock on;
-    proxy_cache_background_update on;
-    proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
-    add_header Content-Type application/x-protobuf always;
-    add_header X-Cache $upstream_cache_status always;
-    add_header Cache-Control $vector_cache_control;
-  }
-
   location ~ ^/tiles/vector/(.+)$ {
     set $tile_path $1;
     root /var/cache/smart-capex-prepared/admin-mvt;
@@ -114,7 +95,7 @@ server {
     set $satellite_upstream ibasemaps-api.arcgis.com;
     set $arcgis_access_token "${ARCGIS_ACCESS_TOKEN}";
     if ($arcgis_access_token = "") {
-      return 503 "BLOCKED_EXTERNAL — ARCGIS_ACCESS_TOKEN missing\n";
+      return 503 "Satellite is not available: ARCGIS_ACCESS_TOKEN is not set\n";
     }
 
     proxy_set_header Host ibasemaps-api.arcgis.com;

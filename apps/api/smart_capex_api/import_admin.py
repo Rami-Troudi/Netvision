@@ -10,7 +10,6 @@ import asyncpg
 SOURCE_NAME = "supplied tun_admin_boundaries.geojson.zip"
 SOURCE_DATE = date(2022, 11, 15)
 SOURCE_SHA256 = "0716809d4b18161c226978b53c39445ae506448e26073b2dcd67d4ba10cdf83e"
-LEGACY_ADMIN_REVISION = "stage2-admin-2022-provisional-v1"
 CURRENT_ADMIN_REVISION = "stage7-admin-rgph2024-reconciled-v1"
 
 LEVELS = (
@@ -96,8 +95,8 @@ async def run() -> None:
         )
         if current_count == 2385:
             print(
-                "admin import: current Stage 7 revision already published; "
-                "preserving it instead of restoring the legacy baseline"
+                "admin import: the current boundaries are already there; "
+                "keeping it"
             )
             return
         async with connection.transaction():

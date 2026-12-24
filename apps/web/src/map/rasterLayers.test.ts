@@ -4,12 +4,12 @@ import { RASTER_STACK_CONFIG, resolveRasterTileRequest } from "./rasterLayers";
 const stack = RASTER_STACK_CONFIG["ghsl-pop-2025"];
 
 describe("resolveRasterTileRequest", () => {
-  it("uses the static fixture artifact for non-governed rasters", () => {
+  it("uses the static fixture artifact for unpublished rasters", () => {
     const request = resolveRasterTileRequest("technical-raster-fixture", { name: "Fixture" }, RASTER_STACK_CONFIG["technical-raster-fixture"], undefined, false);
     expect(request).toEqual({ ok: true, artifactId: "stage1-quadrants-cog-v1", queryParams: "", preparedMaxZoom: 18 });
   });
 
-  it("refuses governed rasters without an artifact", () => {
+  it("refuses published rasters without an artifact", () => {
     expect(resolveRasterTileRequest("ghsl-pop-2025", { name: "Pop" }, stack, { artifact_id: "" }, true))
       .toEqual({ ok: false, message: "Identifiant d’artefact invalide pour Pop" });
   });

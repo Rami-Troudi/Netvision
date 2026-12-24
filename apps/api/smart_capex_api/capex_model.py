@@ -23,14 +23,14 @@ import json
 import logging
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
-from .v3_engine import BANDS_4G, CellConfig, angle_diff, bearing_deg, distance_m, nearest_site_m
+from .v3_engine import BANDS_4G, CellConfig, angle_diff, bearing_deg, distance_m
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,10 @@ TRAINED_BANDS = {"L800": ("new_h", 10.0), "L1800": ("new_f", 20.0), "L2100": ("n
 """Bands seen as added carriers in training: feature flag and usual bandwidth (MHz)."""
 NEW_SITE_BANDS = ("L800", "L1800", "L2100")
 NEW_SITE_MAX_M = 1_500.0
+SITE_SPACING_M = 350.0
+"""A new site is never proposed closer than this to an existing one."""
+SAME_PLACE_M = 100.0
+"""Sites closer than this share one place: they do not say how large an area is."""
 """The gain was only proven for neighbours closer than this."""
 NEAREST_SITES = 6
 UNREADABLE = "le modèle CAPEX de ce serveur est incomplet ou endommagé."
@@ -175,18 +179,12 @@ class CapexModel:
         return CapexPrediction("add_band", cell.cell_key, cells, error, [note, self._note()])
 
     def _new_site(self, configs, known, cell: CellConfig) -> CapexPrediction:
-        near = nearest_site_m(configs)[cell.site_id]
-        away = 0.9 * near  # same place as the simulator: in front of the cell
+        sites = {c.site_id: (c.longitude, c.latitude) for c in configs}
+        away, lon, lat = new_site_places(cell, sites.values())[0]
         if away >= NEW_SITE_MAX_M:
             raise PredictionUnavailable(
                 "le nouveau site serait à plus de 1,5 km, où le gain n’est pas prouvé."
             )
-        b = math.radians(cell.azimuth_deg)
-        lat = cell.latitude + away * math.cos(b) / 111_320.0
-        lon = cell.longitude + away * math.sin(b) / (
-            111_320.0 * math.cos(math.radians(cell.latitude))
-        )
-        sites = {c.site_id: (c.longitude, c.latitude) for c in configs}
         ranked = sorted((distance_m(lon, lat, *p), s) for s, p in sites.items())[:NEAREST_SITES]
         place = {s: (d, r) for r, (d, s) in enumerate(ranked) if d < NEW_SITE_MAX_M}
         flags = {TRAINED_BANDS[x][0]: 1.0 for x in NEW_SITE_BANDS} | {"new_j": 0.0}
@@ -204,6 +202,32 @@ class CapexModel:
 
     def _note(self) -> str:
         return f"KPI de départ : {self.period}"
+
+
+def new_site_places(
+    cell: CellConfig, sites: Iterable[tuple[float, float]]
+) -> list[tuple[float, float, float]]:
+    """Distance, longitude and latitude of the places in front of a cell for a new site.
+
+    The farthest comes first. All keep SITE_SPACING_M from every one of the ``sites``.
+    """
+    sites = list(sites)
+    away = [distance_m(cell.longitude, cell.latitude, *site) for site in sites]
+    nearest = min((d for d in away if d >= SAME_PLACE_M), default=0.0)
+    ahead = math.radians(cell.azimuth_deg)
+    east = 111_320.0 * math.cos(math.radians(cell.latitude))
+    found = []
+    for distance in sorted({SITE_SPACING_M, *(part * nearest for part in (0.5, 0.7, 0.9))})[::-1]:
+        lon = cell.longitude + distance * math.sin(ahead) / east
+        lat = cell.latitude + distance * math.cos(ahead) / 111_320.0
+        # One metre less: the two distances round the earth differently.
+        if min(distance_m(lon, lat, *site) for site in sites) >= SITE_SPACING_M - 1:
+            found.append((distance, lon, lat))
+    if not found:
+        raise PredictionUnavailable(
+            f"aucun emplacement à {SITE_SPACING_M:.0f} m ou plus des sites existants."
+        )
+    return found
 
 
 @lru_cache(maxsize=2)

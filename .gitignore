@@ -39,9 +39,6 @@ data/orange/
 orange-import-*.json
 orange-mapping-*.csv
 data/*orange*confidential*
-.smart-capex/
-!apps/api/tests/unit/test_orange_confidentiality.py
-STAGE_1_PERFORMANCE.json
 data/stage4/phase2/raw/
 data/stage4/phase2/work/
 data/stage4/phase2/final/
@@ -51,14 +48,6 @@ objects/
 data/reference/radio/
 data/mock/current_network/coverage/
 
-# AI/tool output and mockups
-graphify-out/
-.stitch/
-
-# Test output and screenshot captures
-analysis/phase*/screenshots/
-analysis/phase3/visual_qa/
-analysis/phase6/stage6_3_validation.json
-analysis/phase6/*_runtime.json
+analysis/
 *.xlsx
 dump.rdb

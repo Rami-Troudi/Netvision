@@ -84,7 +84,7 @@ export type RasterTileRequest =
 
 /**
  * Resolve the TiTiler artifact and rendering query for a raster overlay from
- * its governed server metadata. Invalid metadata yields a user-facing message
+ * what the server published. Invalid metadata gives a message for the user
  * and no request, so nothing is fetched for a misconfigured product.
  */
 export function resolveRasterTileRequest(
@@ -92,9 +92,9 @@ export function resolveRasterTileRequest(
   overlayDef: RasterOverlayDefinition,
   stackConfig: RasterStackConfig,
   serverMeta: RasterServerMetadata | undefined,
-  governed: boolean,
+  published: boolean,
 ): RasterTileRequest {
-  if (!governed) return { ok: true, artifactId: stackConfig.staticArtifact, queryParams: "", preparedMaxZoom: stackConfig.maxzoom };
+  if (!published) return { ok: true, artifactId: stackConfig.staticArtifact, queryParams: "", preparedMaxZoom: stackConfig.maxzoom };
   if (!serverMeta || !serverMeta.artifact_id) {
     return { ok: false, message: `Identifiant d’artefact invalide pour ${overlayDef.name}` };
   }

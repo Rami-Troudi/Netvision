@@ -1,4 +1,4 @@
-from smart_capex_api.main import PHASE2_RASTER_DEFINITIONS
+from smart_capex_api.main import RASTER_DEFINITIONS
 from smart_capex_api.models import (
     RasterEvidenceListResponse,
     RasterEvidenceSummary,
@@ -8,8 +8,8 @@ from smart_capex_api.models import (
 
 
 def test_raster_evidence_definitions_structure():
-    assert len(PHASE2_RASTER_DEFINITIONS) >= 6
-    overlay_ids = [r["overlay_id"] for r in PHASE2_RASTER_DEFINITIONS]
+    assert len(RASTER_DEFINITIONS) >= 6
+    overlay_ids = [r["overlay_id"] for r in RASTER_DEFINITIONS]
     assert "ghsl-pop-2025" in overlay_ids
     assert "ghsl-builts-2025" in overlay_ids
     assert "ghsl-smod-2025" in overlay_ids
@@ -18,7 +18,7 @@ def test_raster_evidence_definitions_structure():
     assert "copernicus-hillshade" in overlay_ids
     terrain_representations = {
         r["representation_id"]
-        for r in PHASE2_RASTER_DEFINITIONS
+        for r in RASTER_DEFINITIONS
         if r["overlay_id"] == "copernicus-elevation" and r.get("representation_id")
     }
     assert {"elevation_m", "slope_degrees", "local_relief_m", "riley_tri_m"}.issubset(
@@ -26,7 +26,7 @@ def test_raster_evidence_definitions_structure():
     )
     terrain_palettes = {
         r["representation_id"]: r["default_render"]["colormap_name"]
-        for r in PHASE2_RASTER_DEFINITIONS
+        for r in RASTER_DEFINITIONS
         if r["overlay_id"] == "copernicus-elevation"
         and r.get("representation_id")
         in {"elevation_m", "slope_degrees", "local_relief_m", "riley_tri_m"}
@@ -78,32 +78,32 @@ def test_raster_evidence_summary_model():
 
 def test_raster_render_metadata_contracts():
     constrained = next(
-        r for r in PHASE2_RASTER_DEFINITIONS if r["overlay_id"] == "ins-constrained-pop-2024"
+        r for r in RASTER_DEFINITIONS if r["overlay_id"] == "ins-constrained-pop-2024"
     )
     assert constrained["authority_category"] == "derived_official_tunisia"
     assert constrained["default_render"]["nodata"] == -200
     assert constrained["default_render"]["resampling"] == "bilinear"
 
-    pop_def = next(r for r in PHASE2_RASTER_DEFINITIONS if r["overlay_id"] == "ghsl-pop-2025")
+    pop_def = next(r for r in RASTER_DEFINITIONS if r["overlay_id"] == "ghsl-pop-2025")
     assert pop_def["default_render"].get("colormap_name") is None
     assert pop_def["default_render"]["legend_range"] == [0, 60]
     assert pop_def["default_render"]["nodata"] == -200
     assert pop_def["default_render"]["colormap"][0][1] == [0, 0, 0, 0]
     assert pop_def["default_render"]["resampling"] == "bilinear"
 
-    builts_def = next(r for r in PHASE2_RASTER_DEFINITIONS if r["overlay_id"] == "ghsl-builts-2025")
+    builts_def = next(r for r in RASTER_DEFINITIONS if r["overlay_id"] == "ghsl-builts-2025")
     assert builts_def["default_render"]["colormap_name"] == "oranges"
     assert builts_def["default_render"]["rescale"] == [0, 1100]
     assert builts_def["default_render"]["resampling"] == "bilinear"
 
-    smod_def = next(r for r in PHASE2_RASTER_DEFINITIONS if r["overlay_id"] == "ghsl-smod-2025")
+    smod_def = next(r for r in RASTER_DEFINITIONS if r["overlay_id"] == "ghsl-smod-2025")
     assert smod_def["default_render"]["resampling"] == "nearest"
     assert "colormap" in smod_def["default_render"]
     assert "30" in smod_def["default_render"]["colormap"]
     assert "10" in smod_def["default_render"]["colormap"]
 
     worldcover_def = next(
-        r for r in PHASE2_RASTER_DEFINITIONS if r["overlay_id"] == "esa-worldcover-2021"
+        r for r in RASTER_DEFINITIONS if r["overlay_id"] == "esa-worldcover-2021"
     )
     assert worldcover_def["default_render"]["resampling"] == "nearest"
     assert "colormap" in worldcover_def["default_render"]

@@ -31,7 +31,7 @@ SISTER = "A-S1-L800"
 
 @pytest.fixture(autouse=True)
 def _no_fake_pyarrow(monkeypatch) -> None:
-    # test_phase3_roads leaves a stub in sys.modules that LightGBM would take for the real one.
+    # Another test may leave a stub in sys.modules that LightGBM would take for the real one.
     monkeypatch.delitem(sys.modules, "pyarrow", raising=False)
 
 

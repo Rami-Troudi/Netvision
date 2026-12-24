@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .capex_model import PredictionUnavailable
+from .capex_model import SAME_PLACE_M, PredictionUnavailable, new_site_places
 from .v3_engine import CellConfig
 
 SLOPE_DB = 37.6
@@ -36,8 +36,6 @@ MIN_POINTS = 25
 """A cell that serves fewer points has no area to speak of in this model."""
 MIN_SITES = 3
 MAX_SITES = 10
-SAME_PLACE_M = 100.0
-"""Sites closer than this share one place: they do not say how large the area is."""
 MOST_OFFSET_DB = 6.0
 """Largest offset in favour of the neighbours. A choice: past it, the users that move would
 get a signal more than four times weaker than the one they leave."""
@@ -71,6 +69,9 @@ class Bands:
     """The cells of a network by technology and band, to find the closest sites quickly."""
 
     def __init__(self, configs: Iterable[CellConfig]) -> None:
+        configs = list(configs)
+        self.places = {(c.longitude, c.latitude) for c in configs}
+        """Where the sites are, on every band."""
         self.sites: dict[tuple[str, str], dict[str, list[CellConfig]]] = defaultdict(dict)
         for c in configs:
             self.sites[c.technology, c.band].setdefault(c.site_id, []).append(c)
@@ -202,16 +203,14 @@ def best_new_sector(area: ServiceArea, site_azimuths: Iterable[float]) -> tuple[
     return min(tried, key=lambda t: sum(t[1].kept))
 
 
-def best_new_site(area: ServiceArea, nearest_m: float) -> tuple[float, Moves]:
-    """A new site in front of the cell, built like its own, at the distance that helps most."""
+def best_new_site(area: ServiceArea, bands: Bands) -> tuple[float, Moves]:
+    """A new site in front of the cell, built like its own, at the distance that helps most.
+
+    It keeps its distance from every site of the network, see ``new_site_places``.
+    """
     cell = area.target
-    ahead = math.radians(cell.azimuth_deg)
     tried = []
-    for part in (0.5, 0.7, 0.9):
-        distance = part * nearest_m
-        lat = cell.latitude + distance * math.cos(ahead) / 111_320.0
-        east = 111_320.0 * math.cos(math.radians(cell.latitude))
-        lon = cell.longitude + distance * math.sin(ahead) / east
+    for distance, lon, lat in new_site_places(cell, bands.places):
         cells = [
             replace(
                 cell,
@@ -226,10 +225,3 @@ def best_new_site(area: ServiceArea, nearest_m: float) -> tuple[float, Moves]:
         ]
         tried.append((distance, area.added(cells)))
     return min(tried, key=lambda t: sum(t[1].kept))
-
-
-def users_kept(
-    configs: Iterable[CellConfig], target: CellConfig, changed: CellConfig
-) -> tuple[float, float]:
-    """Users of ``target`` after / before, lowest and highest of the two cases."""
-    return ServiceArea(Bands(configs), target).changed(changed).kept

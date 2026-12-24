@@ -233,7 +233,7 @@ export interface V3LearnedResult {
 }
 
 /** Which parameter each action exposes in the simulator, with its range and default. */
-export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; fallback: number } | null> = {
+const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; fallback: number } | null> = {
   interband_balancing: { key: "share", label: "Utilisateurs déplacés", min: 0.1, max: 0.7, step: 0.01, unit: "%", fallback: 0.4 },
   neighbour_offload: { key: "share", label: "Utilisateurs qui partent", min: 0.1, max: 0.7, step: 0.01, unit: "%", fallback: 0.2 },
   uptilt_facing: { key: "tilt_delta_deg", label: "Uptilt de la cellule en face", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },

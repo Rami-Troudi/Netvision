@@ -4,7 +4,7 @@ import { byId, h } from "./host";
 import { installPopover } from "./panels";
 import { count, longDate, t } from "./text";
 
-export const networkName = (n: Pick<Network, "is_synthetic" | "name">) => (n.is_synthetic ? t("Synthetic network") : n.name || t("My network"));
+const networkName = (n: Pick<Network, "is_synthetic" | "name">) => (n.is_synthetic ? t("Synthetic network") : n.name || t("My network"));
 
 export class NetworkMenu {
   constructor(private readonly api: ImportApi, private readonly fail: (message: string) => void) {

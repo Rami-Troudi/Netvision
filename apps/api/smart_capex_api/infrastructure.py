@@ -1,35 +1,10 @@
 import asyncio
-import json
-from collections.abc import Awaitable, Callable
 from typing import Any
 
 import asyncpg
-from redis.asyncio import Redis
 
 from .config import Settings
 from .errors import ServiceFailure
-
-
-async def cache_aside_json(
-    redis: Redis,
-    key: str,
-    ttl: int,
-    loader: Callable[[], Awaitable[list[dict[str, Any]]]],
-) -> tuple[list[dict[str, Any]], str]:
-    try:
-        cached = await redis.get(key)
-        if cached is not None:
-            return json.loads(cached), "hit"
-    except Exception:
-        data = await loader()
-        return data, "bypass"
-
-    data = await loader()
-    try:
-        await redis.set(key, json.dumps(data, default=str), ex=ttl)
-    except Exception:
-        return data, "bypass"
-    return data, "miss"
 
 
 async def database_pool(settings: Settings) -> asyncpg.Pool:
@@ -50,5 +25,5 @@ async def shared_pool(state: Any) -> asyncpg.Pool:
                 try:
                     state.pool = await database_pool(state.settings)
                 except Exception as exc:
-                    raise ServiceFailure("postgres", "authoritative database unavailable") from exc
+                    raise ServiceFailure("postgres", "database unavailable") from exc
     return state.pool

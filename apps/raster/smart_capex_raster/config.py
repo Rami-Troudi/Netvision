@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     raster_artifact_id: str = "stage1-quadrants-cog-v1"
     raster_object_key: str = "fixtures/stage1-quadrants-v1.tif"
     # Optional: when set, the startup cache loads COG artifacts from catalog.
-    # When absent, only the Stage 1 bootstrap fixture is available.
+    # When absent, only the test image is available.
     database_url: str | None = None
     # Root shared cache directory. DiskCacheMiddleware owns the single `rasters/` suffix.
     prepared_cache_dir: str = "/var/cache/smart-capex-prepared"

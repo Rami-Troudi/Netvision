@@ -15,7 +15,7 @@ REVISION = "stage7-admin-rgph2024-reconciled-v1"
 def _current_rows() -> list[dict[str, str]]:
     path = ADMIN_DIR / "current_hierarchy.csv"
     if not path.exists():
-        pytest.skip("local Stage 7 administrative acquisition is not present")
+        pytest.skip("the boundary files are not on this computer")
     with path.open(encoding="utf-8", newline="") as stream:
         return list(csv.DictReader(stream))
 
@@ -23,7 +23,7 @@ def _current_rows() -> list[dict[str, str]]:
 def test_acquired_current_reference_matches_its_manifest() -> None:
     manifest_path = ADMIN_DIR / "source_manifest.json"
     if not manifest_path.exists():
-        pytest.skip("local Stage 7 administrative acquisition is not present")
+        pytest.skip("the boundary files are not on this computer")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["revision"] == REVISION
     assert manifest["observed_counts"]["ins_current"] == {
@@ -59,13 +59,13 @@ def test_current_reference_has_unique_codes_and_complete_parent_chains() -> None
 
 
 def test_admin_republisher_invalidates_only_stale_metric_revisions() -> None:
-    publisher = (REPO_ROOT / "scripts/publish_stage7_admin.py").read_text(encoding="utf-8")
+    publisher = (REPO_ROOT / "scripts/publish_admin.py").read_text(encoding="utf-8")
     assert "DELETE FROM stage4.stage7_metric_public WHERE admin_revision <> $1" in publisher
     assert 'DELETE FROM stage4.stage7_metric_public")' not in publisher
 
 
 def test_admin_republication_preserves_stable_code_rows() -> None:
-    publisher = (REPO_ROOT / "scripts/publish_stage7_admin.py").read_text(encoding="utf-8")
+    publisher = (REPO_ROOT / "scripts/publish_admin.py").read_text(encoding="utf-8")
     assert "DELETE FROM stage2.admin_unit WHERE code <> ALL($1::text[])" in publisher
     assert "ON CONFLICT (code) DO UPDATE SET" in publisher
     assert 'DELETE FROM stage2.admin_unit")' not in publisher
@@ -75,7 +75,7 @@ def test_reconciled_parent_boundaries_are_not_clipped_by_ins_child_union() -> No
     baseline_path = REPO_ROOT / "data/stage2/provisional/governorates.geojson"
     current_path = ADMIN_DIR / "current_hierarchy.geojson"
     if not baseline_path.exists() or not current_path.exists():
-        pytest.skip("local Stage 7 administrative acquisition is not present")
+        pytest.skip("the boundary files are not on this computer")
 
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     current = json.loads(current_path.read_text(encoding="utf-8"))

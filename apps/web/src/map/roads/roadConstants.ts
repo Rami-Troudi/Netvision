@@ -55,7 +55,7 @@ export const ROAD_BASE_CASING_COLOR = "#ffffff";
 export const ROAD_SELECTED_COLOR = "#f97316";
 export const ROAD_SELECTED_CASING_COLOR = "#7c2d12";
 
-/** Canonical road label expression — MUST NEVER be overwritten with ["get", "road_name"] */
+/** The number of the road, else its name. */
 export const ROAD_LABEL_TEXT_FIELD: ExpressionSpecification = [
   "coalesce",
   ["get", "route_ref"],

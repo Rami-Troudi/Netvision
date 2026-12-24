@@ -10,7 +10,7 @@
   "tags": ["smart-capex", "runtime"],
   "templating": {"list": []},
   "time": {"from":"now-1h","to":"now"},
-  "title": "Smart CapEx Runtime",
+  "title": "NetVision",
   "uid": "smart-capex-runtime",
   "version": 1
 }

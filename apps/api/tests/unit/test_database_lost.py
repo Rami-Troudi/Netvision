@@ -38,7 +38,7 @@ def client(monkeypatch) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
-ROUTES = ("evidence/tunisia-boundary", "evidence/tunisia-mask", "network/sites")
+ROUTES = ("evidence/tunisia-boundary", "evidence/tunisia-mask")
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -56,10 +56,10 @@ def test_lost_database_is_a_503(client: TestClient, route: str, error: Exception
 
 def test_other_errors_stay_a_500(client: TestClient) -> None:
     app.state.pool = Pool(FileNotFoundError(2, "no such file", "x"))
-    assert client.get("/api/v1/network/sites").status_code == 500
+    assert client.get("/api/v1/evidence/tunisia-mask").status_code == 500
 
 
-@pytest.mark.parametrize("route", ROUTES[:2])
+@pytest.mark.parametrize("route", ROUTES)
 def test_no_boundaries_is_a_503_with_the_reason(client: TestClient, route: str) -> None:
     app.state.pool = Pool()
     response = client.get(f"/api/v1/{route}")

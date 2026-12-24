@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from smart_capex_api.antenna_model import Moves
+import pytest
+
+from smart_capex_api.antenna_model import Bands, Moves, ServiceArea, best_new_site
+from smart_capex_api.capex_model import PredictionUnavailable
 from smart_capex_api.recommender import (
     ActionCandidate,
     action_blocker,
@@ -211,6 +214,30 @@ def test_a_new_site_comes_only_when_nothing_else_solves_the_cell() -> None:
     cells += [replace(c, cell_key=f"{c.cell_key}x", sector=4) for c in cells if c.sector == 3]
     days = _days(cells, HOT, {}, default=79.99)
     assert _options(cells, days)[0].action_id == "new_site"
+
+
+def test_a_new_site_keeps_350_m_from_every_site() -> None:
+    cells = _around()
+    hot = next(c for c in cells if c.cell_key == HOT)
+
+    def place(more=()):
+        bands = Bands([*cells, *more])
+        return best_new_site(ServiceArea(bands, hot), bands)[0]
+
+    assert place() >= 350
+    # A site of another band, 500 m in front: the only places left are too close to it or to ours.
+    ahead = replace(hot, cell_key="E", site_id="E", band="L2600", latitude=hot.latitude + 0.0045)
+    with pytest.raises(PredictionUnavailable, match="350 m"):
+        place([ahead])
+    # The same on the side leaves the place in front free, but only at 350 m.
+    side = replace(ahead, latitude=hot.latitude, longitude=hot.longitude + 0.004)
+    assert place([side]) == 350
+    # The engine then proposes no new site at all.
+    full = _around(("L800", "L1800", "L2100", "L2600"))
+    full += [replace(c, cell_key=f"{c.cell_key}x", sector=4) for c in full if c.sector == 3]
+    days = _days(full, HOT, {}, default=79.99)
+    assert "new_site" in {a.action_id for a in _options(full, days)}
+    assert "new_site" not in {a.action_id for a in _options([*full, ahead], days)}
 
 
 def test_two_actions_together_come_before_a_new_site() -> None:

@@ -64,6 +64,7 @@ describe("engine reasons", () => {
     "la part acceptée ici va de 10 à 70 % des utilisateurs.",
     "la puissance peut monter de 3.0 dB au plus.",
     "trop peu de sites voisins sur cette bande.",
+    "aucun emplacement à 350 m ou plus des sites existants.",
     "L’erreur a été mesurée sur les 4 heures les plus chargées, pas sur une heure de pointe par jour comme ici.",
     "1 bande(s) du secteur sans KPI : aucun utilisateur ne leur est attribué.",
     "Aucune mesure pour cette cellule.",

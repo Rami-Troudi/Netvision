@@ -6,7 +6,7 @@ from smart_capex_raster.main import (
     ArtifactCatalogEntry,
     DiskCacheMiddleware,
     _populate_artifact_cache_from_catalog,
-    canonical_raster_cache_key,
+    raster_cache_key,
 )
 
 BASE_IDENTITY = {
@@ -38,11 +38,11 @@ def test_numeric_and_json_equivalents_share_cache_identity() -> None:
         }
     )
 
-    assert canonical_raster_cache_key(**BASE_IDENTITY) == canonical_raster_cache_key(**equivalent)
+    assert raster_cache_key(**BASE_IDENTITY) == raster_cache_key(**equivalent)
 
 
 def test_every_output_affecting_semantic_change_rotates_cache_identity() -> None:
-    baseline = canonical_raster_cache_key(**BASE_IDENTITY)
+    baseline = raster_cache_key(**BASE_IDENTITY)
     changes = {
         "artifact": "stage4-ghsl-built-2025-v2",
         "source_checksum": "c" * 64,
@@ -59,7 +59,7 @@ def test_every_output_affecting_semantic_change_rotates_cache_identity() -> None
     for field, changed_value in changes.items():
         changed = deepcopy(BASE_IDENTITY)
         changed[field] = changed_value
-        assert canonical_raster_cache_key(**changed) != baseline, field
+        assert raster_cache_key(**changed) != baseline, field
 
 
 def test_named_colormap_is_case_insensitive_but_semantically_distinct() -> None:
@@ -71,8 +71,8 @@ def test_named_colormap_is_case_insensitive_but_semantically_distinct() -> None:
     red = deepcopy(blue)
     red["colormap_name"] = "reds"
 
-    assert canonical_raster_cache_key(**blue) == canonical_raster_cache_key(**same_blue)
-    assert canonical_raster_cache_key(**blue) != canonical_raster_cache_key(**red)
+    assert raster_cache_key(**blue) == raster_cache_key(**same_blue)
+    assert raster_cache_key(**blue) != raster_cache_key(**red)
 
 
 def test_catalog_load_retains_checksum_and_metadata_revision(monkeypatch) -> None:
@@ -152,7 +152,7 @@ def test_catalog_metadata_change_rotates_artifact_revision(monkeypatch) -> None:
 
 def test_cache_path_has_exactly_one_rasters_directory(tmp_path) -> None:
     middleware = DiskCacheMiddleware(object(), cache_dir=str(tmp_path))
-    cache_key = canonical_raster_cache_key(**BASE_IDENTITY)
+    cache_key = raster_cache_key(**BASE_IDENTITY)
     output = middleware.cache_dir / cache_key / "8/135/99.png"
 
     assert middleware.cache_dir == tmp_path / "rasters"

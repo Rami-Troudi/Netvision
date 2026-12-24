@@ -88,7 +88,6 @@ from .v3_engine import (
     TRIAL_TILT_DEG,
     CellConfig,
     CellDay,
-    distance_m,
     evidence,
 )
 
@@ -650,15 +649,12 @@ class OpexModel:
                 raise PredictionUnavailable("aucune bande 4G à ajouter.")
             band, width, moves = added
             return Effect(moves, f"nouvelle porteuse {band} ({width:.0f} MHz) sur le secteur")
-        area = ServiceArea(Bands(configs), cell)
+        bands = Bands(configs)
+        area = ServiceArea(bands, cell)
         if action_id == "add_sector":
             sector, moves = best_new_sector(area, [c.azimuth_deg for c in site])
             return Effect(no_change_too(moves), f"nouveau secteur à {sector.azimuth_deg:.0f}°")
-        here = (cell.longitude, cell.latitude)
-        away = {c.site_id: (c.longitude, c.latitude) for c in configs}
-        away.pop(cell.site_id)
-        nearest = min(distance_m(*here, *there) for there in away.values())
-        distance, moves = best_new_site(area, nearest)
+        distance, moves = best_new_site(area, bands)
         backed = evidence(action_id, cell.technology, distance)
         moves = no_change_too(moves) if backed == "physics" else moves
         return Effect(moves, f"nouveau site à {distance:.0f} m devant la cellule", evidence=backed)

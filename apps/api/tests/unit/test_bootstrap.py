@@ -9,8 +9,8 @@ from smart_capex_api.materialize import (
     VALID_EMPTY_MARKER,
     MaterializationCoordinator,
     ProductAccounting,
-    canonical_raster_cache_key,
     get_tunisia_tiles,
+    raster_cache_key,
     raster_render_plan_from_catalog,
 )
 
@@ -43,30 +43,30 @@ def test_tunisia_tiles_calculation():
     assert len(z0_8_tiles) > 50
 
 
-def test_canonical_raster_cache_key():
+def test_raster_cache_key():
     # Identical keys for numerically equivalent rescale
     identity = {"source_checksum": "a" * 64, "catalog_revision": "b" * 64}
-    k1 = canonical_raster_cache_key("pop-art", **identity, rescale="0,10", colormap_name="blues")
-    k2 = canonical_raster_cache_key(
+    k1 = raster_cache_key("pop-art", **identity, rescale="0,10", colormap_name="blues")
+    k2 = raster_cache_key(
         "pop-art", **identity, rescale="0.0,10.0", colormap_name="blues"
     )
     assert k1 == k2
 
     # Different rescale -> different key
-    k3 = canonical_raster_cache_key("pop-art", **identity, rescale="0,20", colormap_name="blues")
+    k3 = raster_cache_key("pop-art", **identity, rescale="0,20", colormap_name="blues")
     assert k1 != k3
     assert k1.startswith("pop-art_")
 
     # Colormap JSON key sorting normalization
-    c1 = canonical_raster_cache_key("smod-art", colormap_json='{"10": [0,0,0], "20": [1,1,1]}')
-    c2 = canonical_raster_cache_key("smod-art", colormap_json='{ "20": [1,1,1], "10": [0,0,0] }')
+    c1 = raster_cache_key("smod-art", colormap_json='{"10": [0,0,0], "20": [1,1,1]}')
+    c2 = raster_cache_key("smod-art", colormap_json='{ "20": [1,1,1], "10": [0,0,0] }')
     assert c1 == c2
 
     # Nodata distinction
-    n1 = canonical_raster_cache_key("pop-art", **identity, rescale="0,10", nodata="0")
-    n2 = canonical_raster_cache_key("pop-art", **identity, rescale="0,10", nodata="")
+    n1 = raster_cache_key("pop-art", **identity, rescale="0,10", nodata="0")
+    n2 = raster_cache_key("pop-art", **identity, rescale="0,10", nodata="")
     assert n1 != n2
-    changed_source = canonical_raster_cache_key(
+    changed_source = raster_cache_key(
         "pop-art", source_checksum="c" * 64, catalog_revision="b" * 64, rescale="0,10"
     )
     assert changed_source != n2
@@ -381,9 +381,9 @@ def test_manifest_rejects_missing_or_truncated_inventory(tmp_path):
 def test_semantic_identity_change_removes_only_stale_generated_namespaces(tmp_path):
     coordinator = MaterializationCoordinator(cache_dir=str(tmp_path))
     admin_tile = tmp_path / "admin-mvt/stage2-governorates/0/0/0.pbf"
-    legacy_tile = tmp_path / "rasters/rasters/legacy/0/0/0.png"
+    old_tile = tmp_path / "rasters/rasters/old/0/0/0.png"
     retained_tile = tmp_path / "rasters/current/0/0/0.png"
-    for path in (admin_tile, legacy_tile, retained_tile):
+    for path in (admin_tile, old_tile, retained_tile):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"generated")
     (tmp_path / "manifest.json").write_text(
@@ -399,7 +399,7 @@ def test_semantic_identity_change_removes_only_stale_generated_namespaces(tmp_pa
     coordinator._remove_stale_prepared_namespaces("new")
 
     assert not admin_tile.exists()
-    assert not legacy_tile.exists()
+    assert not old_tile.exists()
     assert retained_tile.exists()
 
 

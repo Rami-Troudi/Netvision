@@ -318,8 +318,11 @@ def _candidates(
     if both := trial.pair():
         return [both, *found]
     # Nothing on the existing sites is enough: only now a new site.
-    if area is not None and math.isfinite(nearest_m):
-        distance, moves = best_new_site(area, nearest_m)
+    try:
+        distance, moves = best_new_site(area, bands) if area else (0.0, None)
+    except PredictionUnavailable:
+        moves = None
+    if moves is not None:
         if evidence("new_site", cell.technology, distance) == "physics":
             moves = no_change_too(moves)
         reason = f"{NOTHING_ELSE}nouveau site à {distance:.0f} m devant la cellule"

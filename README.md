@@ -69,7 +69,7 @@ Every action of the simulator gives a result without any private file. What it r
 | Neighbor offload | The share you enter goes to the neighbors that a cell offset (3GPP TS 36.331, 6 dB at most) would reach | Load of the cell: as above, also in 5G. Loads of the neighbors: physical estimate |
 | Uptilt of the facing cell, downtilt, power | Radio model, before and after the change | Physical estimate, not validated |
 | Add band | At best the users spread over the bands of the sector by bandwidth, at worst nothing changes | Better than no change on real cases, not precise for one cell |
-| New site | Radio model, with the site placed in front of the cell | As for a new band when closer than 1.5 km in 4G, else not validated |
+| New site | Radio model, with the site placed in front of the cell, 350 m or more from every existing site | As for a new band when closer than 1.5 km in 4G, else not validated |
 | Add sector | Radio model, with the best direction | Physical estimate, not validated |
 
 - The radio model is in `apps/api/smart_capex_api/antenna_model.py`: 3GPP path loss (TR 36.942) and antenna pattern (TR 36.942 and TR 36.814), flat ground, no fitted value. It finds the area where each cell is the strongest before and after the action. It needs three neighbor sites on the same band. The result is a range that covers two ways of spreading the users.
@@ -84,7 +84,7 @@ The engine is in `apps/api/smart_capex_api/recommender.py`. It gives the best ac
 
 1. one action on the existing site: OPEX first, then a new band, then a new sector;
 2. two actions together, for example an offload and a new sector;
-3. a new site.
+3. a new site, if there is a place in front of the cell 350 m or more from every existing site.
 
 When nothing solves the cell, the action that comes closest is given, and the ones that overload another cell come last. The best backed by real cases go first. The effects of two actions are multiplied; no real case had both, so a pair is always marked as not confirmed.
 
@@ -113,7 +113,7 @@ With the private folder, the KPIs of a real dataset always come from the CSV fil
 - `apps/api`: FastAPI on Python 3.12, managed with uv
 - `apps/raster`: raster tiles with TiTiler
 - `infra`: PostGIS migrations, Martin vector tiles, monitoring
-- `scripts`: data preparation and checks
+- `scripts`: synthetic network, map data, updates
 
 ## Checks
 
@@ -159,6 +159,6 @@ Every network stays in the database; the menu in the header changes the one show
 
 `scripts/generate_v3_synthetic.py` makes the synthetic network and `scripts/load_v3_dataset.py` loads a network into the database. The `demo-network` service runs both. If you have the site list `data/mock/current_network/tunisia_sites_v2.csv`, the generator uses it; otherwise it makes one up inside the governorate outlines, spread by the 2024 census population. The place of a delegation is then made up too.
 
-The map data of `scripts/map-data.sh` is ready to use. `make rebuild-stage7` and the other data scripts made it from source files that are not published here.
+The map data of `scripts/map-data.sh` is ready to use. The scripts that made it need source files that are not published; they are in the git history (commit `1bb7b67`).
 
 Census figures: INS (Tunisia), RGPH 2014 and 2024. Basemap: OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.

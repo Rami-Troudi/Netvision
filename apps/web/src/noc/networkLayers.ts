@@ -22,7 +22,7 @@ export interface CellFeature {
 const BEAM = 60;
 const STEPS = 12;
 /** Below this zoom only site dots are drawn. */
-export const SECTOR_MIN_ZOOM = 12;
+const SECTOR_MIN_ZOOM = 12;
 
 let shapes: Record<string, CellShape> = {};
 let distances = new Map<string, number>();
@@ -34,7 +34,7 @@ export function setNetworkShapes(next: Record<string, CellShape>) {
   distances = nearestSiteDistances(new Map(Object.values(next).map((s) => [s.siteName, s.center])));
 }
 
-export function wedge(center: LngLat, radius: number, azimuth: number): LngLat[] {
+function wedge(center: LngLat, radius: number, azimuth: number): LngLat[] {
   const lat = radius / 111_320;
   const lon = lat / Math.cos((center[1] * Math.PI) / 180);
   const ring: LngLat[] = [center];

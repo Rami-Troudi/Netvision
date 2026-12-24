@@ -1,4 +1,4 @@
-"""Readers for the V3 cell configuration and busy-hour KPI CSV contract."""
+"""Reads the cells and the busy-hour KPIs of a network from CSV files."""
 
 from __future__ import annotations
 

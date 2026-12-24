@@ -1,10 +1,10 @@
 import type maplibregl from "maplibre-gl";
 import type { Camera3DTransitionOptions, ViewMode2D3D } from "./types";
 
-export const DEFAULT_3D_PITCH = 50;
-export const MAX_ALLOWED_PITCH = 70;
+const DEFAULT_3D_PITCH = 50;
+const MAX_ALLOWED_PITCH = 70;
 
-export function configureCameraForMode(map: maplibregl.Map, mode: ViewMode2D3D = "3d"): void {
+function configureCameraForMode(map: maplibregl.Map, mode: ViewMode2D3D = "3d"): void {
   try {
     map.setMaxPitch(mode === "3d" ? MAX_ALLOWED_PITCH : 0);
     if (mode === "3d") {

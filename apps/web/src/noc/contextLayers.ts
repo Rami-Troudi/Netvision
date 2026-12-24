@@ -75,7 +75,7 @@ export interface ContextState {
   buildings: boolean;
   relief: boolean;
 }
-export const CONTEXT_DEFAULT: ContextState = { surface: "", indicator: "", opacity: 70, population: false, roads: false, buildings: false, relief: false };
+const CONTEXT_DEFAULT: ContextState = { surface: "", indicator: "", opacity: 70, population: false, roads: false, buildings: false, relief: false };
 type Toggle = "population" | "roads" | "buildings" | "relief";
 
 export class ContextLayers {

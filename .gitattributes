@@ -1,5 +1,4 @@
-# Governed CSV uses standard CRLF records; retain its exact SHA-256 bytes.
-# Keep whitespace checks, treating CR as the record terminator rather than data.
+# This file keeps its Windows line ends.
 data/mock/current_network/tunisia_sites_v2.csv -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 
 # Scripts and database changes run in Linux containers, also from a Windows checkout.

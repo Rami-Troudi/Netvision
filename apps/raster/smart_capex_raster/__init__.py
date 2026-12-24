@@ -1,1 +1,1 @@
-"""Secured Stage 1 TiTiler service."""
+"""NetVision raster tiles."""
