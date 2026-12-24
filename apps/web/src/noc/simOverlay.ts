@@ -90,7 +90,7 @@ export class SimOverlay {
     map.addLayer({ id: "sim-line", type: "line", source: "sim-cells", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": ["case", ["get", "target"], "#000000", color] as never, "line-width": ["case", ["get", "target"], 3, 2] } });
     map.addLayer({
       id: "sim-label", type: "symbol", source: "sim-cells", filter: ["==", ["geometry-type"], "Point"],
-      layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-variable-anchor": ["center", "top", "bottom", "left", "right"], "text-radial-offset": 0.6, "symbol-sort-key": ["case", ["get", "target"], 0, 1] },
+      layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Medium"], "text-size": 13, "text-variable-anchor": ["center", "top", "bottom", "left", "right"], "text-radial-offset": 0.6, "symbol-sort-key": ["case", ["get", "target"], 0, 1] },
       paint: { "text-color": "#000000", "text-halo-color": "#ffffff", "text-halo-width": 2.5 },
     });
     if (this.shown) dimNetwork(this.host.map, true);

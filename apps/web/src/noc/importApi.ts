@@ -1,4 +1,4 @@
-// The import service (apps/api/smart_capex_api/import_routes.py).
+// The import service (apps/api/netvision/import_routes.py).
 export type FileState = "waiting" | "reading" | "asking" | "ready" | "refused";
 export type Section = "sites" | "kpi" | "extra";
 
@@ -86,11 +86,7 @@ export interface Answers {
 export class ImportError extends Error {}
 
 export class ImportApi {
-  private readonly base: string;
-
-  constructor(apiUrl: string) {
-    this.base = `${apiUrl}/v1/import`;
-  }
+  private readonly base = "/api/import";
 
   private async send<T>(method: string, path: string, body?: unknown): Promise<T> {
     const response = await fetch(this.base + path, {

@@ -1,328 +1,70 @@
-name: smart-capex-stage1
-
-x-api-environment: &api-environment
-  DATABASE_URL: postgresql://${POSTGRES_USER:-smart_capex}:${POSTGRES_PASSWORD:-stage1_local_only}@postgres:5432/${POSTGRES_DB:-smart_capex}
-  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
-  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-stage1_local_access}
-  S3_SECRET_KEY: ${S3_SECRET_KEY:-stage1_local_secret}
-  S3_BUCKET: ${S3_BUCKET:-smart-capex-stage1}
-  S3_REGION: ${S3_REGION:-us-east-1}
-  # Raster files are read from this folder. Set it empty to use an S3 server.
-  RASTER_LOCAL_STORE: ${RASTER_LOCAL_STORE-/object-store}
-  API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:43173,http://localhost:5173}
-  BUILD_SHA: ${BUILD_SHA:-development}
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-  DEPLOYMENT_ENVIRONMENT: local
+# NetVision: `docker compose up -d`, then http://localhost:43173
+name: netvision
 
 services:
-  postgres:
-    image: postgis/postgis:17-3.5
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-smart_capex}
-      POSTGRES_USER: ${POSTGRES_USER:-smart_capex}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stage1_local_only}
+  db:
+    image: postgres:17-alpine
+    environment: &database
+      # Only the other services reach the database: see the networks below.
+      POSTGRES_DB: netvision
+      POSTGRES_USER: netvision
+      POSTGRES_PASSWORD: netvision
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - database:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smart_capex} -d ${POSTGRES_DB:-smart_capex}"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "netvision"]
       interval: 5s
       timeout: 3s
-      retries: 20
-    networks: [data]
+      retries: 24
+    networks: [inside]
     restart: unless-stopped
-
-  migrate:
-    image: postgis/postgis:17-3.5
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-smart_capex}:${POSTGRES_PASSWORD:-stage1_local_only}@postgres:5432/${POSTGRES_DB:-smart_capex}
-      S3_BUCKET: ${S3_BUCKET:-smart-capex-stage1}
-    volumes:
-      - ./infra/db/migrations:/migrations:ro
-      - ./infra/db/migrate.sh:/migrate.sh:ro
-    command: ["/bin/sh", "/migrate.sh"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks: [data]
-    restart: "no"
-
-  redis:
-    image: redis:7.4.5-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    networks: [data]
-    restart: unless-stopped
-
-  # Optional S3 server: `--profile minio` with RASTER_LOCAL_STORE empty. MinIO no longer
-  # publishes this image, so it only works where the image was pulled before.
-  minio:
-    profiles: [minio]
-    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
-    command: ["server", "/data"]
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-stage1_local_access}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-stage1_local_secret}
-    volumes:
-      - object-data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    networks: [data]
-    restart: unless-stopped
-
-  minio-init:
-    profiles: [minio]
-    image: quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >-
-        mc alias set local http://minio:9000 ${S3_ACCESS_KEY:-stage1_local_access} ${S3_SECRET_KEY:-stage1_local_secret}
-        && mc mb --ignore-existing local/${S3_BUCKET:-smart-capex-stage1}
-        && mc anonymous set none local/${S3_BUCKET:-smart-capex-stage1}
-    depends_on:
-      minio:
-        condition: service_healthy
-    networks: [data]
-    restart: "no"
-
-  fixture-init:
-    build:
-      context: ./apps/raster
-    environment:
-      <<: *api-environment
-      RASTER_OBJECT_KEY: fixtures/stage1-quadrants-v1.tif
-    command: ["uv", "run", "--no-sync", "python", "scripts/generate_fixture.py"]
-    volumes:
-      - ${STAGE7_BUNDLE_ROOT:-.}/objects:/object-store
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      minio-init:
-        condition: service_completed_successfully
-        required: false
-    networks: [data]
-    restart: "no"
-
-  admin-init:
-    build:
-      context: ./apps/api
-    environment:
-      <<: *api-environment
-      STAGE2_DATA_DIR: /stage2-data
-      STAGE7_ADMIN_DIR: /stage7-admin
-    command: ["/bin/sh", "/import-admin.sh"]
-    volumes:
-      - ${STAGE7_BUNDLE_ROOT:-.}/data/stage2/provisional:/stage2-data:ro
-      - ${STAGE7_BUNDLE_ROOT:-.}/external/phase7/admin:/stage7-admin:ro
-      - ./scripts/import-admin.sh:/import-admin.sh:ro
-      - ./scripts/publish_admin.py:/repo/publish_admin.py:ro
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    networks: [data]
-    restart: "no"
 
   api:
-    build:
-      context: ./apps/api
+    build: apps/api
     environment:
-      <<: *api-environment
-      CAPEX_MODEL_DIR: /capex-model
-      IMPORT_DIR: /var/lib/netvision-import
+      # false: start without the synthetic network.
+      FIRST_NETWORK: ${FIRST_NETWORK:-true}
     volumes:
-      - prepared-cache:/var/cache/smart-capex-prepared
-      - import-data:/var/lib/netvision-import
-      - ${STAGE7_BUNDLE_ROOT:-.}/data/stage4/phase2:/stage4-data:ro
-      - ${CAPEX_MODEL_DIR:-./data/local/capex_model}:/capex-model:ro
-    ports:
-      - "127.0.0.1:8000:8000"
-    healthcheck:
-      test: ["CMD", "uv", "run", "--no-sync", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
+      - imports:/var/lib/netvision-import
     depends_on:
-      admin-init:
-        condition: service_completed_successfully
-      martin:
+      db:
         condition: service_healthy
-      raster:
-        condition: service_healthy
-    networks: [data, edge]
-    restart: unless-stopped
-
-  # Run once by hand: makes the synthetic network and loads it.
-  demo-network:
-    profiles: [demo]
-    build:
-      context: ./apps/api
-    environment:
-      <<: *api-environment
-      PYTHONPATH: /app
-    volumes:
-      - ./scripts:/repo/scripts:ro
-      - ./data:/repo/data:ro
-    command:
-      - /bin/sh
-      - -ec
-      - |
-        uv run --no-sync python /repo/scripts/generate_v3_synthetic.py --out /tmp/v3
-        uv run --no-sync python /repo/scripts/load_v3_dataset.py --data /tmp/v3
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    networks: [data]
-    restart: "no"
-
-  martin:
-    image: ghcr.io/maplibre/martin:1.13.0
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-smart_capex}:${POSTGRES_PASSWORD:-stage1_local_only}@postgres:5432/${POSTGRES_DB:-smart_capex}
-    command: ["--config", "/config/config.yaml"]
-    volumes:
-      - ./infra/martin/config.yaml:/config/config.yaml:ro
-    ports:
-      - "127.0.0.1:3000:3000"
-    depends_on:
-      admin-init:
-        condition: service_completed_successfully
-    networks: [data, edge]
-    restart: unless-stopped
-
-  raster:
-    build:
-      context: ./apps/raster
-    environment:
-      <<: *api-environment
-      RASTER_ARTIFACT_ID: stage1-quadrants-cog-v1
-      RASTER_OBJECT_KEY: fixtures/stage1-quadrants-v1.tif
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-stage1_local_access}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-stage1_local_secret}
-      AWS_S3_ENDPOINT: minio:9000
-      AWS_HTTPS: "NO"
-      AWS_VIRTUAL_HOSTING: "FALSE"
-      GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
-      CPL_VSIL_CURL_ALLOWED_EXTENSIONS: .tif
-    volumes:
-      - ${STAGE7_BUNDLE_ROOT:-.}/data/stage4/phase2:/stage4-data
-      - ${STAGE7_BUNDLE_ROOT:-.}/objects:/object-store
-      - prepared-cache:/var/cache/smart-capex-prepared
-    ports:
-      - "127.0.0.1:8001:8001"
-    healthcheck:
-      test: ["CMD", "uv", "run", "--no-sync", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=2)"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    depends_on:
-      fixture-init:
-        condition: service_completed_successfully
-    networks: [data, edge]
+    networks: [inside]
     restart: unless-stopped
 
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    ports:
+      - "127.0.0.1:${NETVISION_PORT:-43173}:4173"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [inside, outside]
+    restart: unless-stopped
+
+  # docker compose run --rm backup save | restore <file>
+  backup:
+    profiles: [tools]
+    image: postgres:17-alpine
     environment:
-      VITE_API_URL: ${VITE_API_URL:-/api}
-      VITE_MARTIN_URL: ${VITE_MARTIN_URL:-/tiles/vector}
-      VITE_RASTER_URL: ${VITE_RASTER_URL:-/tiles/raster}
-      VITE_SATELLITE_URL: ${VITE_SATELLITE_URL:-/tiles/satellite}
-      VITE_BASEMAP_STYLE_URL: ${VITE_BASEMAP_STYLE_URL:-https://tiles.openfreemap.org/styles/liberty}
-      BASEMAP_CSP_ORIGIN: ${BASEMAP_CSP_ORIGIN-https://tiles.openfreemap.org}
-      BUILD_SHA: ${BUILD_SHA:-development}
-      ARCGIS_ACCESS_TOKEN: ${ARCGIS_ACCESS_TOKEN:-}
+      <<: *database
+      PGHOST: db
+    entrypoint: ["/bin/sh", "/backup.sh"]
     volumes:
-      - prepared-cache:/var/cache/smart-capex-prepared:ro
-    ports:
-      - "127.0.0.1:43173:4173"
-      - "127.0.0.1:5173:4173"
-      - "127.0.0.1:4173:4173"
-    networks: [edge]
-    restart: unless-stopped
-
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.159.0
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
-    volumes:
-      - ./infra/observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
-    networks: [edge]
-    depends_on: [loki, tempo]
-    restart: unless-stopped
-
-  prometheus:
-    image: prom/prometheus:v3.5.0
-    command:
-      - --config.file=/etc/prometheus/prometheus.yaml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=7d
-      - --storage.tsdb.retention.size=700MB
-    volumes:
-      - ./infra/observability/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
-      - prometheus-data:/prometheus
-    ports:
-      - "127.0.0.1:49090:9090"
-    networks: [edge]
-    depends_on: [otel-collector]
-    restart: unless-stopped
-
-  loki:
-    image: grafana/loki:3.7.2
-    command: ["-config.file=/etc/loki/local-config.yaml"]
-    volumes:
-      - ./infra/observability/loki.yaml:/etc/loki/local-config.yaml:ro
-      - loki-data:/loki
-    networks: [edge]
-    restart: unless-stopped
-
-  tempo:
-    image: grafana/tempo:3.0.2
-    command: ["-config.file=/etc/tempo.yaml"]
-    volumes:
-      - ./infra/observability/tempo.yaml:/etc/tempo.yaml:ro
-      - tempo-data:/var/tempo
-    networks: [edge]
-    restart: unless-stopped
-
-  grafana:
-    image: grafana/grafana:13.1.0
-    environment:
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
-      GF_USERS_DEFAULT_THEME: light
-      # Read-only: nobody can sign in with Grafana's default admin password.
-      GF_AUTH_DISABLE_LOGIN_FORM: "true"
-      GF_AUTH_BASIC_ENABLED: "false"
-    volumes:
-      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana-data:/var/lib/grafana
-    ports:
-      - "127.0.0.1:43000:3000"
-    networks: [edge]
-    depends_on: [prometheus, loki, tempo]
-    restart: unless-stopped
-
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [inside]
 
 networks:
-  data:
+  inside:
     internal: true
-  edge:
+  outside:
 
 volumes:
-  postgres-data:
-  object-data:
-  prepared-cache:
-  import-data:
-  prometheus-data:
-  loki-data:
-  tempo-data:
-  grafana-data:
+  database:
+  imports:

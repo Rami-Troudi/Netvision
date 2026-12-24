@@ -1,53 +1,32 @@
-# OS/editor files
+# Editors and system files
 .DS_Store
-.AppleDouble
-.LSOverride
 .vscode/
 .idea/
 
-# Environment and secrets
+# Settings and secrets
 .env
 .env.*
-!.env.example
 *.pem
 *.key
 
-# Runtime/build output
+# Installs, builds and test reports
 node_modules/
 dist/
 *.tsbuildinfo
-build/
-coverage/
 __pycache__/
-*.py[cod]
 .venv/
-venv/
 .ruff_cache/
 .pytest_cache/
-.pnpm-store/
 playwright-report/
 test-results/
-.playwright-cli/
-
-# Local service/data state
 *.log
 tmp/
-temp/
-data/local/
-data/confidential/
-data/orange/
-orange-import-*.json
-orange-mapping-*.csv
-data/*orange*confidential*
-data/stage4/phase2/raw/
-data/stage4/phase2/work/
-data/stage4/phase2/final/
-data/stage4/phase3/
-external/
-objects/
-data/reference/radio/
-data/mock/current_network/coverage/
 
-analysis/
+# Network data never goes to GitHub
+/analysis/
+/data/
+/external/
+/objects/
 *.xlsx
-dump.rdb
+*.parquet
+*.dump

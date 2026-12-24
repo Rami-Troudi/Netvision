@@ -1,164 +1,236 @@
 # NetVision
 
-NetVision is a digital twin of a 4G and 5G radio network in Tunisia, for one computer. It shows congested cells day by day on a map, recommends actions and simulates them. The design follows the Orange Design System web rules (Boosted 5.3.8). The page is in English and French.
+NetVision is a digital twin of a 4G and 5G radio network in Tunisia. It runs on one computer. You import your sites and KPIs, see the congested cells day by day on a map, get the best action for each cell, and simulate actions before touching the network.
 
-It opens with a synthetic network. "Import data" replaces it with yours: sites, then KPIs, then optional antenna settings, as CSV, Excel or ZIP. The files stay on the computer. There is no login: do not open it to people who may not see your data.
+It opens with a synthetic network of 14,421 cells, so everything can be tried at once. The page is in English and French.
 
-The page is in `apps/web/src/noc/`; it reads `/api/v1/v3` and `/api/v1/import`. Map layers the server has not published are named in the Layers section and not offered.
+- [Install](#install)
+- [Use](#use)
+- [Import your network](#import-your-network)
+- [Save, restore, update](#save-restore-update)
+- [How it computes](#how-it-computes)
+- [What it does not do](#what-it-does-not-do)
+- [How it is built](#how-it-is-built)
+- [Data and credits](#data-and-credits)
 
-This repository holds no operator data, trained model or report. The network you see after the steps below is synthetic, on public map data.
+## Install
 
-## Run locally
+You need [Docker](https://docs.docker.com/get-docker/) with Compose, 5 GB of free disk and an internet connection for the first start. Docker Desktop on Windows and macOS includes Compose.
 
-You need Docker with Compose, and about 8 GB of free disk space.
+1. Download this repository: `git clone https://github.com/Rami-Troudi/Netvision.git`, or "Code", "Download ZIP" on GitHub.
+2. In its folder, run:
+
+   ```sh
+   docker compose up -d
+   ```
+
+3. Open http://localhost:43173.
+
+The first start downloads the map (290 MB), builds the application and makes the synthetic network. The page waits and says so. After that NetVision works offline, except the satellite images. It starts again with Docker.
+
+| To | Run |
+| --- | --- |
+| stop it | `docker compose down` |
+| use another port | `NETVISION_PORT=8080 docker compose up -d` |
+| start without the synthetic network | `FIRST_NETWORK=false docker compose up -d` |
+
+Instead of typing these settings each time, write them in a file named `.env`, one per line.
+
+**There is no login.** The page answers only on this computer. To share it, put a server with HTTPS and a login in front of it. Never publish the port itself if your data is confidential.
+
+## Use
+
+### The map
+
+- Move through the days with the slider, the arrows or play. Each cell has the color of its state at its busy hour: congested, high load, healthy or no data.
+- Click a cell or a site to open its card: congested days, load, throughput and users per day, and the proposed action.
+- Click an area to enter a governorate, then a delegation. The figures on the left follow the area. "All Tunisia" goes back.
+- **Base map**: streets, satellite, or territory only. **View**: 2D, or 3D with the relief. **Visualization**: sectors or heatmap.
+- **Tools**: measure a distance, select cells in a rectangle, save views, export the map as an image.
+
+### The panels
+
+| Panel | What it holds |
+| --- | --- |
+| Health and performance, Network impact | the state of the network or of the area, and what congestion costs in users and traffic |
+| Charts | distributions, and trends over time |
+| Active alerts | the congested cells of the day, and the priority worklist to sort, filter and export |
+| Search | a cell, a site or an area |
+| Recommendations | the best action for the selected cell, and the other options |
+| Action Simulator | any action with your own setting, and the loads before and after on the map |
+| Site Planning | a new site placed by hand on the map |
+| Filters | technology, band, state, place |
+| Layers | boundaries, census indicators, population, land cover, built-up areas, elevation, roads, relief shading |
+
+"Data" exports are in the menu with the network's name, at the top. The same menu switches between imported networks and lists the keyboard shortcuts.
+
+### Words used
+
+| Word | Meaning |
+| --- | --- |
+| Busy hour | the hour of the day with the most traffic, among the hours when load, throughput and active users were all measured |
+| Congested | at the busy hour, PRB load above 80 %, user throughput below 3 Mbps (4G) or 10 Mbps (5G), and more than 2.5 active users |
+| Chronic | congested on 5 days or more out of 28 |
+| P0, P1 | P0: congested on at least 75 % of the days, with a mean load of 90 % or more on them. P1: the other chronic cells |
+
+These limits are choices, not laws. They are at the top of `apps/api/netvision/engine.py`.
+
+## Import your network
+
+"Import data" takes CSV, text, Excel (`.xlsx`, `.xlsm`) or ZIP files, up to 2 GB each. The files stay on this computer.
+
+1. **Sites and cells**: cell name, site, longitude and latitude, azimuth, band.
+2. **KPIs**: exports per cell and per hour. Several files can be added, and they may overlap. Required: time, cell name, downlink PRB load, downlink user throughput, active users. Useful: traffic, CQI, timing advance or distance, S1 and RRC success rates.
+3. **Anything else** (optional): tilt, height, power, bandwidth.
+
+What happens to your files:
+
+- Columns are recognised by the words of their header, in English or French, and checked against their values. When NetVision is not sure of a column, a unit or a date order, it asks. It remembers the answer.
+- Blanks, `NIL`, `/0`, `N/A` are missing values, never zero. Impossible values become missing. Rows without a readable time or cell are left out. The page shows how many of each.
+- When two exports hold the same cell and hour, the most recent file wins.
+- A day counts for a cell when at least 12 hours were measured, with 3 of the network's 4 busiest hours. Otherwise the day is "no data", because a quiet hour would hide a congestion.
+- The last 28 days are used.
+- An unknown tilt, height, power or bandwidth takes a neutral value, marked as assumed.
+- The whole network is checked before it opens. If a check fails, the network on the map stays as it was.
+- A damaged, protected or unknown file is refused with its reason, and the others go on.
+
+Each import is a new network. The older ones stay in the menu.
+
+## Save, restore, update
 
 ```sh
-cp .env.example .env
-docker compose up --build --wait
-docker compose run --rm demo-network
-./scripts/map-data.sh install
+docker compose run --rm backup save            # all networks, into backups/
+docker compose run --rm backup restore <file>  # puts a file of backups/ back
 ```
 
-Then open http://localhost:5173.
+A restore replaces every network. It first saves what is there, and changes nothing if the file is damaged. To move to another computer, install NetVision there, copy the file into its `backups/` folder and restore it. A backup holds your network data: treat it as confidential.
 
-`demo-network` generates about 1,500 made-up sites (14,000 cells, 28 days) and loads them. It takes about a minute. Run it once: the data stays in the database. Running it again replaces that network and makes it the one shown. To stop, run `docker compose down`; add `-v` to delete the data too.
-
-`map-data.sh` downloads 830 MB of public map data once: boundaries, 2024 census, roads, population, land cover and relief. Sources and licences: [data/MAP-DATA.md](data/MAP-DATA.md). NetVision also works without it.
-
-On Windows, run these commands in WSL.
-
-Without more setup, some things are missing:
-
-- Satellite basemap: set `ARCGIS_ACCESS_TOKEN` in `.env`.
-- Plan basemap: it needs access to tiles.openfreemap.org.
-- The trained models: they need a private folder, see [What is predicted](#what-is-predicted). Without it, published formulas answer.
-- 3D buildings: they are not in the map data, see [Data](#data).
-
-| Address (this computer only) | Service |
-| --- | --- |
-| http://localhost:5173 (also 43173 and 4173) | web app |
-| http://localhost:8000/docs | API |
-| http://localhost:3000, http://localhost:8001 | vector tiles, raster tiles |
-| http://localhost:43000, http://localhost:49090 | Grafana, Prometheus |
-
-Settings are in `.env`; each has a working default. The passwords there are for local use: change them before you put the stack on a server, and put HTTPS and a login in front, because the app has none.
-
-| Variable | Use |
-| --- | --- |
-| `CAPEX_MODEL_DIR` | private model folder, default `data/local/capex_model` |
-| `ARCGIS_ACCESS_TOKEN` | Satellite basemap |
-| `VITE_BASEMAP_STYLE_URL`, `BASEMAP_CSP_ORIGIN` | style of the Plan basemap, and the outside address the browser may load it from |
-| `API_CORS_ORIGINS` | other web addresses allowed to call the API |
-| `STAGE7_BUNDLE_ROOT` | folder of the territorial data, default this folder |
-| `POSTGRES_*`, `S3_*`, `REDIS_URL` | database, raster store, cache |
-
-To work on the web app with live reload, keep the stack running and start Vite on another port:
+To update, get the new version (`git pull`, or download it again over the same folder), then:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm --filter @smart-capex/web dev --port 5174
+docker compose up -d --build
 ```
 
-## What is predicted
+On Linux, macOS or WSL, `./scripts/update.sh` does the same more safely: it checks that the new version answers and otherwise starts the old one again. `./scripts/update.sh rollback` goes back to the version before.
 
-Every action of the simulator gives a result without any private file. What it rests on is written next to it.
+Networks are kept through updates and `docker compose down`. **`docker compose down -v` deletes them.**
 
-| Action | Where the users go | What backs it |
+## How it computes
+
+No result was checked on your network. Every number is an estimate, and the page says what it rests on:
+
+- **Estimate**: a trained model or a load formula.
+- **Physical estimate**: the radio model alone. The range includes "no change", because nothing proves the effect on a real antenna.
+
+### The actions
+
+| Action | Where the users go | New loads |
 | --- | --- | --- |
-| Load rebalancing | The share you enter goes to the other bands of the sector, in proportion to their users | 4G: tested on real cases with the private model. Without it, and in 5G: published formulas |
-| Neighbor offload | The share you enter goes to the neighbors that a cell offset (3GPP TS 36.331, 6 dB at most) would reach | Load of the cell: as above, also in 5G. Loads of the neighbors: physical estimate |
-| Uptilt of the facing cell, downtilt, power | Radio model, before and after the change | Physical estimate, not validated |
-| Add band | At best the users spread over the bands of the sector by bandwidth, at worst nothing changes | Better than no change on real cases, not precise for one cell |
-| New site | Radio model, with the site placed in front of the cell, 350 m or more from every existing site | As for a new band when closer than 1.5 km in 4G, else not validated |
-| Add sector | Radio model, with the best direction | Physical estimate, not validated |
+| Inter-band balancing | the share you enter goes to the other bands of the sector, in proportion to their users | 4G: trained model. 5G: load formulas |
+| Neighbor offload | the share you enter goes to the neighbors that a cell offset would reach, up to 6 dB [1] | the cell: trained model. The neighbors: load formulas |
+| Uptilt of the facing cell, downtilt, tilt and power | radio model, before and after | load formulas |
+| New band | at best the users spread over the bands of the sector by bandwidth, at worst nothing changes | load formulas |
+| New sector | radio model, with the best direction | load formulas |
+| New site | radio model, with a site in front of the cell, 350 m or more from every existing site | load formulas |
 
-- The radio model is in `apps/api/smart_capex_api/antenna_model.py`: 3GPP path loss (TR 36.942) and antenna pattern (TR 36.942 and TR 36.814), flat ground, no fitted value. It finds the area where each cell is the strongest before and after the action. It needs three neighbor sites on the same band. The result is a range that covers two ways of spreading the users.
-- The loads then come from published formulas, for the cell and for each cell that receives users: an M/G/∞ queue when users leave, processor sharing when users arrive, and in 5G also a load in proportion to the users.
-- When no real case confirms an effect, the range includes no change.
-- With the private model, "add band" (L800, L1800 or L2100) and "new site" (closer than 1.5 km) use trees learned from real before/after cases, see `capex_model.py`. They give the monthly average load. Rebalancing and offload also use trees, see `opex_model.py`: shares outside the real cases are refused, and so is an effect in the wrong direction.
-- For a 4G cell above 80 % PRB, the simulator first fills in the share of users that must leave to go below 80 %. It is a need, not the effect of a setting.
+### The radio model
 
-### Recommendations
+`antenna_model.py` finds the area where each cell is the strongest, before and after the action. Path loss is 37.6 dB per decade of distance [2]. The antenna is 65° wide [2] and 10° high [3]. The ground is flat and no value is fitted. It needs three neighbor sites on the same band. As nobody knows where the users stand, two cases are computed, spread evenly over the ground and closer to the site, and they give the two ends of the range.
 
-The engine is in `apps/api/smart_capex_api/recommender.py`. It gives the best action for each congested cell, not an investment plan: every cell is looked at on its own, with the loads of today around it. For a cell congested on 5 days or more, it simulates the actions with several settings, day by day, with the formulas above, and keeps the smallest setting that solves the cell. An action must not congest another cell, nor add congested days to one that already is. A congested band takes no users. The next step is tried only when the one before does not solve the cell:
+### The load formulas
 
-1. one action on the existing site: OPEX first, then a new band, then a new sector;
-2. two actions together, for example an offload and a new sector;
-3. a new site, if there is a place in front of the cell 350 m or more from every existing site.
+- A cell that **loses** users is loaded while at least one user is active, and the number of active users is Poisson (M/G/∞ queue [4]): load = 1 − exp(−active users).
+- A cell that **gains** users follows a processor sharing queue [5]: active users = load ÷ (1 − load).
+- In **5G** the right formula is not known, so a load in proportion to the users [6] is the other end of the range.
 
-When nothing solves the cell, the action that comes closest is given, and the ones that overload another cell come last. The best backed by real cases go first. The effects of two actions are multiplied; no real case had both, so a pair is always marked as not confirmed.
+### The trained models
 
-A cell is solved when fewer than 5 days stay above 80 % PRB. Only the load is simulated, not the throughput. A downtilt or a lower power is only tried on a cell that reaches beyond its neighbors. The days left and the users recovered are estimates. A network loaded by an older version keeps its recommendations until it is imported again.
+`trees.json` holds five small models: the new load in 4G and in 5G, the throughput in 4G and in 5G, and the active users in 4G. They are gradient boosted trees [7] with linear leaves [8]. They learned from measurements of a real network that are not public. The file holds only the trees: no data, no cell, no statistics. Their accuracy on another network is unknown, so check them against your own cases before you rely on them.
 
-### The private model
+They refuse to answer when an effect would go the wrong way or when the share is out of their range.
 
-The trained models and their KPIs are confidential and are not in this repository. Put them in the private folder named by `CAPEX_MODEL_DIR` (default `data/local/capex_model`). For rebalancing and offload it also holds `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
+### The recommendations
 
-With a synthetic dataset, none of these CSV files is needed or read. The KPIs of a cell are its means over the days of the dataset, one busy hour a day, and the result says that they are synthetic:
+`recommender.py` looks for the best action for each chronic cell, one cell at a time. It is not an investment plan, and costs play no part. It tries every action with several settings, day by day, with the radio model and the load formulas. It keeps the smallest setting that solves the cell, which means fewer than 5 congested days left. Each step is tried only when the one before is not enough:
 
-- 4G rebalancing and offload use `model.json` and its tree files. Tilt and power need no file.
-- 5G offload uses the trees when they are there.
+1. one action on the existing site: a setting change first, then a new band, then a new sector;
+2. two actions together;
+3. a new site.
 
-Without the private folder, on any dataset, published load formulas with no fitted value take over. They use the dataset's own KPIs and are always marked as not validated:
+An action must not congest another cell, and a congested band receives nobody. When nothing solves the cell, the action that comes closest is given. Cells with poor radio quality (median CQI below 7) or a core network fault (S1 success below 95 % with healthy RRC) get no capacity action, because capacity is not their problem.
 
-- 4G cell that loses users: it is loaded while at least one user is active, and the number of active users is Poisson (M/G/infinity queue), so load = 1 - exp(-active users).
-- 4G band that gains users: processor sharing queue, active users = load / (1 - load).
-- 5G offload: load in proportion to users up to 80 % PRB. Above, the range between that and the 4G formula.
+### Sources
 
-With the private folder, the KPIs of a real dataset always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
+1. 3GPP TS 36.331, cell individual offset. The 6 dB limit is our choice.
+2. 3GPP TR 36.942, path loss and horizontal antenna pattern.
+3. 3GPP TR 36.814, vertical antenna pattern.
+4. L. Takács, *Introduction to the Theory of Queues*, 1962.
+5. L. Kleinrock, *Queueing Systems, Volume 2*, 1976.
+6. I. Siomina, D. Yuan, *Analysis of Cell Load Coupling for LTE Network Planning and Optimization*, 2012, [arXiv:1201.4116](https://arxiv.org/abs/1201.4116).
+7. G. Ke et al., *LightGBM*, NeurIPS 2017.
+8. Y. Shi, J. Li, Z. Li, *Gradient Boosting with Piece-Wise Linear Regression Trees*, IJCAI 2019.
 
-## Stack
+## What it does not do
 
-- `apps/web`: React, Vite, MapLibre GL
-- `apps/api`: FastAPI on Python 3.12, managed with uv
-- `apps/raster`: raster tiles with TiTiler
-- `infra`: PostGIS migrations, Martin vector tiles, monitoring
-- `scripts`: synthetic network, map data, updates
+- It covers Tunisia only: positions elsewhere are refused.
+- It has no coverage map by ray tracing, no buildings and no terrain in the radio model.
+- Recommendations simulate the load only, not the throughput or the radio quality.
+- The effects of two actions are multiplied. Nothing proves that they do.
+- It does not change anything in the real network, and it holds no costs.
+- Satellite images are from 2016, at 10 m per pixel.
 
-## Checks
+## How it is built
 
-You need Node 22, pnpm 11.17.0 and uv. CI runs the same commands.
+Three containers. Only the page is reachable, and only from this computer.
+
+| Service | What it does | Where |
+| --- | --- | --- |
+| `web` | nginx: the page, the map files, and the way to the API and to the satellite images | `apps/web` (React, TypeScript, MapLibre GL) |
+| `api` | networks, import, simulator, recommendations | `apps/api` (Python 3.12, FastAPI) |
+| `db` | PostgreSQL 17 | schema in `apps/api/netvision/schema.sql` |
+
+The map is a set of ready-made files, published as the release [`map-data-v2`](https://github.com/Rami-Troudi/Netvision/releases/tag/map-data-v2) and checked by its SHA-256 when the image is built. Without access to GitHub, serve that file yourself and build with `--build-arg MAP_DATA_URL=<address>`.
+
+In `apps/api/netvision`: `ingest/` reads the files, `load.py` puts a network in the database and computes its recommendations, `simulator.py`, `antenna_model.py`, `trees.py` and `recommender.py` compute, `synthetic/` makes the first network. In `apps/web/src`: `noc/` is the page, `map/` the base maps, `radio/` the calls to the API.
+
+### Work on the code
+
+You need Node 22, pnpm 11.17.0 and [uv](https://docs.astral.sh/uv/). With NetVision running, the page with live reload is at http://localhost:5173:
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm install
+pnpm dev
+```
+
+The checks, as GitHub runs them on every push:
+
+```sh
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
-(cd apps/api && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
-(cd apps/raster && uv sync --frozen && uv run ruff check . && uv run pytest -q tests/unit)
+pnpm test:e2e     # the page in a browser, with made-up answers; set PLAYWRIGHT_BASE_URL
+cd apps/api && uv run ruff check . && uv run pytest -q tests/unit
 ```
 
-CI also runs the browser tests, which bring their own data and need only the web server:
+GitHub also installs NetVision from nothing, tests the page on the synthetic network, and saves and restores a backup.
 
-```sh
-pnpm --filter @smart-capex/web exec playwright install chromium
-PLAYWRIGHT_BASE_URL=http://localhost:5173 pnpm test:e2e
-```
+## Data and credits
 
-## Updating
+The synthetic network is made up: its sites, cells and KPIs are drawn from a fixed seed, spread by the population of each delegation. This repository holds no operator data.
 
-```sh
-git pull
-./scripts/update.sh            # build, start and check; the old version comes back if the new one does not answer
-./scripts/update.sh rollback   # go back to the version before
-./scripts/update.sh status
-```
+| Data | Source | Licence |
+| --- | --- | --- |
+| Streets, roads, places | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, extracts by [Geofabrik](https://download.geofabrik.de/) and [Protomaps](https://protomaps.com) | ODbL 1.0 |
+| World outline | [Natural Earth](https://www.naturalearthdata.com) | public domain |
+| Boundaries | Institut National de la Statistique (INS), through [OCHA and UNICEF on HDX](https://data.humdata.org/dataset/e47eda48-8f83-4858-b739-dbffb8a50c47) | CC BY-IGO |
+| Boundaries, names | [Ministry of the Interior, open data](https://opendata.interieur.gov.tn) | CC BY 3.0 |
+| Census 2014 and 2024 | [INS](https://ins.tn/en/conditions-utilisation) | INS open licence |
+| Population and built-up grids, degree of urbanisation | GHSL R2023A, European Commission, Joint Research Centre | CC BY 4.0 |
+| Land cover | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | CC BY 4.0 |
+| Elevation and relief | Copernicus DEM, see below | free use with this notice |
+| Satellite images | [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) | CC BY 4.0 |
+| Map style, icons, fonts | [Protomaps](https://github.com/protomaps/basemaps), [tangrams/icons](https://github.com/tangrams/icons), Noto Sans | BSD 3-Clause, MIT, OFL 1.1 |
 
-Imported networks and the database stay. The update stops when less than 4 GB of disk is free.
+Elevation: Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
 
-## Importing a network
+Changed or made by this project: the population grid that follows the 2024 census, the population dots (one for 1,000 people), the boundaries, adapted to the codes of the 2024 census, and all map files, which were cut to Tunisia, simplified and recolored. The files made from OpenStreetMap stay under ODbL 1.0.
 
-`apps/api/smart_capex_api/ingest` reads the files:
-
-- Columns are recognised by their name and checked against their values. When it is not sure, the page asks.
-- Rows without a readable date or cell, repeated hours and impossible values are left out and counted. Nothing is dropped in silence.
-- Each cell keeps one busy hour a day: the hour with the most traffic, among the hours when the network is busiest.
-- Quality checks run on the whole network before it is loaded. A failed check stops the load and the network on the map stays.
-
-Every network stays in the database; the menu in the header changes the one shown.
-
-## Data
-
-`scripts/generate_v3_synthetic.py` makes the synthetic network and `scripts/load_v3_dataset.py` loads a network into the database. The `demo-network` service runs both. If you have the site list `data/mock/current_network/tunisia_sites_v2.csv`, the generator uses it; otherwise it makes one up inside the governorate outlines, spread by the 2024 census population. The place of a delegation is then made up too.
-
-The map data of `scripts/map-data.sh` is ready to use. The scripts that made it need source files that are not published; they are in the git history (commit `961d00e`).
-
-Census figures: INS (Tunisia), RGPH 2014 and 2024. Basemap: OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.
+The design follows the web rules of the Orange Design System.

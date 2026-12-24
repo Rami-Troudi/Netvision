@@ -1,0 +1,146 @@
+"""Bad input and database trouble must give a clear 4xx or 503, never a 500."""
+
+import asyncio
+from types import SimpleNamespace
+
+import asyncpg
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from netvision import database
+from netvision.database import DatabaseUnavailable
+from netvision.main import database_unavailable
+from netvision.routes import router
+
+
+class Pool:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[str, tuple]] = []
+
+    async def fetchrow(self, sql: str, *args: object) -> dict | None:
+        self.calls.append((sql, args))
+        if self.error:
+            raise self.error
+        if "active_dataset" in sql:
+            return {"dataset_revision": "r1", "is_synthetic": True}
+        return None
+
+    async def fetchval(self, sql: str, *args: object) -> int:
+        self.calls.append((sql, args))
+        return 0
+
+    async def fetch(self, sql: str, *args: object) -> list:
+        self.calls.append((sql, args))
+        return []
+
+
+def client(pool: object) -> TestClient:
+    app = FastAPI()
+    app.include_router(router)
+    app.add_exception_handler(DatabaseUnavailable, database_unavailable)
+    app.state.pool = pool
+    return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionRefusedError(111, "Connect call failed ('10.0.0.1', 5432)"),
+        OSError("Multiple exceptions: [Errno 111] ..."),
+        TimeoutError(),
+        asyncpg.ConnectionDoesNotExistError("connection was closed in the middle of operation"),
+        asyncpg.AdminShutdownError("terminating connection"),
+        asyncpg.CannotConnectNowError("the database system is starting up"),
+        asyncpg.TooManyConnectionsError("sorry, too many clients already"),
+        asyncpg.InterfaceError("connection is closed"),
+    ],
+)
+def test_lost_database_is_a_503_without_details(error: Exception) -> None:
+    response = client(Pool(error)).get("/api/summary")
+    assert response.status_code == 503
+    assert "10.0.0.1" not in response.text and "Error" not in response.text
+
+
+def test_without_a_network_the_page_learns_whether_one_is_coming() -> None:
+    class Empty(Pool):
+        async def fetchrow(self, sql: str, *args: object) -> None:
+            return None
+
+    page = client(Empty())
+    assert (page.get("/api/summary").status_code, page.get("/api/summary").json()) == (
+        404,
+        {"detail": "no_network"},
+    )
+    page.app.state.preparing = True
+    assert page.get("/api/summary").json() == {"detail": "preparing"}
+
+
+def test_programming_errors_are_not_reported_as_a_lost_database() -> None:
+    for error in (FileNotFoundError(2, "no such file", "x"), asyncpg.DataError("bad argument")):
+        assert client(Pool(error)).get("/api/summary").status_code == 500
+
+
+@pytest.mark.parametrize("body", ["NaN", "Infinity", "-Infinity", "1e999", '"\\ud800"'])
+def test_numbers_json_cannot_write_are_a_422(body: str) -> None:
+    response = client(Pool()).post(
+        "/api/cells/A/simulate",
+        content=f'{{"action_id": "add_sector", "share": {body}}}',
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "share"]
+
+
+def test_null_characters_are_a_422() -> None:
+    error = asyncpg.CharacterNotInRepertoireError("invalid byte sequence")
+    assert client(Pool(error)).get("/api/cells/%00").status_code == 422
+
+
+def test_huge_offset_is_a_422() -> None:
+    url = "/api/recommendations?offset=99999999999999999999"
+    assert client(Pool()).get(url).status_code == 422
+
+
+def test_search_takes_every_character_literally() -> None:
+    pool = Pool()
+    assert client(pool).get("/api/recommendations", params={"q": "a\\b%_"}).status_code == 200
+    assert pool.calls[-1][1][-1] == r"%a\\b\%\_%"
+
+
+def test_recommendation_pages_have_a_total_order() -> None:
+    pool = Pool()
+    client(pool).get("/api/recommendations")
+    order = pool.calls[-1][0].split("ORDER BY")[1]
+    assert "r.cell_key" in order
+
+
+async def test_first_requests_together_open_one_pool(monkeypatch) -> None:
+    opened = []
+
+    async def slow_pool(_settings: object) -> object:
+        await asyncio.sleep(0.01)
+        opened.append(object())
+        return opened[-1]
+
+    monkeypatch.setattr(database, "open_pool", slow_pool)
+    state = SimpleNamespace(pool=None, settings=None)
+    pools = await asyncio.gather(*(database.shared_pool(state) for _ in range(8)))
+    assert len(opened) == 1 and set(map(id, pools)) == {id(opened[0])}
+
+
+async def test_pool_is_retried_after_a_failure(monkeypatch) -> None:
+    results = [OSError("down"), object()]
+
+    async def flaky_pool(_settings: object) -> object:
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(database, "open_pool", flaky_pool)
+    state = SimpleNamespace(pool=None, settings=None)
+    with pytest.raises(DatabaseUnavailable):
+        await database.shared_pool(state)
+    assert await database.shared_pool(state) is state.pool

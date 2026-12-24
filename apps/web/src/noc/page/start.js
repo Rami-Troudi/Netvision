@@ -16,14 +16,13 @@ import { updateStatsUI } from './figures';
 import { applyFilters, collectIssueTypes, populateFrequencyFilters, populateIssueFilters, resetFiltersUI, setupRange, syncFilterInputs, updateScopedFigures } from './filters';
 import { applyLayerVisibility, initMap, resetView, setViewButtons, setViewMode, setVisualizationMode, switchBasemap, toggleMapFullscreen, updateVisibleSectors } from './map';
 import { buildActionParamsUI, renderActionPanel, runSimulation, runSitePlanningSimulation, showActionHint } from './simulator';
-import { api, runtime, state } from './state';
+import { api, state } from './state';
 import { loadUnifiedTimeSlice, setupUnifiedTimelineControls, unifiedTimeline } from './timeline';
 
 let hasInitialized = false;
 
 function workbenchHost() {
     return {
-        runtime,
         api,
         map: state.map,
         cells: cellFacts,
@@ -258,7 +257,7 @@ function startPage() {
         button.setAttribute('aria-pressed', String(button.dataset.lang === language));
         button.addEventListener('click', () => setLanguage(button.dataset.lang));
     });
-    const service = new ImportApi(runtime.apiUrl);
+    const service = new ImportApi();
     new NetworkMenu(service, (message) => showNotification(message, 'error'));
     importPage = new ImportPage(service, () => {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -282,7 +281,8 @@ async function init() {
     hasInitialized = true;
     startPage();
     try {
-        const { baseline, timeIndex, bands } = await api.loadNetwork();
+        const { baseline, timeIndex, bands } = await api.loadNetwork(() => { document.getElementById('loading-first').hidden = false; });
+        loadingDone('first', 20);
         if (!timeIndex.length) throw new Error(t('This network has no measured day.'));
         loadingDone('cells', 45, `${t('Sites and cells')}: ${count(Object.keys(baseline).length)}`);
         state.baseline = baseline;

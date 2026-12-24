@@ -1,9 +1,6 @@
-// Data for the NOC console: turns the V3 API (/api/v1/v3/*) into the
-// structures the console was written for (baseline, daily observations,
-// recommendation cards, before/after simulation results).
-
-import { runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3Setting, type V3SimRequest, type V3Summary } from "../radio/v3Model";
-import { fetchCellActions, type NvAction, type NvShareNeeded } from "../radio/v3Actions";
+// Data for the page: turns the answers of the API into the structures it shows (cells,
+// daily observations, recommendation cards, before and after of a simulation).
+import type { Alternative, CellAction, CellDetail, Evidence, Recommendation, Setting, ShareNeeded, SimRequest, SimResult, Summary } from "../radio/model";
 import { csvText } from "./csv";
 import { decimal, percent, serverText, siteText, t } from "./text";
 
@@ -56,7 +53,7 @@ export interface TimelineEntry {
   stats: DayStats;
 }
 
-export type Rules = Pick<V3Summary["rules"], "prb_congested" | "users_high" | "throughput_low_kbps">;
+export type Rules = Pick<Summary["rules"], "prb_congested" | "users_high" | "throughput_low_kbps">;
 
 interface CellColumns {
   cell_key: string[];
@@ -127,8 +124,10 @@ export function gradeCell(
   return { severity, issue_type: issue, root_cause: causes.join("; ") || "Normal", health_score: 100 - severity };
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal });
+const API = "/api";
+
+async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(API + path, init);
   if (!res.ok) {
     const detail = ((await res.json().catch(() => null)) as { detail?: unknown } | null)?.detail;
     throw new Error(typeof detail === "string" ? serverText(detail) : `HTTP ${res.status}`);
@@ -174,9 +173,8 @@ export interface RecommendationCard {
   /** Cells that the action would overload. */
   spills: number;
   /** The setting that the engine kept, for the simulator. */
-  setting: V3Setting;
-  /** How far real data backs the action. */
-  evidence: NvAction["evidence"];
+  setting: Setting;
+  evidence: Evidence | null;
 }
 
 const EXCLUSIONS: Record<string, string> = {
@@ -192,14 +190,14 @@ const slowest = (...ids: Array<string | undefined>) =>
 const pct = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100));
 
 /** Recommendation first, then the engine's alternatives. */
-export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "recommendation">): { cards: RecommendationCard[]; message: string } {
+export function recommendationCards(detail: Pick<CellDetail, "congestion" | "recommendation">): { cards: RecommendationCard[]; message: string } {
   const { congestion, recommendation: rec } = detail;
   if (rec?.exclusion) return { cards: [], message: EXCLUSIONS[rec.exclusion] ?? t("No capacity action applies to this cell.") };
   if (!rec?.action_id) {
     const days = congestion?.days_congested ?? 0;
     return { cards: [], message: days > 0 ? t("No action needed: congested on only {0} of {1} days.", days, congestion?.days_observed) : t("No action needed: this cell is not congested.") };
   }
-  const card = (a: Omit<V3Alternative, "family" | "label" | "helpers" | "reason"> & { family: string | null; reason: string | null }): RecommendationCard => ({
+  const card = (a: Omit<Alternative, "family" | "label" | "helpers" | "reason"> & { family: string | null; reason: string | null }): RecommendationCard => ({
     actionId: a.action_id,
     title: actionName(a.action_id, a.setting?.also?.action_id),
     timeline: slowest(a.action_id, a.setting?.also?.action_id),
@@ -215,14 +213,7 @@ export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "r
     setting: a.setting ?? {},
     evidence: a.evidence ?? null,
   });
-  const first = card({
-    ...rec,
-    action_id: rec.action_id,
-    days_before: rec.sim_target_days_before,
-    days_after: rec.sim_target_days_after,
-    days_after_range: rec.setting?.days_after_range,
-    overloads: rec.sim_newly_congested ?? [],
-  });
+  const first = card({ ...rec, action_id: rec.action_id });
   return { cards: [first, ...(rec.alternatives ?? []).map(card)], message: "" };
 }
 
@@ -235,26 +226,18 @@ export interface ConsoleSimResult {
   verdict: string;
   /** Load after the action when only a range is known; `after.load` is then null. */
   loadRange?: [number, number];
-  /** The model's test error, or null for an estimate without one. */
-  learnedError: number | null;
   /** Why this result deserves extra care. */
   warnings: string[];
-  /** Why the result has no test error to show. */
-  unproven?: string;
+  /** What the result rests on. */
+  basis: string;
   /** What the result is based on and what it does not say. */
   note: string;
-  /** The KPIs before the action are synthetic. */
-  synthetic: boolean;
   /** Active users before and after, when the result gives them. */
   activeUsers?: [number, number];
 }
 
-/** Actions on an antenna: their effect comes from a radio model, not from past cases. */
-const ANTENNA_ACTIONS = new Set(["downtilt", "tilt_power", "uptilt_facing"]);
 /** Actions whose users are placed by the radio model. */
-const RADIO_ACTIONS = new Set([...ANTENNA_ACTIONS, "add_sector", "new_site"]);
-/** Among the notes of the server, the one that says what was simulated. */
-const SETTING_NOTE = /^(\d+ % des utilisateurs vers|décalage|nouveau|nouvelle|downtilt|uptilt|puissance)/;
+const RADIO_ACTIONS = new Set(["downtilt", "tilt_power", "uptilt_facing", "add_sector", "new_site"]);
 
 /** The change of load, in words; a range when only its two ends are known. */
 function changeText(name: string, low: number, high: number): string {
@@ -268,64 +251,36 @@ function changeText(name: string, low: number, high: number): string {
   return t("{0} may fall by up to {1} points or rise by up to {2}.", name, points(low), points(high));
 }
 
-/** How a learned result was tested, which load it is about and what is not predicted. */
-function learnedNote(res: V3LearnedResult, error: number | null): string {
-  const parts: string[] = [];
-  const setting = res.notes.find((note) => SETTING_NOTE.test(note));
-  if (setting) parts.push(t("Simulated: {0}.", serverText(setting)));
-  const untested = res.validated === false;
-  if (res.also) parts.push(t("The effects of the two actions are multiplied. No real case had both, so this is not confirmed."));
-  if (untested && !res.also && RADIO_ACTIONS.has(res.action_id)) {
+/** What was simulated, how, and what is not predicted. */
+function simulationNote(res: SimResult): string {
+  const done = res.notes.slice(0, -1).map(serverText);
+  const parts = [t("Simulated: {0}.", done.join("; "))];
+  if (res.also) parts.push(t("The effects of the two actions are multiplied."));
+  else if (RADIO_ACTIONS.has(res.action_id)) {
     parts.push(t("Computed from physics: 3GPP path loss and antenna pattern, flat ground, no buildings. The range covers two ways of spreading the users."));
-    if (ANTENNA_ACTIONS.has(res.action_id)) parts.push(t("Real sectors did not confirm this effect, so the range includes no change."));
-    else if (res.evidence === "physics") parts.push(t("No real case confirms this effect here, so the range includes no change."));
-  }
-  if (untested && !res.also && res.action_id === "add_band") parts.push(t("At best the users spread over the bands of the sector in proportion to their bandwidth; at worst nothing changes."));
-  if (error !== null) {
-    const errors = [
-      t("{0} load points", decimal(error)),
-      res.helper_error_points != null && t("{0} for the bands that receive the users", decimal(res.helper_error_points)),
-      res.throughput_error_percent != null && t("{0} for the throughput", percent(res.throughput_error_percent)),
-      res.active_error_percent != null && t("{0} for the active users", percent(res.active_error_percent)),
-    ].filter(Boolean);
-    parts.push(t("Tested on real before/after cases. Average error: {0}.", errors.join(", ")));
-    const range = res.cells.find((c) => c.role === "target")?.prb_after_range;
-    if (range) parts.push(t("9 test cases in 10 would end between {0} and {1} load.", percent(range[0]), percent(range[1])));
-    if (!res.busy_hour) parts.push(t("The load is an average over all hours, not the busy hour."));
-    else if (!res.is_synthetic) parts.push(t("These are averages over the 4 busiest hours."));
-  }
-  if (res.action_id === "interband_balancing" && !res.also) {
-    parts.push(res.is_synthetic ? t("The users go to the other bands in proportion to their active users.") : t("The users go to the other bands in proportion to those they already have."));
-  }
-  const neighbours = res.cells.some((c) => c.role === "neighbour" && c.prb_after === null);
-  if (neighbours) parts.push(t("The loads of the neighbors are physical estimates, never checked on real cases."));
-  const missing = [
-    res.action_id === "neighbour_offload" && !neighbours && t("load added to other sites"),
-    !res.throughput_kbps && t("throughput"),
-  ].filter(Boolean);
-  if (missing.length) parts.push(t("Not predicted: {0}.", missing.join(", ")));
+    if (res.evidence === "physics") parts.push(t("Nothing proves this effect on a real antenna, so the range includes no change."));
+  } else if (res.action_id === "add_band") parts.push(t("At best the users spread over the bands of the sector in proportion to their bandwidth; at worst nothing changes."));
+  if (!res.throughput_kbps) parts.push(t("The throughput is not predicted."));
+  parts.push(`${serverText(res.notes.at(-1))}.`);
   return parts.join(" ");
 }
 
-/** Why a result has no test error. */
-function unprovenText(res: V3LearnedResult, isRange: boolean): string {
-  if (res.also) return t("Physical estimate, not validated.");
-  if (res.evidence === "estimate" && ["add_band", "new_site"].includes(res.action_id)) return t("Estimate: better than no change on real cases, but not precise for one cell.");
-  if (RADIO_ACTIONS.has(res.action_id) || res.action_id === "add_band") return t("Physical estimate, not validated.");
-  return isRange ? t("Not validated: two published load formulas, the range covers both.") : t("Not validated: published load formula, not checked on this network. The tested model is not installed on this server.");
+function basisText(res: SimResult, isRange: boolean): string {
+  if (!isRange) return t("Estimate from a trained model, not checked on this network.");
+  if (!res.also && res.action_id === "interband_balancing") return t("Not validated: two published load formulas, the range covers both.");
+  return t("Physical estimate, not validated.");
 }
 
 /** What a 4G cell above 80% load needs, shown next to the share of users to enter. */
-export function shareNeededText(share: NvShareNeeded): string {
+export function shareNeededText(share: ShareNeeded): string {
   const pct = (value: number) => percent(Math.round(value * 100));
   if (share.needed === null) {
     return share.most === null
       ? t("This action cannot bring this cell below 80% PRB.")
       : t("No share up to {0}, the most that can be predicted here, brings this cell below 80% PRB.", pct(share.most));
   }
-  const safer = share.safer === null ? "" : ` ${t("Safer: {0}.", pct(share.safer))}`;
   const full = share.sector_full ? ` ${t("Another band of this sector is above 80% PRB, or would go above it: balancing alone is not enough for this sector.")}` : "";
-  return `${t("To go below 80% PRB, about {0} of the users must leave.", pct(share.needed))}${safer} ${t("This is the share needed, not what a setting will do.")}${full}`;
+  return `${t("To go below 80% PRB, about {0} of the users must leave.", pct(share.needed))} ${t("This is the share needed, not what a setting will do.")}${full}`;
 }
 
 /** Where the center of the beam meets flat ground, in metres; null at the horizon or above. */
@@ -334,7 +289,7 @@ function beamReach(heightM: number, tiltDeg: number): number | null {
 }
 
 /** The area that a downtilt acts on, from geometry alone. */
-export function tiltAreaText(antenna: NonNullable<NvAction["antenna"]>, degrees: number): string {
+export function tiltAreaText(antenna: NonNullable<CellAction["antenna"]>, degrees: number): string {
   const short = (value: number) => (Number.isInteger(value) ? String(value) : decimal(value));
   const metres = (value: number | null) => (value === null || value > 10_000 ? null : String(Math.round(value / 10) * 10));
   const now = metres(beamReach(antenna.height_m, antenna.tilt_deg));
@@ -346,41 +301,37 @@ export function tiltAreaText(antenna: NonNullable<NvAction["antenna"]>, degrees:
   return `${move} ${t("Geometry only: flat ground, antenna at {0} m.", short(antenna.height_m))}`;
 }
 
-/** Busy-hour or average load of the target and the cells around it. */
-export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
+/** Busy-hour load of the target and of the cells around it. */
+export function consoleSimResult(res: SimResult): ConsoleSimResult {
   const target = res.cells.find((c) => c.role === "target");
   if (!target) throw new Error(t("The prediction returned no result for this cell"));
-  const side = (load: number | null, throughput?: number) => ({ load, throughput: throughput ?? null });
   const range = target.prb_after === null ? target.prb_after_range : null;
-  const change = (after: number) => after - target.prb_before;
-  const loadName = res.busy_hour ? t("Busy-hour load") : res.action_id === "neighbour_offload" ? t("Average load") : t("Monthly average load");
-  const error = res.validated === false ? null : res.error_points;
-  let verdict = t("{0}: no result.", loadName);
-  if (range) verdict = changeText(loadName, change(range[0]), change(range[1]));
-  else if (target.prb_after !== null) verdict = changeText(loadName, change(target.prb_after), change(target.prb_after));
+  const [low, high] = range ?? [target.prb_after ?? target.prb_before, target.prb_after ?? target.prb_before];
   return {
     action: res.also ? "pair" : res.action_id,
-    before: side(target.prb_before, res.throughput_kbps?.[0]),
-    after: side(target.prb_after, res.throughput_kbps?.[1]),
+    before: { load: target.prb_before, throughput: res.throughput_kbps?.[0] ?? null },
+    after: { load: target.prb_after, throughput: res.throughput_kbps?.[1] ?? null },
     affected: res.cells.flatMap((c) => {
       const ends = c.prb_after === null ? c.prb_after_range : null;
       const after = ends ? (ends[0] + ends[1]) / 2 : c.prb_after;
       if (c.role === "target" || after === null) return [];
       return [{ name: c.cell_key, delta: after - c.prb_before, before: c.prb_before, after, ...(ends ? { range: ends } : {}) }];
     }),
-    verdict,
+    verdict: changeText(t("Busy-hour load"), low - target.prb_before, high - target.prb_before),
     ...(range ? { loadRange: range } : {}),
-    learnedError: error,
-    ...(error === null ? { unproven: unprovenText(res, Boolean(range)) } : {}),
-    note: learnedNote(res, error),
-    synthetic: res.is_synthetic,
-    warnings: (res.warnings ?? []).map(serverText),
+    basis: basisText(res, Boolean(range)),
+    note: simulationNote(res),
+    warnings: res.warnings.map(serverText),
     ...(res.active_users ? { activeUsers: res.active_users } : {}),
   };
 }
 
+/** Said by the API while the synthetic network of a first start is being made. */
+const PREPARING = "preparing";
+const NO_NETWORK = "no_network";
+const PREPARING_WAIT_MS = 2000;
+
 export class ConsoleData {
-  private readonly base: string;
   private keys: string[] = [];
   private revision = "";
   private baseline: Record<string, BaselineCell> = {};
@@ -388,13 +339,9 @@ export class ConsoleData {
   private readonly days = new Map<string, Record<string, Observation>>();
   /** The latest day, asked with the network because the console opens on it. */
   private latest: { day: string; data: Promise<DayColumns> } | null = null;
-  private readonly details = new Map<string, Promise<V3CellDetail>>();
+  private readonly details = new Map<string, Promise<CellDetail>>();
   synthetic = false;
-  recommendations = new Map<string, V3Recommendation>();
-
-  constructor(private readonly apiUrl: string) {
-    this.base = `${apiUrl}/v1/v3`;
-  }
+  recommendations = new Map<string, Recommendation>();
 
   /** The engine's congestion thresholds, once the network is loaded. */
   get thresholds(): Rules | null {
@@ -402,13 +349,29 @@ export class ConsoleData {
   }
 
   private fetchDay(day: string, signal?: AbortSignal) {
-    return getJson<DayColumns>(`${this.base}/console/days/${day}`, signal);
+    return getJson<DayColumns>(`/network/days/${day}`, { signal });
   }
 
-  async loadNetwork() {
-    const [net, timeline, summary, recs] = await Promise.all([
-      getJson<{ dataset_revision: string; is_synthetic: boolean; cells: CellColumns; sites: Record<string, Array<string | null>> }>(`${this.base}/console/cells`),
-      getJson<{ days: Array<Omit<DayStats, "congestion_rate"> & { day: string }> }>(`${this.base}/console/days`).then((res) => {
+  /** On a first start, waits for the synthetic network and says so once. */
+  private async summary(onPreparing: () => void): Promise<Summary> {
+    for (let first = true; ; first = false) {
+      try {
+        return await getJson<Summary>("/summary");
+      } catch (err) {
+        const { message } = err as Error;
+        if (message === NO_NETWORK) throw new Error(t("There is no network yet. Import your data."), { cause: err });
+        if (message !== PREPARING) throw err;
+        if (first) onPreparing();
+        await new Promise((resolve) => setTimeout(resolve, PREPARING_WAIT_MS));
+      }
+    }
+  }
+
+  async loadNetwork(onPreparing: () => void = () => {}) {
+    const summary = await this.summary(onPreparing);
+    const [net, timeline, recs] = await Promise.all([
+      getJson<{ dataset_revision: string; is_synthetic: boolean; cells: CellColumns; sites: Record<string, Array<string | null>> }>("/network/cells"),
+      getJson<{ days: Array<Omit<DayStats, "congestion_rate"> & { day: string }> }>("/network/days").then((res) => {
         const day = res.days.at(-1)?.day;
         if (day) {
           this.latest = { day, data: this.fetchDay(day) };
@@ -416,8 +379,7 @@ export class ConsoleData {
         }
         return res;
       }),
-      getJson<V3Summary>(`${this.base}/summary`),
-      getJson<{ items: V3Recommendation[] }>(`${this.base}/recommendations?include_excluded=true&limit=5000`),
+      getJson<{ items: Recommendation[] }>("/recommendations?include_excluded=true&limit=5000"),
     ]);
     const c = net.cells;
     this.keys = c.cell_key ?? [];
@@ -433,7 +395,7 @@ export class ConsoleData {
         latitude: c.latitude[i],
         azimuth: c.azimuth_deg[i],
         frequency_band: c.band[i],
-        site_label: name ? siteText(name) : c.site_id[i] ?? siteOfCell(key),
+        site_label: name ? siteText(name) : c.site_id[i] ?? key,
         site_id: c.site_id[i],
         sector: `S${c.sector[i]}`,
         place: [delegation, governorate].filter(Boolean).join(", "),
@@ -490,10 +452,10 @@ export class ConsoleData {
   }
 
   /** One cell with its recommendation and daily history; asked once per cell. */
-  detail(cellKey: string): Promise<V3CellDetail> {
+  detail(cellKey: string): Promise<CellDetail> {
     const known = this.details.get(cellKey);
     if (known) return known;
-    const request = getJson<V3CellDetail>(`${this.base}/cells/${encodeURIComponent(cellKey)}`);
+    const request = getJson<CellDetail>(`/cells/${encodeURIComponent(cellKey)}`);
     this.details.set(cellKey, request);
     // A failed request must not be remembered.
     request.catch(() => this.details.delete(cellKey));
@@ -505,16 +467,17 @@ export class ConsoleData {
     return { ...recommendationCards(detail), lossUe: detail.congestion?.lost_users_month ?? 0, lossGb: detail.congestion?.lost_gb_month ?? 0 };
   }
 
-  async actions(cellKey: string): Promise<NvAction[]> {
-    const actions = await fetchCellActions(this.apiUrl, cellKey);
+  async actions(cellKey: string): Promise<CellAction[]> {
+    const { actions } = await getJson<{ actions: CellAction[] }>(`/cells/${encodeURIComponent(cellKey)}/actions`);
     return actions.map((a) => ({ ...a, reason: a.reason && serverText(a.reason) }));
   }
 
-  async simulate(cellKey: string, actionId: string, params: Omit<V3SimRequest, "action_id">): Promise<ConsoleSimResult> {
-    const res = await runV3Simulation(this.apiUrl, cellKey, { action_id: actionId, ...params }).catch((err: Error) => {
-      throw new Error(serverText(err.message));
-    });
-    return consoleLearnedResult(res);
+  async simulate(cellKey: string, actionId: string, params: Omit<SimRequest, "action_id">): Promise<ConsoleSimResult> {
+    return consoleSimResult(await getJson<SimResult>(`/cells/${encodeURIComponent(cellKey)}/simulate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action_id: actionId, ...params }),
+    }));
   }
 
   /** One row per cell: its KPIs on the day shown and the engine's recommendation. */
@@ -526,7 +489,7 @@ export class ConsoleData {
       const o = obs[key];
       const r = this.recommendations.get(key);
       const action = r?.action_id ? actionName(r.action_id, r.setting?.also?.action_id) : r?.exclusion;
-      return [day, key, b?.site_label, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.sim_target_days_after, serverText(r?.reason)].map(csvText).join(",");
+      return [day, key, b?.site_label, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.days_after, serverText(r?.reason)].map(csvText).join(",");
     });
     return [header.join(","), ...rows].join("\n");
   }

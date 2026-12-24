@@ -1,9 +1,8 @@
 // Boundaries on the map and the area shown in the left panel: breadcrumb,
 // drill-down, and the outline of the selected area.
-import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
-import { addAdminLabelLevel, addNormalAdminLevel } from "../map/adminLayers";
-import type { AdminLevel, AdminUnit } from "../types/admin";
-import { AreaIndex, areaForClick, LEVEL_NAMES, type AreaPayload, type AreaUnit } from "./areaIndex";
+import type { FilterSpecification, Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
+import { mapFile } from "../map/basemaps";
+import { AreaIndex, LEVEL_NAMES, type AdminLevel, type AreaFeature, type AreaUnit } from "./areaIndex";
 import { byId, fetchJson, h, saveCsv, setGeoJson, showLayer, type ConsoleHost } from "./host";
 import { recommendedName, byGain, cellsCsv, compact, worklist, WORKLIST_DEFAULT, type CellFacts } from "./network";
 import { count, t } from "./text";
@@ -11,18 +10,12 @@ import { count, t } from "./text";
 export type BoundaryMode = "auto" | AdminLevel | "none";
 
 /** Lines per level: colour, width and the zoom from which each one is drawn. */
-const LINES: Array<{ level: AdminLevel; from: number; color: string; width: number; sourceMax: number }> = [
-  { level: "governorate", from: 0, color: "#333333", width: 1.1, sourceMax: 8 },
-  { level: "delegation", from: 5, color: "#595959", width: 1, sourceMax: 11 },
-  { level: "imada", from: 8, color: "#7A7A7A", width: 0.7, sourceMax: 14 },
+const LINES: Array<{ level: AdminLevel; from: number; color: string; width: number }> = [
+  { level: "governorate", from: 0, color: "#333333", width: 1.1 },
+  { level: "delegation", from: 5, color: "#595959", width: 1 },
+  { level: "imada", from: 8, color: "#7A7A7A", width: 0.7 },
 ];
 const AUTO_FROM: Record<AdminLevel, number> = { governorate: 0, delegation: 8, imada: 11 };
-
-interface Focus {
-  geometry: GeoJSON.Geometry;
-  context_geometry: GeoJSON.Geometry | null;
-  territory: AdminUnit;
-}
 
 export type Scope =
   | { kind: "country" }
@@ -36,13 +29,11 @@ export class Areas {
   onChange: () => void = () => {};
   onList: () => void = () => {};
   onClearSelection: () => void = () => {};
-  private focus: Focus | null = null;
-  private request = 0;
 
   constructor(private readonly host: ConsoleHost) {
     byId("scope-children").addEventListener("change", (e) => {
       const code = (e.target as HTMLSelectElement).value;
-      if (code) void this.open(code);
+      if (code) this.open(code);
     });
     byId("scope-clear").addEventListener("click", () => this.reset());
     byId("scope-list").addEventListener("click", () => this.onList());
@@ -57,8 +48,8 @@ export class Areas {
 
   async load() {
     try {
-      const payload = await fetchJson<AreaPayload>(`${this.host.runtime.apiUrl}/v1/v3/console/areas`);
-      if (payload.available) this.index = new AreaIndex(payload);
+      const { features } = await fetchJson<{ features: AreaFeature[] }>(mapFile("areas.geojson"));
+      this.index = new AreaIndex(features, this.host.sites());
     } catch (err) {
       console.warn("Boundaries unavailable:", err);
     }
@@ -82,56 +73,36 @@ export class Areas {
     return all;
   }
 
-  async open(code: string, fit = true) {
-    const unit = this.available ? this.index?.units.get(code) : undefined;
+  open(code: string, fit = true) {
+    const unit = this.index?.units.get(code);
     if (!unit) return;
     if (this.scope.kind === "selection") this.onClearSelection();
     this.scope = { kind: "area", unit };
+    this.drawFocus();
     this.apply();
     byId("sidebar-left").scrollTo({ top: 0 });
-    const request = ++this.request;
-    try {
-      const focus = await fetchJson<Focus>(`${this.host.runtime.apiUrl}/v1/admin/${encodeURIComponent(code)}/focus`);
-      if (request !== this.request) return;
-      this.focus = focus;
-      this.drawFocus();
-      const [w, s, e, n] = focus.territory.bbox;
-      if (fit) this.host.map.fitBounds([w, s, e, n], { padding: { top: 100, right: 60, bottom: 50, left: 60 }, maxZoom: 14 });
-    } catch (err) {
-      if (request === this.request) this.host.notify(t("The outline of {0} could not be loaded: {1}", unit.name, (err as Error).message), "error");
-    }
+    const box = this.index?.box(code);
+    if (fit && box) this.host.map.fitBounds(box, { padding: { top: 100, right: 60, bottom: 50, left: 60 }, maxZoom: 14 });
   }
 
   select(label: string, keys: Set<string>) {
-    this.request++;
-    this.focus = null;
-    this.drawFocus();
     this.scope = { kind: "selection", label, keys };
+    this.drawFocus();
     this.apply();
   }
 
   reset() {
-    this.request++;
     if (this.scope.kind === "selection") this.onClearSelection();
     this.scope = { kind: "country" };
-    this.focus = null;
     this.drawFocus();
     this.apply();
   }
 
   /** A click that hit no cell: open the area under it. */
-  async click(e: MapMouseEvent) {
-    if (!this.available || this.mode === "none") return;
-    const request = ++this.request;
-    try {
-      const { lng, lat } = e.lngLat;
-      const found = await fetchJson<{ results: AdminUnit[] }>(`${this.host.runtime.apiUrl}/v1/admin/coordinate?lon=${lng}&lat=${lat}`);
-      if (request !== this.request) return;
-      const code = areaForClick(found.results.map((u) => ({ code: u.code, level: u.admin_level })), this.scope.kind === "area" ? this.scope.unit : null);
-      if (code) await this.open(code);
-    } catch (err) {
-      console.warn("Area lookup failed:", err);
-    }
+  click(e: MapMouseEvent) {
+    if (!this.index || this.mode === "none") return;
+    const code = this.index.opened([e.lngLat.lng, e.lngLat.lat], this.scope.kind === "area" ? this.scope.unit : null);
+    if (code) this.open(code);
   }
 
   private apply() {
@@ -151,7 +122,7 @@ export class Areas {
       : h("span", { "aria-current": "true" }, text));
     path.replaceChildren(
       crumb(t("Tunisia"), () => { this.reset(); this.host.map.fitBounds([[7.4, 30.1], [11.7, 37.6]], { padding: { top: 100, right: 20, bottom: 20, left: 20 } }); }),
-      ...trail.map((u, i) => crumb(u.name, i === trail.length - 1 ? null : () => void this.open(u.code))),
+      ...trail.map((u, i) => crumb(u.name, i === trail.length - 1 ? null : () => this.open(u.code))),
       ...(scope.kind === "selection" ? [crumb(scope.label, null)] : []),
     );
     const children = scope.kind === "selection" || !this.available ? [] : index?.children(scope.kind === "area" ? scope.unit.code : null) ?? [];
@@ -180,16 +151,20 @@ export class Areas {
   /** Runs after each basemap change. */
   install(map: MapLibreMap, territory: boolean) {
     if (!this.index) return;
-    const { martinUrl, apiUrl } = this.host.runtime;
-    for (const { level, from, color, width, sourceMax } of LINES) {
-      addNormalAdminLevel(map, martinUrl, level, from, 24, color, width, 0.75, "anchor-lines", false, sourceMax);
-      map.setPaintProperty(`${level}-fill`, "fill-opacity", 0);
+    map.addSource("areas", { type: "geojson", data: mapFile("areas.geojson") });
+    for (const { level, from, color, width } of LINES) {
+      const filter: FilterSpecification = ["==", ["get", "level"], level];
+      map.addLayer({ id: `${level}-color`, type: "fill", source: "areas", filter, layout: { visibility: "none" }, paint: { "fill-outline-color": "#999999" } }, "anchor-surfaces");
+      map.addLayer({ id: `${level}-line`, type: "line", source: "areas", filter, minzoom: from, layout: { visibility: "none" }, paint: { "line-color": color, "line-width": width, "line-opacity": 0.75 } }, "anchor-lines");
     }
     if (territory) {
-      addAdminLabelLevel(map, apiUrl, "governorate", 0, 8, "anchor-lines");
-      addAdminLabelLevel(map, apiUrl, "delegation", 8, 11, "anchor-lines");
-      addAdminLabelLevel(map, apiUrl, "imada", 11, 24, "anchor-lines");
-      LINES.forEach(({ level }) => showLayer(map, `${level}-label`, true));
+      setGeoJson(map, "area-names", [...this.index.units.values()].map(({ name, level, label }) => ({ type: "Feature", properties: { name, level }, geometry: { type: "Point", coordinates: label } })));
+      LINES.forEach(({ level }, i) => map.addLayer({
+        id: `${level}-name`, type: "symbol", source: "area-names", filter: ["==", ["get", "level"], level],
+        minzoom: AUTO_FROM[level], maxzoom: LINES[i + 1] ? AUTO_FROM[LINES[i + 1].level] : 24,
+        layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-max-width": 9 },
+        paint: { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+      }, "anchor-lines"));
     }
     setGeoJson(map, "area-focus", []);
     map.addLayer({ id: "area-focus-outside", type: "fill", source: "area-focus", filter: ["==", ["get", "role"], "outside"], paint: { "fill-color": "#ffffff", "fill-opacity": 0.6 } }, "anchor-lines");
@@ -211,7 +186,6 @@ export class Areas {
   private drawFocus() {
     const { map } = this.host;
     if (!map.getSource("area-focus")) return;
-    const part = (role: string, geometry: GeoJSON.Geometry | null): GeoJSON.Feature[] => (geometry ? [{ type: "Feature", properties: { role }, geometry }] : []);
-    setGeoJson(map, "area-focus", this.focus ? [...part("outside", this.focus.context_geometry), ...part("area", this.focus.geometry)] : []);
+    setGeoJson(map, "area-focus", this.scope.kind === "area" && this.index ? this.index.focus(this.scope.unit.code) : []);
   }
 }

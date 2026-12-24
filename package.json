@@ -1,13 +1,14 @@
 {
-  "name": "smart-capex-visualization",
+  "name": "netvision",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "packageManager": "pnpm@11.17.0",
   "scripts": {
-    "build": "pnpm --filter @smart-capex/web build",
-    "lint": "pnpm --filter @smart-capex/web lint",
-    "test": "pnpm --filter @smart-capex/web test",
-    "test:e2e": "pnpm --filter @smart-capex/web test:e2e",
-    "typecheck": "pnpm --filter @smart-capex/web typecheck"
+    "dev": "pnpm --filter @netvision/web dev",
+    "build": "pnpm --filter @netvision/web build",
+    "lint": "pnpm --filter @netvision/web lint",
+    "test": "pnpm --filter @netvision/web test",
+    "test:e2e": "pnpm --filter @netvision/web test:e2e",
+    "typecheck": "pnpm --filter @netvision/web typecheck"
   }
 }

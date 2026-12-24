@@ -1,10 +1,8 @@
 // What the console gives to its map workbench, and small DOM helpers.
 import type { Map as MapLibreMap } from "maplibre-gl";
-import type { RuntimeConfig } from "../config";
+import type { Basemap } from "../map/basemaps";
 import type { ConsoleData } from "./consoleData";
 import type { CellFacts } from "./network";
-
-export type Basemap = "streets" | "satellite" | "territory";
 
 /** The view settings the console owns, for saved views. */
 export interface ConsoleView {
@@ -17,7 +15,6 @@ export interface ConsoleView {
 }
 
 export interface ConsoleHost {
-  runtime: RuntimeConfig;
   api: ConsoleData;
   map: MapLibreMap;
   /** Every cell of the network on the day shown. */

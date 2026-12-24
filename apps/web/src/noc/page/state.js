@@ -1,10 +1,7 @@
 // What every part of the page shares: settings, the data shown and the server.
-import { getRuntimeConfig } from '../../config';
 import { ConsoleData, CQI_WEAK, TA_STEP_M } from '../consoleData';
 
-export const runtime = getRuntimeConfig();
-
-export const api = new ConsoleData(runtime.apiUrl);
+export const api = new ConsoleData();
 
 export const CONFIG = {
     DEFAULT_BEAMWIDTH: 60,

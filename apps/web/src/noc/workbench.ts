@@ -41,8 +41,7 @@ function addAnchors(host: ConsoleHost) {
   const anchor = (id: string, before?: string) => map.addLayer({ id, type: "background", layout: { visibility: "none" } }, before);
   // Surfaces go under the names of the basemap, so that they stay readable.
   const names = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-  anchor("anchor-ins-thematic", names);
-  anchor("anchor-admin", names);
+  anchor("anchor-surfaces", names);
   anchor("anchor-lines");
 }
 
@@ -50,7 +49,7 @@ export function createWorkbench(host: ConsoleHost): Workbench {
   const { map } = host;
   const areas = new Areas(host);
   const context = new ContextLayers(host, areas);
-  const view3d = new View3d(host, context);
+  const view3d = new View3d(map);
   const tools = new MapTools(host);
   const menu = new MapMenu(host, (at) => tools.start("distance", at));
   const history = new CellHistory(host);
@@ -58,7 +57,6 @@ export function createWorkbench(host: ConsoleHost): Workbench {
   const worklist = new WorklistDialog(host, areas);
   let selected: string | null = null;
 
-  context.onBuildings = () => view3d.sync();
   areas.onList = () => worklist.open("all");
   areas.onClearSelection = () => tools.clear();
   tools.onSelect = (cells, label) => {
@@ -88,7 +86,7 @@ export function createWorkbench(host: ConsoleHost): Workbench {
       areas.setMode(view.boundaries);
       await context.set(view.context);
       if (request !== viewRequest) return;
-      if (view.area) await areas.open(view.area, false);
+      if (view.area) areas.open(view.area, false);
       else areas.reset();
       if (request !== viewRequest) return;
       map.flyTo({ ...view.camera, essential: true });
@@ -122,16 +120,16 @@ export function createWorkbench(host: ConsoleHost): Workbench {
   const install = () => {
     if (!map.getSource("cells")) return;
     addAnchors(host);
-    if (!map.getSource("stage2-governorate")) areas.install(map, host.view().basemap === "territory");
-    if (!map.getLayer("ins-governorate-fill")) context.install(map);
+    if (!map.getSource("areas")) areas.install(map, host.view().basemap === "territory");
+    context.draw();
     overlay.install(map);
     tools.install(map);
     view3d.sync();
   };
 
-  void areas.load().then(() => context.load()).then(() => {
+  void areas.load().then(() => {
+    context.load();
     install();
-    context.draw();
   });
 
   return {
@@ -141,7 +139,7 @@ export function createWorkbench(host: ConsoleHost): Workbench {
       tools.click(e);
       return true;
     },
-    areaClick: (e) => void areas.click(e),
+    areaClick: (e) => areas.click(e),
     toolActive: () => tools.active,
     escape: () => closePopovers() || menu.close() || tools.cancel(),
     finishTool: () => tools.finish(),

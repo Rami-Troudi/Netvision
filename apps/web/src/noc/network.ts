@@ -1,6 +1,6 @@
 // Figures for a group of cells (the country, an area, a selection) and the
 // worklist: which cells to treat first. No money, only users (UE) and GB.
-import type { V3Recommendation } from "../radio/v3Model";
+import type { Recommendation } from "../radio/model";
 import { actionName } from "./consoleData";
 import { csvText } from "./csv";
 import { decimal, serverText } from "./text";
@@ -26,7 +26,7 @@ export interface CellFacts {
   daysObserved: number | null;
   lostUe: number;
   lostGb: number;
-  rec: V3Recommendation | null;
+  rec: Recommendation | null;
 }
 
 export interface NetworkSummary {
@@ -117,7 +117,7 @@ export function worklist(cells: CellFacts[], filter: WorklistFilter): CellFacts[
     .sort(byGain);
 }
 
-export const recommendedName = (rec: V3Recommendation | null): string =>
+export const recommendedName = (rec: Recommendation | null): string =>
   rec?.action_id ? actionName(rec.action_id, rec.setting?.also?.action_id) : "";
 
 const round = (value: number | null | undefined, digits = 2) => (value === null || value === undefined ? null : Number(value.toFixed(digits)));

@@ -14,9 +14,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  page:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: The page in a browser, with made-up answers
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_BASE_URL: http://localhost:4173
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm exec vite preview --port 4173 --strictPort &
+          curl --silent --fail --output /dev/null --retry 15 --retry-delay 1 --retry-connrefused "$PLAYWRIGHT_BASE_URL"
+          pnpm test:e2e --reporter=list,html --trace retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: page-report
+          path: apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: 0.9.30
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q tests/unit
+
+  # What a new user does: start it from nothing, open the page, save and restore.
+  installation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NETVISION_API: http://127.0.0.1:43173
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:43173
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -30,37 +85,19 @@ jobs:
         with:
           version: 0.9.30
           enable-cache: true
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @smart-capex/web lint
-      - run: pnpm --filter @smart-capex/web typecheck
-      - run: pnpm --filter @smart-capex/web test
-      - run: pnpm --filter @smart-capex/web build
-      - name: Console in a browser (made-up data, no API or database)
-        working-directory: apps/web
-        timeout-minutes: 5
-        env:
-          PLAYWRIGHT_BASE_URL: http://localhost:4173
-        run: |
-          pnpm exec playwright install --with-deps --only-shell chromium
-          pnpm exec vite preview --port 4173 --strictPort &
-          curl --silent --fail --output /dev/null --retry 15 --retry-delay 1 --retry-connrefused "$PLAYWRIGHT_BASE_URL"
-          pnpm exec playwright test console.spec.ts --reporter=list,html --trace retain-on-failure
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: console-browser-report
-          path: apps/web/playwright-report
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: API checks
+      - run: docker compose up -d --wait
+      - name: Wait for the synthetic network
+        run: curl --silent --show-error --fail --output /dev/null --retry 60 --retry-delay 3 --retry-all-errors "$NETVISION_API/api/summary"
+      - name: The API recommends what its simulator confirms
         working-directory: apps/api
+        run: uv run --frozen pytest -q tests/integration
+      - name: The page on the real map files
         run: |
-          uv sync --frozen
-          uv run ruff check .
-          uv run pytest -q tests/unit
-      - name: Raster checks
-        working-directory: apps/raster
-        run: |
-          uv sync --frozen
-          uv run ruff check .
-          uv run pytest -q tests/unit
+          pnpm install --frozen-lockfile
+          cd apps/web
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm exec playwright test install.spec.ts --reporter=list
+      - name: Save, damage and restore
+        run: bash scripts/check-backup.sh
+      - run: docker compose logs --tail=80
+        if: failure()

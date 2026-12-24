@@ -28,14 +28,14 @@ image_name() { # The name compose gives to the image of a service, without tag.
   printf '%s' "${name%:latest}"
 }
 
-answers() { # Page, API and network list, through the page's own address.
+answers() { # Page, API and network, through the page's own address.
   local address
   address="$(docker compose port web 4173 | head -1)"
   [ -n "$address" ] || return 1
   curl -fsS -m 10 -o /dev/null "http://$address/" \
-    && curl -fsS -m 10 -o /dev/null "http://$address/health/ready" \
-    && case "$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "http://$address/api/v1/v3/summary")" in
-      200 | 404) ;; # 404: no network loaded yet.
+    && curl -fsS -m 10 -o /dev/null "http://$address/api/health" \
+    && case "$(curl -sS -m 20 -o /dev/null -w "%{http_code}" "http://$address/api/summary")" in
+      200 | 404) ;; # 404: no network yet, or it is being made.
       *) false ;;
     esac
 }
@@ -106,9 +106,8 @@ case "$command" in
 esac
 
 [ "$(free_gb)" -ge "$MIN_FREE_GB" ] || die "Less than $MIN_FREE_GB GB free: nothing was changed."
-BUILD_SHA="${BUILD_SHA:-$(git -c safe.directory='*' rev-parse --short HEAD 2>/dev/null || echo development)}"
-export BUILD_SHA
-say "Updating ${services[*]} to $BUILD_SHA ($(free_gb) GB free)."
+version="$(git -c safe.directory='*' rev-parse --short HEAD 2>/dev/null || echo "this folder")"
+say "Updating ${services[*]} to $version ($(free_gb) GB free)."
 
 kept=()
 declare -A running
@@ -134,9 +133,7 @@ stop() { keep_running; die "$*"; }
 
 build "${services[@]}" || stop "The build failed. The running version was not touched."
 
-# Changes to the database only add to it: the earlier version still works after them.
-docker compose up -d --no-build --pull never postgres
-docker compose run --rm --no-deps -T migrate || stop "The database update failed. The running version was not touched."
+docker compose up -d --no-build db || stop "The database does not start. The running version was not touched."
 
 if start "${services[@]}" && wait_ready; then
   # Only a version that answered takes the place of the one kept for a rollback.
@@ -147,7 +144,7 @@ if start "${services[@]}" && wait_ready; then
     fi
     docker rmi "$image:running" >/dev/null
   done
-  say "Done: $BUILD_SHA runs, and the page and its API answer."
+  say "Done: $version runs, and the page and its API answer."
   exit 0
 fi
 docker compose logs --tail=40 "${services[@]}" || true

@@ -1,5 +1,5 @@
 // The main paths of the page. Needs only the web server:
-// console-fixtures.ts answers the API and the map tiles.
+// console-fixtures.ts answers the API and gives the map files.
 import { readFile } from "node:fs/promises";
 import { test as base, expect, type Download, type Page } from "@playwright/test";
 import { cellDetail, BALANCED, CELL_5G, DAYS, mockApi, NEW_BAND, SYNTHETIC, type MockApi } from "./console-fixtures";
@@ -76,7 +76,7 @@ test("shows the network, and the totals follow the day", async ({ page }) => {
 });
 
 test("a day without a measurement of a cell leaves the monthly figures alone", async ({ page }) => {
-  await page.route(`**/api/v1/v3/console/days/${DAYS[1]}`, (route) => {
+  await page.route(`**/api/network/days/${DAYS[1]}`, (route) => {
     const quiet = Array.from({ length: 8 }, () => 30);
     return route.fulfill({ json: { day: DAYS[1], prb: [null, ...quiet.slice(1)], throughput_kbps: quiet, users: quiet, traffic_gb: quiet, cqi: quiet, ta_p90_m: quiet, congested: quiet.map(() => false) } });
   });
@@ -112,8 +112,6 @@ test("search finds a cell and selects it", async ({ page }) => {
   const results = page.locator("#search-results");
   await input.fill("medina"); // The site is written with an accent.
   await expect(results.getByRole("button")).toHaveCount(1);
-  await input.fill("demo coast"); // Without boundaries, a place finds its sites.
-  await expect(results.getByRole("button")).toHaveText([/Harbour Demo/]);
   await input.fill("no such cell");
   await expect(results).toContainText("Nothing found");
 
@@ -160,7 +158,7 @@ test("a recommendation is simulated and its result shown", async ({ page }) => {
   await expect(result).toContainText("Load: 90.0%");
   await expect(result).toContainText("Load: 70.0%");
   await expect(result).toContainText("DEMO-A-S1-L2100");
-  await expect(result).toContainText("9 test cases in 10 would end between 60% and 80% load.");
+  await expect(result).toContainText("Estimate from a trained model, not checked on this network.");
 });
 
 test("an action that real data did not confirm shows a physical estimate, marked as such", async ({ page }) => {
@@ -179,7 +177,7 @@ test("an action that real data did not confirm shows a physical estimate, marked
   await expect(result).toContainText("In 5G, the radio model assumes one fixed beam.");
   await expect(result).toContainText("Simulated: power -4 dB.");
   await expect(result).toContainText(/DEMO-C-S1-L800\s*\+?0(\.0)? to \+4/);
-  await expect(result).toContainText("Real sectors did not confirm this effect");
+  await expect(result).toContainText("Nothing proves this effect on a real antenna");
 });
 
 test("two actions recommended together are simulated together", async ({ page }) => {
@@ -187,7 +185,7 @@ test("two actions recommended together are simulated together", async ({ page })
   const also = { action_id: "neighbour_offload", share: 0.2 };
   // A copy: the other tests use the same recommendation.
   detail.recommendation = { ...detail.recommendation, setting: { share: 0.3, also }, reason: "30 % des utilisateurs vers 1 bande(s) du secteur ; décalage de 2 dB : environ 20 % des utilisateurs" };
-  await page.route(`**/v3/cells/${BALANCED}`, (route) => route.fulfill({ json: detail }));
+  await page.route(`**/api/cells/${BALANCED}`, (route) => route.fulfill({ json: detail }));
   await open(page);
   await pick(page, BALANCED);
   await expect(page.locator("#cell-suggestion")).toContainText("Load Rebalancing + Neighbor Offload");
@@ -236,7 +234,7 @@ test("the simulator never sends a value out of range, nor an action that cannot 
 
   await action.selectOption("interband_balancing");
   await expect(value).toHaveValue("32"); // The share needed to go below 80% PRB.
-  await expect(page.locator("[data-share-needed]")).toContainText("Safer: 41%.");
+  await expect(page.locator("[data-share-needed]")).toContainText("about 32% of the users");
   for (const [typed, used] of [["500", "50"], ["-5", "10"]]) {
     await value.fill(typed);
     const sent = page.waitForRequest(/\/simulate$/);
@@ -277,11 +275,11 @@ test.describe("when the API fails", () => {
   test.beforeEach(({ api }) => { api.expectedErrors.push(/status of 503/, /Failed to load historical slice/, /Initialization failed/); });
 
   test("at the start, the reason is shown and a second try works", async ({ page, api }) => {
-    api.failNext("console/cells", "Aucun jeu de données NetVision V3 n'est chargé.");
+    api.failNext("network/cells");
     await page.goto("/");
     const overlay = page.locator("#loading-overlay");
     await expect(overlay).toContainText("The network data could not be loaded.");
-    await expect(overlay).toContainText("No NetVision dataset is loaded.");
+    await expect(overlay).toContainText("Out of service");
     await page.locator("#btn-refresh").click();
     await expect(overlay).toBeHidden();
     await expect(stat(page, "stat-total")).toHaveText("8");
@@ -289,7 +287,7 @@ test.describe("when the API fails", () => {
 
   test("on a day, the day shown stays and the same step tries again", async ({ page, api }) => {
     await open(page);
-    api.failNext(`console/days/${DAYS[1]}`);
+    api.failNext(`network/days/${DAYS[1]}`);
     await page.locator("#time-prev").click();
     await expect(page.getByRole("alert")).toContainText("Could not load 06-01-2026: Out of service");
     await expect(page.locator("#time-current-label")).toHaveText("07-01-2026");
@@ -365,9 +363,9 @@ test("files are checked, a question is answered and the network opens", async ({
   const kpi = { id: "b", name: "kpi.csv", section: "kpi", size: 9, state: "asking", error: null, kind: "kpi", reports: [{ kind: "kpi", index: 0, rows: { read: 9, bad_time: 0, no_cell: 0, kept: 9 }, cells: 8, days: 3, questions: [{ kind: "column", field: "prb", options: [{ column: 2, header: "Load A", sample: "41" }, { column: 3, header: "Load B", sample: "38" }] }] }] };
   const state = { files: [] as unknown[], ready: false, publish: null as unknown, bands: ["L800"] };
   const sent: unknown[] = [];
-  await page.route("**/api/v1/import/**", async (route) => {
+  await page.route("**/api/import/**", async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname.replace("/api/v1/import/", "");
+    const path = new URL(request.url()).pathname.replace("/api/import/", "");
     if (request.method() === "GET") return path === "state" ? route.fulfill({ json: state }) : route.fulfill({ json: [SYNTHETIC] });
     expect(request.headers()["x-netvision"]).toBeTruthy();
     if (request.method() === "PUT") {
@@ -410,15 +408,66 @@ test("the back button leaves the import page", async ({ page }) => {
   await expect(page.locator("#import-page")).toBeHidden();
 });
 
-test("without boundaries no area can be opened", async ({ page }) => {
+test("a first start waits for the synthetic network and says so", async ({ page, api }) => {
+  api.expectedErrors.push(/status of 404/);
+  api.failNext("summary", "preparing", 404);
+  await page.goto("/");
+  await expect(page.locator("#loading-first")).toBeVisible();
+  await expect(page.locator("#loading-overlay")).toBeHidden();
+  await expect(stat(page, "stat-total")).toHaveText("8");
+});
+
+test("an area opens from the search and one level deeper from the map", async ({ page }) => {
+  await open(page);
+  await unfold(page, "search-panel");
+  await page.locator("#cell-search").fill("test gov");
+  await page.locator("#search-results").getByRole("button").click();
+  const path = page.locator("#scope-path");
+  await expect(path).toContainText("Test governorate");
+  await expect(stat(page, "stat-total")).toHaveText("3");
+  // The map has moved to the area; a click beside the site opens the delegation.
+  await page.waitForTimeout(500);
+  const box = (await page.locator("#map").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2 - 90, box.y + box.height / 2 + 60);
+  await expect(path).toContainText("Test delegation");
+  await path.getByRole("button", { name: "Tunisia" }).click();
+  await expect(stat(page, "stat-total")).toHaveText("8");
+});
+
+test("every layer and base map can be shown", async ({ page }) => {
   await open(page);
   await page.locator("#layers-panel .panel-fold").click();
-  await expect(page.locator("#context-missing")).toContainText("boundaries");
+  for (const box of ["population", "roads", "relief"]) await page.locator(`label:has(#context-${box})`).click();
+  const surface = page.locator("#context-surface");
+  const legend = page.locator("#context-legend");
+  for (const name of await surface.locator("option").allTextContents()) {
+    await surface.selectOption({ label: name });
+    if (name === "Census indicator (INS)") await expect(legend).toContainText("Total population");
+    else if (name !== "Nothing") await expect(legend).toContainText(name === "Congested cells by area" ? "Congested cells per" : name);
+  }
+  const shown = (id: string) => page.evaluate((layer) => {
+    const map = (window as unknown as { __NETVISION_MAP__: import("maplibre-gl").Map }).__NETVISION_MAP__;
+    return map.getLayer(layer)?.getLayoutProperty("visibility") !== "none" && Boolean(map.getLayer(layer));
+  }, id);
+  for (const base of ["satellite", "territory", "streets"]) {
+    await page.locator("#basemap-select").selectOption(base);
+    await expect.poll(() => shown("shading")).toBe(true);
+    await expect.poll(() => shown("elevation")).toBe(true);
+    await expect.poll(() => shown("roads-names")).toBe(true);
+  }
+});
+
+test("without boundaries the network still opens, and no area does", async ({ page, api }) => {
+  api.expectedErrors.push(/status of 404/);
+  await page.route("**/map/areas.geojson", (route) => route.fulfill({ status: 404, body: "" }));
+  await open(page);
+  await page.locator("#layers-panel .panel-fold").click();
   await expect(page.locator("#boundary-field")).toBeHidden();
   await expect(page.locator("#scope-bar")).toBeHidden();
-  // A click beside the network asks for no area: the request would be unexpected.
-  await page.locator("#map canvas.maplibregl-canvas").click({ position: { x: 30, y: 400 } });
-  await expect(page.locator("#cell-info-panel")).toBeHidden();
+  // The place of a site then finds the site.
+  await unfold(page, "search-panel");
+  await page.locator("#cell-search").fill("demo coast");
+  await expect(page.locator("#search-results").getByRole("button")).toHaveText([/Harbour Demo/]);
   await unfold(page, "alerts-panel");
   await page.locator("#btn-worklist").click();
   await expect(page.locator("#worklist-area option")).toHaveText(["All Tunisia"]);

@@ -1,1 +1,0 @@
-"""NetVision raster tiles."""

@@ -1,12 +1,12 @@
 // Daily history of the selected cell against the engine's own thresholds.
 import Chart from "chart.js/auto";
-import type { V3CellDetail } from "../radio/v3Model";
+import type { CellDetail } from "../radio/model";
 import type { Rules } from "./consoleData";
 import { byId, h, type ConsoleHost } from "./host";
 import { decimal, locale, percent, t } from "./text";
 
 export type Metric = "load" | "throughput" | "users";
-type Series = V3CellDetail["series"];
+type Series = CellDetail["series"];
 
 export interface HistoryView {
   label: string;
@@ -62,7 +62,7 @@ export class CellHistory {
     }
   }
 
-  private render(detail: V3CellDetail, rules: Rules) {
+  private render(detail: CellDetail, rules: Rules) {
     const { series } = detail;
     const note = h("div", { class: "history-note" });
     const canvas = h("canvas", { role: "img" });

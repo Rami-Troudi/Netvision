@@ -1,8 +1,11 @@
-# Host installs and builds must never overwrite the image's own Linux install.
+# Only the page is built from this folder. The computer's own installs stay out.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web
 **/node_modules
 **/dist
-**/.venv
-.git
-data
-external
-objects
+apps/web/e2e
+apps/web/playwright-report
+apps/web/test-results

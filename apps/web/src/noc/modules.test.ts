@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { V3Recommendation } from "../radio/v3Model";
-import { AreaIndex, areaForClick, type AreaPayload } from "./areaIndex";
+import type { Recommendation } from "../radio/model";
+import { AreaIndex, type AdminLevel, type AreaFeature } from "./areaIndex";
 import { insideRing, nearest, parseCoordinates, shapeRing } from "./geo";
 import { byGain, cellsCsv, compact, summarize, worklist, WORKLIST_DEFAULT, type CellFacts } from "./network";
 import { groupBy, metersPerPixel, nearestSiteDistances, wedgeRadius, worstOf } from "./sectors";
 import { siteNameInEnglish, toEnglish } from "./translate";
 
-const rec = (action: string | null, users = 0, gb = 0) => ({ action_id: action, family: "OPEX", recovered_users_month: users, recovered_gb_month: gb, reason: "3 secteurs sur le site" }) as V3Recommendation;
+const rec = (action: string | null, users = 0, gb = 0) => ({ action_id: action, family: "OPEX", recovered_users_month: users, recovered_gb_month: gb, reason: "nouveau secteur à 60°" }) as Recommendation;
 const cell = (key: string, over: Partial<CellFacts> = {}): CellFacts => ({
   key, site: key.slice(0, 1), siteName: `Site ${key.slice(0, 1)}`, place: "", band: "L800", technology: "4G", lon: 10, lat: 36, load: 50, throughput: 4000, users: 1, cqi: 10,
   congested: false, status: "normal", health: 100, daysCongested: 0, daysObserved: 28, lostUe: 0, lostGb: 0, rec: null, ...over,
@@ -15,18 +15,13 @@ const cell = (key: string, over: Partial<CellFacts> = {}): CellFacts => ({
 
 describe("engine reasons", () => {
   it.each([
-    ["2 bande(s) sœur(s) sous 70 % PRB", "2 other bands of this sector below 70% PRB load"],
-    ["TA p90 1200 m pour un site voisin à 600 m, tilt 2.0°", "Users up to 1200 m away (TA p90) while the nearest site is at 600 m; tilt 2.0°"],
-    ["bande absente : L800, L2100", "Band missing on the site: L800, L2100"],
     ["Action non applicable : Aucune cellule d’appui disponible.", "Action not applicable: No helper cell is available."],
-    ["Pas de prédiction : le modèle CAPEX de ce serveur est incomplet ou endommagé.", "No prediction: the CAPEX model on this server is incomplete or damaged."],
-    ["Aucune mesure pour cette cellule.", "No measurement for this cell."],
-    ["Pas de prédiction : le modèle CAPEX n’est pas installé sur ce serveur.", "No prediction: the CAPEX model is not installed on this server."],
+    ["1 bande(s) du secteur : effet trop faible pour être prédit.", "1 other band of this sector: effect too small to predict."],
     ["Aucune cellule d’appui disponible.", "No helper cell is available."],
   ])("translates %s", (french, english) => expect(toEnglish(french)).toBe(english));
 
   // One sample of every French text that the API can send to this page:
-  // recommender.py (and older reasons), opex_model.py, capex_model.py and v3_routes.py.
+  // recommender.py, simulator.py, antenna_model.py and routes.py.
   it.each([
     "35 % des utilisateurs vers 2 bande(s) du secteur",
     "décalage de 5 dB : environ 24 % des utilisateurs",
@@ -38,7 +33,16 @@ describe("engine reasons", () => {
     "aucune autre action ne suffit : nouveau site à 255 m devant la cellule",
     "décalage de 5 dB : environ 24 % des utilisateurs ; nouveau secteur à 171°",
     "nouvelle porteuse L800 (10 MHz) sur le secteur",
-    "aucune action simulable ici",
+    "35 % des utilisateurs quittent la cellule",
+    "répartis entre les autres bandes selon leurs utilisateurs actifs",
+    "KPI synthétiques, moyenne de 28 jours à l’heure de pointe",
+    "KPI du réseau importé, moyenne de 5 jours à l’heure de pointe",
+    "les autres bandes recevraient trop d’utilisateurs.",
+    "le modèle radio ne donne presque aucune zone à cette cellule.",
+    "aucune cellule en face.",
+    "indiquez un downtilt de plus de 0°.",
+    "indiquez un uptilt de plus de 0°.",
+    "En 5G, le modèle radio suppose un faisceau fixe.",
     "décalage d’environ 3.2 dB vers les voisines",
     "downtilt de 2.5°",
     "uptilt de 2° de B-S1-L1800",
@@ -46,52 +50,26 @@ describe("engine reasons", () => {
     "B-S1-L1800 passerait au-dessus de 80 % de PRB.",
     "Avec 6 dB de décalage, le modèle radio ne déplace qu’environ 36 % des utilisateurs.",
     "aucune bande 4G à ajouter.",
-    "1 bande(s) sœur(s) sous 70 % PRB",
-    "2 voisine(s) en recouvrement sous 70 % PRB",
-    "cellule en vis-à-vis inclinée ≥ 4° et peu chargée",
-    "TA p90 1200 m pour un site voisin à 600 m, tilt -1.5°",
-    "puissance 43.0 dBm sur 46.0 max",
-    "bande absente : L800",
-    "3 secteurs sur le site",
-    "bandes et secteurs déjà au maximum",
     "Ajout de bande : 4G uniquement.",
     "Toutes les bandes 4G sont déjà sur le site.",
     "Le site a déjà le nombre maximal de secteurs.",
-    "TA p90 900 m pour un site voisin à 700 m, puissance 43.0 dBm à baisser",
     "Aucune cellule d’appui disponible.",
-    "le modèle OPEX entraîné n’est pas installé sur ce serveur.",
     "indiquez un changement de puissance.",
     "la part acceptée ici va de 10 à 70 % des utilisateurs.",
     "la puissance peut monter de 3.0 dB au plus.",
     "trop peu de sites voisins sur cette bande.",
     "aucun emplacement à 350 m ou plus des sites existants.",
-    "L’erreur a été mesurée sur les 4 heures les plus chargées, pas sur une heure de pointe par jour comme ici.",
     "1 bande(s) du secteur sans KPI : aucun utilisateur ne leur est attribué.",
-    "Aucune mesure pour cette cellule.",
     "cette cellule n’a pas les KPI nécessaires.",
     "la charge de cette cellule est trop faible.",
     "indiquez la part des utilisateurs à déplacer.",
-    "cette action n’a été testée que pour 10 à 60 % des utilisateurs.",
     "le modèle ne trouve pas d’effet net dans le sens attendu pour cette cellule.",
     "la cellule en face n’utilise pas la même bande.",
     "Plus de puissance attire des utilisateurs : la charge de cette cellule monte. Pour la soulager, baissez la puissance.",
-    "aucun cas réel comparable à cette cellule 5G.",
-    "Au-dessus de 80 % de PRB, le test n’a porté que sur 7 cellules 5G.",
     "Une autre bande du secteur est, ou passerait, au-dessus de 80 % de PRB : l’équilibrage seul ne suffit pas pour ce secteur.",
     "aucune autre bande du secteur n’a les KPI nécessaires.",
-    "les autres bandes recevraient trop d’utilisateurs, aucun cas réel comparable.",
-    "Au-dessus de 80 % de PRB, l’erreur est plus grande.",
     "1 bande(s) du secteur déjà au-dessus de 80 % de PRB : peu de place pour ces utilisateurs, effet non prédit.",
-    "1 bande(s) du secteur sans prédiction : aucun cas réel comparable.",
-    "2 bande(s) du secteur avec trop peu d’utilisateurs en plus : effet trop faible pour être prédit.",
     "2 bande(s) du secteur : effet trop faible pour être prédit.",
-    "le modèle CAPEX n’est pas installé sur ce serveur.",
-    "prédiction disponible pour la 4G uniquement.",
-    "cette cellule n’a pas les KPI mensuels nécessaires, ou sa charge est trop faible.",
-    "aucun cas réel d’ajout de cette bande pour apprendre.",
-    "le nouveau site serait à plus de 1,5 km, où le gain n’est pas prouvé.",
-    "la cellule n’est pas parmi les plus proches du site.",
-    "Aucun jeu de données NetVision V3 n'est chargé.",
     "Aucune mesure pour ce jour.",
     "Action inconnue.",
     "Cellule inconnue.",
@@ -138,19 +116,22 @@ describe("group of cells", () => {
     const csv = cellsCsv([cell("A1", { siteName: '=SUM(1), "x"', rec: rec("downtilt", 1.234, 2) })], "2026-12-01", "Alpha").split("\r\n");
     expect(csv).toHaveLength(2);
     expect(csv[1]).toContain('"\'=SUM(1), ""x"""');
-    expect(csv[1]).toContain("Tilt Adjustment,OPEX,1.23,2,3 sectors on the site");
+    expect(csv[1]).toContain("Tilt Adjustment,OPEX,1.23,2,new sector at 60°");
   });
 
   it("shortens figures", () => expect([compact(13_600), compact(2.34), compact(7), compact(1.5e6), compact(null)]).toEqual(["13.6K", "2.3", "7", "1.5M", "--"]));
 });
 
 describe("areas", () => {
-  const payload: AreaPayload = {
-    available: true,
-    sites: { A: ["G1", "D1", "I1"], B: ["G1", "D2", null] },
-    units: [["G1", "Alpha", "governorate", null], ["D1", "Beta", "delegation", "G1"], ["D2", "Gamma", "delegation", "G1"], ["I1", "Delta", "imada", "D1"]],
-  };
-  const index = new AreaIndex(payload);
+  // Alpha is 2 degrees wide: Beta on the left holds Delta, Gamma on the right holds Eps.
+  const area = (code: string, name: string, level: AdminLevel, parent: string | null, west: number, east: number): AreaFeature => ({
+    type: "Feature", properties: { code, name, level, parent, label: [west, 36.5] },
+    geometry: { type: "MultiPolygon", coordinates: [[[[west, 36], [east, 36], [east, 37], [west, 37], [west, 36]]]] },
+  });
+  const index = new AreaIndex([
+    area("G1", "Alpha", "governorate", null, 10, 12), area("D1", "Beta", "delegation", "G1", 10, 11), area("D2", "Gamma", "delegation", "G1", 11, 12),
+    area("I1", "Delta", "imada", "D1", 10, 11), area("I2", "Eps", "imada", "D2", 11, 12),
+  ], [{ id: "A", lon: 10.5, lat: 36.5 }, { id: "B", lon: 12.01, lat: 36.0 }, { id: "C", lon: 13, lat: 36.5 }]);
   const cells = [cell("A1", { congested: true }), cell("A2"), cell("B1"), cell("C1")];
 
   it("walks the hierarchy", () => {
@@ -166,12 +147,23 @@ describe("areas", () => {
   });
 
   it("drills down inside the current area only", () => {
-    const at = [{ code: "G1", level: "governorate" as const }, { code: "D1", level: "delegation" as const }, { code: "I1", level: "imada" as const }];
-    expect(areaForClick(at, null)).toBe("G1");
-    expect(areaForClick(at, index.units.get("G1")!)).toBe("D1");
-    expect(areaForClick(at, index.units.get("D1")!)).toBe("I1");
-    expect(areaForClick(at, index.units.get("D2")!)).toBe("D1");
-    expect(areaForClick([], null)).toBeNull();
+    const unit = (code: string) => index.units.get(code)!;
+    expect(index.opened([10.5, 36.5], null)).toBe("G1");
+    expect(index.opened([10.5, 36.5], unit("G1"))).toBe("D1");
+    expect(index.opened([10.5, 36.5], unit("D1"))).toBe("I1");
+    expect(index.opened([10.5, 36.5], unit("I1"))).toBe("I1");
+    expect(index.opened([10.5, 36.5], unit("D2"))).toBe("D1");
+    expect(index.opened([13, 36.5], null)).toBeNull();
+  });
+
+  it("puts a site just off the coast in the closest area, and a click there in none", () => {
+    expect(index.at([12.01, 36], 0.02)).toEqual(["G1", "D2", "I2"]);
+    expect(index.at([12.01, 36])).toEqual([]);
+  });
+
+  it("gives the frame and the outline of an area", () => {
+    expect(index.box("D2")).toEqual([11, 36, 12, 37]);
+    expect(index.focus("D2").map((f) => f.properties?.role)).toEqual(["outside", "area"]);
   });
 });
 

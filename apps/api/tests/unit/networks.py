@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from smart_capex_api.v3_engine import CellConfig, CellDay
+from netvision.engine import CellConfig, CellDay
 
 DAYS = [f"2026-12-{d:02d}" for d in range(1, 15)]
 

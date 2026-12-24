@@ -1,5 +1,5 @@
 // The Action Simulator and Site Planning sections.
-import { simParam } from '../../radio/v3Model';
+import { simParam } from '../../radio/model';
 import { ACTIONS, actionName, shareNeededText, tiltAreaText } from '../consoleData';
 import { announce } from '../panels';
 import { language, t } from '../text';
@@ -69,19 +69,18 @@ function renderSimulationResult(container, result) {
     const more = result.affected.length - shown.length;
     const change = (c) => (c.range ? ends(c.range.map((load) => load - c.before), signedNumber) : signedNumber(c.delta));
     container.innerHTML = sanitizeRichHtml(`
-        ${result.learnedError === null ? `<div class="action-unproven">${escapeHtml(result.unproven)}</div>` : ''}
+        <div class="action-unproven">${escapeHtml(result.basis)}</div>
         <div class="action-comparison">${side(t('Before'), before, result.activeUsers?.[0])}<div class="action-arrow" aria-hidden="true">→</div>${side(t('After'), after, result.activeUsers?.[1])}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
         ${result.warnings.map((w) => `<div class="action-warning">${escapeHtml(w)}</div>`).join('')}
         ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? t('Load change of the other bands (points)') : t('Load change of the neighbors (points)')}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${change(c)}</span></div>`).join('')}${more > 0 ? `<div>${t('and {0} more', more)}</div>` : ''}</div>` : ''}
         <div class="action-note">${escapeHtml(result.note)}</div>
-        ${result.synthetic ? `<div class="action-note">${t('Computed on synthetic KPIs, averaged over the busy hour of each day.')}</div>` : ''}
     `);
 }
 
 let simulationSeq = 0;
 
-/** Runs the V3 simulator and shows the result, unless another cell was picked meanwhile. */
+/** Runs the simulator and shows the result, unless another cell was picked meanwhile. */
 async function simulateInto({ cellName, actionId, params, resultId, buttonId }) {
     const resultEl = document.getElementById(resultId);
     const runBtn = document.getElementById(buttonId);
@@ -171,8 +170,7 @@ async function loadCellActions(cellName) {
             if (!option.value) return;
             option.dataset.label ||= option.textContent;
             const blocked = cellActions.get(option.value)?.applicable === false;
-            const unproven = ['estimate', 'physics'].includes(cellActions.get(option.value)?.evidence);
-            option.textContent = option.dataset.label + (blocked ? ` (${t('not possible here')})` : unproven ? ` (${t('not validated')})` : '');
+            option.textContent = option.dataset.label + (blocked ? ` (${t('not possible here')})` : '');
         });
         const selected = document.getElementById('action-select')?.value || '';
         buildActionParamsUI(selected);

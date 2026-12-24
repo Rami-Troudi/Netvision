@@ -1,19 +1,21 @@
 {
-  "name": "@smart-capex/web",
+  "name": "@netvision/web",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "build": "vite build",
     "dev": "vite",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test console.spec.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@protomaps/basemaps": "5.7.2",
     "chart.js": "4.5.1",
     "maplibre-gl": "5.24.1",
+    "pmtiles": "4.5.0",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

@@ -534,11 +534,6 @@ export const consoleMarkup = `
                 <span>Roads</span>
             </label>
             <label class="checkbox-item">
-                <input type="checkbox" id="context-buildings">
-                <span class="checkmark"></span>
-                <span>Buildings</span>
-            </label>
-            <label class="checkbox-item">
                 <input type="checkbox" id="context-relief">
                 <span class="checkmark"></span>
                 <span>Relief shading</span>
@@ -548,7 +543,6 @@ export const consoleMarkup = `
                 <label class="filter-label" for="context-opacity">Opacity: <span id="context-opacity-value">70%</span></label>
                 <div class="range-slider"><input type="range" class="range-input" id="context-opacity" min="10" max="100" step="5" value="70"></div>
             </div>
-            <div class="layer-missing" id="context-missing"></div>
         </div>
 
     </aside>
@@ -754,6 +748,7 @@ export const consoleMarkup = `
     <p class="loading-subtitle">Digital twin of the radio network</p>
     <div class="loading-bar"><div id="loading-fill"></div></div>
     <ol class="loading-steps" id="loading-steps">
+        <li data-step="first" id="loading-first" hidden>First start: the synthetic network is being made, about a minute</li>
         <li data-step="cells">Sites and cells</li>
         <li data-step="days">KPIs</li>
         <li data-step="map">Map and areas</li>

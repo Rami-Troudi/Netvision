@@ -67,7 +67,7 @@ describe("simulation on the map", () => {
 
 describe("context layers", () => {
   it("steps the congestion colours and the area level", async () => {
-    const { insValue, rateColor, rateLevel, RATE_STEPS } = await import("./contextLayers");
+    const { indicatorFill, insValue, rateColor, rateLevel, RATE_STEPS } = await import("./contextLayers");
     expect(rateColor(0)).toBe(RATE_STEPS[0].color);
     expect(rateColor(5)).toBe(RATE_STEPS[3].color);
     expect(rateColor(40)).toBe(RATE_STEPS[4].color);
@@ -76,6 +76,8 @@ describe("context layers", () => {
     expect(censusName({ id: "new", label: "New figure" })).toBe("New figure");
     expect([6, 9, 12].map(rateLevel)).toEqual(["governorate", "delegation", "imada"]);
     expect(insValue(0.125, "ratio")).toBe("12.5%");
+    const indicator = { id: "x", label: "X", unit: "people", level: "imada" as const, steps: [[0, 10, "#111111"], [10, null, "#222222"]] as Array<[number, number | null, string]>, values: { TN1: 10, TN2: 11 } };
+    expect(indicatorFill(indicator)).toEqual(["match", ["get", "code"], "TN1", "#111111", "TN2", "#222222", "transparent"]);
   });
 });
 

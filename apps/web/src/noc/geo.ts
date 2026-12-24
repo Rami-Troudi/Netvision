@@ -1,7 +1,6 @@
 // Geometry of the map tools: what is inside a drawn shape, the nearest sites,
 // and coordinates typed in the search box.
-import { circlePolygon, distanceMeters, type LngLat } from "../map/spatialMath";
-import { pointInRing } from "../map/tunisiaGeometry";
+import { circlePolygon, distanceMeters, pointInRing, type LngLat } from "../map/spatialMath";
 
 export type { LngLat };
 export type SelectShape = "rectangle" | "polygon" | "radius";
