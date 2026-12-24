@@ -430,6 +430,15 @@ test("an area opens from the search and one level deeper from the map", async ({
   const box = (await page.locator("#map").boundingBox())!;
   await page.mouse.click(box.x + box.width / 2 - 90, box.y + box.height / 2 + 60);
   await expect(path).toContainText("Test delegation");
+  // Escape leaves the area, and so does a click outside it.
+  await page.keyboard.press("Escape");
+  await expect(stat(page, "stat-total")).toHaveText("8");
+  await page.locator("#scope-children").selectOption({ label: "Test governorate" });
+  await expect(stat(page, "stat-total")).toHaveText("3");
+  await page.waitForTimeout(500);
+  await page.mouse.click(box.x + 12, box.y + box.height / 2);
+  await expect(stat(page, "stat-total")).toHaveText("8");
+  await page.locator("#scope-children").selectOption({ label: "Test governorate" });
   await path.getByRole("button", { name: "Tunisia" }).click();
   await expect(stat(page, "stat-total")).toHaveText("8");
 });

@@ -44,7 +44,7 @@ Instead of typing these settings each time, write them in a file named `.env`, o
 
 - Move through the days with the slider, the arrows or play. Each cell has the color of its state at its busy hour: congested, high load, healthy or no data.
 - Click a cell or a site to open its card: congested days, load, throughput and users per day, and the proposed action.
-- Click an area to enter a governorate, then a delegation. The figures on the left follow the area. "All Tunisia" goes back.
+- Click an area to enter a governorate, then a delegation. The figures on the left follow the area. To leave it, click outside it, press Escape or choose "All Tunisia".
 - **Base map**: streets, satellite, or territory only. **View**: 2D, or 3D with the relief. **Visualization**: sectors or heatmap.
 - **Tools**: measure a distance, select cells in a rectangle, save views, export the map as an image.
 

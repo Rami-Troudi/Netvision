@@ -151,8 +151,8 @@ describe("areas", () => {
     expect(index.opened([10.5, 36.5], null)).toBe("G1");
     expect(index.opened([10.5, 36.5], unit("G1"))).toBe("D1");
     expect(index.opened([10.5, 36.5], unit("D1"))).toBe("I1");
-    expect(index.opened([10.5, 36.5], unit("I1"))).toBe("I1");
-    expect(index.opened([10.5, 36.5], unit("D2"))).toBe("D1");
+    expect(index.opened([10.5, 36.5], unit("I1"))).toBeNull();
+    expect(index.opened([10.5, 36.5], unit("D2"))).toBeNull();
     expect(index.opened([13, 36.5], null)).toBeNull();
   });
 

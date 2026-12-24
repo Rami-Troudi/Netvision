@@ -51,9 +51,12 @@ export function writePreference(key, value) {
     try { localStorage.setItem(key, value); } catch { /* kept for this page only */ }
 }
 
+/** False when there was nothing to close. */
 export function closeTopModal() {
     const open = document.querySelector('.modal-overlay:not(.hidden)');
     if (open) toggleModal(open.id, false);
-    else if (state.workbench?.escape()) return;
+    else if (state.workbench?.escape()) return true;
     else if (document.body.classList.contains('map-fullscreen')) toggleMapFullscreen();
+    else return false;
+    return true;
 }

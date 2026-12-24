@@ -126,13 +126,13 @@ export class AreaIndex {
   }
 
   /**
-   * A click goes one level deeper inside the current area, and stays on the same level
-   * outside it.
+   * A click goes one level deeper inside the current area. It leaves the area (null) when it
+   * is outside it, or when there is no deeper level.
    */
   opened(point: LngLat, current: AreaUnit | null): string | null {
     const codes = this.at(point);
     if (!current) return codes[0] ?? null;
     const at = LEVELS.indexOf(current.level);
-    return codes[codes[at] === current.code ? Math.min(at + 1, 2) : at] ?? codes[0] ?? null;
+    return codes[at] === current.code ? codes[at + 1] ?? null : null;
   }
 }

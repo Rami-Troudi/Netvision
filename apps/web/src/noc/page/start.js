@@ -197,10 +197,11 @@ function setupKeyboard() {
     document.addEventListener('keydown', (e) => {
         const tag = (e.target instanceof HTMLElement) ? e.target.tagName.toLowerCase() : '';
         const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
-        if (e.key === 'Escape') closeTopModal();
+        const closed = e.key === 'Escape' && closeTopModal();
         trapFocus(e);
         // The map keys need the map: not while a dialog, the import page or the loading screen covers it.
         if (importPage?.isOpen || document.querySelector('.modal-overlay:not(.hidden), .loading-overlay:not(.hidden)')) return;
+        if (e.key === 'Escape' && !closed && tag !== 'input') state.workbench?.leaveArea();
         // Browser shortcuts such as Ctrl+R and Ctrl+F keep working.
         if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
         if (/^[a-z0-9]$/i.test(e.key) && !shortcuts.checked) return;

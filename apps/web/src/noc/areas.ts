@@ -98,11 +98,19 @@ export class Areas {
     this.apply();
   }
 
-  /** A click that hit no cell: open the area under it. */
+  /** A click that hit no cell: open the area under it, or leave the one that is open. */
   click(e: MapMouseEvent) {
     if (!this.index || this.mode === "none") return;
     const code = this.index.opened([e.lngLat.lng, e.lngLat.lat], this.scope.kind === "area" ? this.scope.unit : null);
     if (code) this.open(code);
+    else this.leave();
+  }
+
+  /** Back to the whole country, where the map stands. False when no area was open. */
+  leave(): boolean {
+    if (this.scope.kind !== "area") return false;
+    this.reset();
+    return true;
   }
 
   private apply() {

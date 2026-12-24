@@ -25,6 +25,7 @@ export interface Workbench {
   toolActive(): boolean;
   /** Closes what is on top of the map; false when nothing was open. */
   escape(): boolean;
+  leaveArea(): boolean;
   finishTool(): void;
   set3d(on: boolean): void;
   is3d(): boolean;
@@ -141,6 +142,7 @@ export function createWorkbench(host: ConsoleHost): Workbench {
     },
     areaClick: (e) => areas.click(e),
     toolActive: () => tools.active,
+    leaveArea: () => areas.leave(),
     escape: () => closePopovers() || menu.close() || tools.cancel(),
     finishTool: () => tools.finish(),
     set3d: (on) => view3d.set(on),
