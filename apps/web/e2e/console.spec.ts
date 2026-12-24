@@ -163,14 +163,28 @@ test("a recommendation is simulated and its result shown", async ({ page }) => {
   await expect(result).toContainText("9 test cases in 10 would end between 60% and 80% load.");
 });
 
-test("an action without a validated effect answers No prediction, not a failure", async ({ page, api }) => {
-  api.expectedErrors.push(/status of 422/);
+test("an action that real data did not confirm shows a physical estimate, marked as such", async ({ page }) => {
   await open(page);
   await pick(page, CELL_5G);
-  await expect(page.locator("#cell-suggestion")).toContainText("No proven effect");
-  await expect(page.locator("#reco-list")).toContainText("No proven effect");
+  await expect(page.locator("#cell-suggestion")).toContainText("Estimate, effect not confirmed");
+  await expect(page.locator("#reco-list")).toContainText("Estimate, effect not confirmed");
   await page.getByRole("button", { name: "Simulate this action" }).click();
-  await expect(page.locator("#action-result")).toHaveText("No prediction: the effect of this action is not validated.");
+  const result = page.locator("#action-result");
+  await expect(result).toContainText("Physical estimate, not validated.");
+  await expect(result).toContainText("Load: 92.0% to 97.0%");
+  await expect(result).toContainText("Busy-hour load may rise by up to 5.0 points.");
+  await expect(result).toContainText("To relieve it, lower the power.");
+  await expect(result).toContainText("Real sectors did not confirm this effect");
+});
+
+test("a refused prediction is an answer, not a failure", async ({ page, api }) => {
+  api.expectedErrors.push(/status of 422/);
+  await open(page);
+  await pick(page, BALANCED);
+  await unfold(page, "action-panel");
+  await page.locator("#action-select").selectOption("downtilt");
+  await page.locator("#action-run").click();
+  await expect(page.locator("#action-result")).toHaveText("No prediction: too few neighbor sites on this band.");
 });
 
 test("a downtilt shows the users that must leave and the area it acts on", async ({ page }) => {

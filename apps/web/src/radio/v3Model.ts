@@ -272,9 +272,9 @@ export interface V3LearnedResult {
     cell_key: string;
     role: "target" | "neighbour" | "helper";
     prb_before: number;
-    /** Null when only a range can be given (downtilt). */
+    /** Null when only a range can be given. */
     prb_after: number | null;
-    /** The whole result for downtilt; else where 9 test cases in 10 fall. */
+    /** The whole result when prb_after is null; else where 9 test cases in 10 fall. */
     prb_after_range?: [number, number] | null;
   }>;
   /** Average PRB error of the model in its test on unseen areas, in points; null when there is none to show. */
@@ -283,8 +283,10 @@ export interface V3LearnedResult {
   throughput_error_percent?: number | null;
   active_error_percent?: number | null;
   helper_error_points?: number | null;
-  /** False without a measured error: downtilt, or a formula when the model is not on the server. */
+  /** False without a measured error: a radio model, or a formula when the model is not on the server. */
   validated?: boolean;
+  /** What backs an OPEX result, see NvAction. */
+  evidence?: "validated" | "estimate" | "physics";
   notes: string[];
   /** Why this result deserves extra care. */
   warnings?: string[];

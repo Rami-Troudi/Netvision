@@ -76,18 +76,22 @@ ACTION_PRIORS: dict[str, tuple[str, float | None, str]] = {
     "add_sector": ("CAPEX", 0.85, "Ajout de secteur"),
     "new_site": ("CAPEX", None, "Nouveau site"),
 }
-EVIDENCE_ORDER = ("validated", "estimate", "none")
+EVIDENCE_ORDER = ("validated", "estimate", "physics")
 
 
 def evidence(action_id: str, technology: str) -> str:
-    """How far real data backs the effect of an OPEX action: validated, estimate or none."""
+    """How far real data backs the effect of an OPEX action.
+
+    validated: tested on real cases. estimate: a radio model, and real sectors confirm the
+    direction. physics: a model or formula that real data did not confirm.
+    """
     if technology == "4G" and action_id == "interband_balancing":
         return "validated"
     if technology in ("4G", "5G") and action_id == "neighbour_offload":
         return "validated"
     if technology == "4G" and action_id == "downtilt":
         return "estimate"
-    return "none"
+    return "physics"
 
 
 CAPEX_LADDER = ("add_band", "add_sector", "new_site")

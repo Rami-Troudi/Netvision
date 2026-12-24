@@ -237,10 +237,29 @@ export interface ConsoleSimResult {
   activeUsers?: [number, number];
 }
 
+/** Actions on an antenna: their effect comes from a radio model, not from past cases. */
+const ANTENNA_ACTIONS = new Set(["downtilt", "tilt_power", "uptilt_facing"]);
+
+/** The change of load, in words; a range when only its two ends are known. */
+function changeText(name: string, low: number, high: number): string {
+  const points = (value: number) => decimal(Math.abs(value));
+  if (Math.max(Math.abs(low), Math.abs(high)) < 0.05) return t("{0}: no visible change.", name);
+  if (low === high) return low < 0 ? t("{0} falls by {1} points.", name, points(low)) : t("{0} rises by {1} points.", name, points(low));
+  if (Math.abs(high) < 0.05) return t("{0} may fall by up to {1} points.", name, points(low));
+  if (Math.abs(low) < 0.05) return t("{0} may rise by up to {1} points.", name, points(high));
+  if (high < 0) return t("{0} may fall by {1} to {2} points.", name, points(high), points(low));
+  if (low > 0) return t("{0} may rise by {1} to {2} points.", name, points(low), points(high));
+  return t("{0} may fall by up to {1} points or rise by up to {2}.", name, points(low), points(high));
+}
+
 /** How a learned result was tested, which load it is about and what is not predicted. */
 function learnedNote(res: V3LearnedResult, error: number | null): string {
-  if (res.action_id === "downtilt") {
-    return t("It comes from comparing sectors and radio models, not from measured tilt changes. One cell can differ a lot. Not predicted: throughput, congested days, the neighbors.");
+  if (ANTENNA_ACTIONS.has(res.action_id)) {
+    return [
+      t("Computed from physics: 3GPP path loss and antenna pattern, flat ground, no buildings. The range covers two ways of spreading the users."),
+      res.evidence === "estimate" ? t("Comparing real 4G sectors confirms the direction, often with less effect than the best end of the range.") : t("Real sectors did not confirm this effect, so the range includes no change."),
+      t("Not predicted: {0}.", [t("load added to other sites"), t("throughput"), t("congested days")].join(", ")),
+    ].join(" ");
   }
   const parts: string[] = [];
   if (error !== null) {
@@ -307,13 +326,12 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   const change = (after: number) => after - target.prb_before;
   const loadName = res.busy_hour ? t("Busy-hour load") : res.action_id === "neighbour_offload" ? t("Average load") : t("Monthly average load");
   const error = res.validated === false ? null : res.error_points;
-  const unproven = res.action_id === "downtilt"
-    ? t("Estimate, not validated.")
-    : t("Not validated: published load formula, not checked on this network. The tested model is not installed on this server.");
-  const points = (value: number) => decimal(Math.abs(value));
+  const unproven = ANTENNA_ACTIONS.has(res.action_id)
+    ? t("Physical estimate, not validated.")
+    : range ? t("Not validated: two published load formulas, the range covers both.") : t("Not validated: published load formula, not checked on this network. The tested model is not installed on this server.");
   let verdict = t("{0}: no result.", loadName);
-  if (range) verdict = t("{0} may fall by {1} to {2} points.", loadName, points(change(range[1])), points(change(range[0])));
-  else if (target.prb_after !== null) verdict = change(target.prb_after) < 0 ? t("{0} falls by {1} points.", loadName, points(change(target.prb_after))) : t("{0} rises by {1} points.", loadName, points(change(target.prb_after)));
+  if (range) verdict = changeText(loadName, change(range[0]), change(range[1]));
+  else if (target.prb_after !== null) verdict = changeText(loadName, change(target.prb_after), change(target.prb_after));
   return {
     action: res.action_id,
     before: side(target.prb_before, res.throughput_kbps?.[0]),

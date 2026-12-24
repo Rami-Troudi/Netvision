@@ -35,7 +35,7 @@ export interface NvAction {
   reason: string | null;
   helpers: string[];
   /** How far real data backs an OPEX action; null for CAPEX. */
-  evidence?: "validated" | "estimate" | "none" | null;
+  evidence?: "validated" | "estimate" | "physics" | null;
   /** Offload, balancing and downtilt only, null when the question does not apply. */
   share_needed?: NvShareNeeded | null;
   /** Smallest and largest share of the users that the server accepts. */

@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import shared_pool
-from .opex_model import NOT_VALIDATED, OPEX_ACTIONS, dataset_inputs, opex_model
+from .opex_model import OPEX_ACTIONS, dataset_inputs, opex_model
 from .v3_engine import (
     ACTION_PRIORS,
     CHRONIC_MIN_DAYS,
@@ -696,7 +696,7 @@ def _action_list(
                 "share_range": model.share_range(cfg, action_id, kpis) if not blocked else None,
                 "antenna": (
                     {"height_m": cfg.height_m, "tilt_deg": cfg.tilt_deg}
-                    if action_id == "downtilt" and cfg.technology == "4G"
+                    if action_id == "downtilt"
                     else None
                 ),
                 "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
@@ -739,19 +739,22 @@ def _run_simulation(
         return {"method": "learned", **asdict(predicted)}
     if body.action_id in OPEX_ACTIONS:
         try:
-            if evidence(body.action_id, cfg.technology) == "none":  # with or without a model
-                raise PredictionUnavailable(NOT_VALIDATED)
-            predicted = opex_model(model_dir, is_synthetic).predict(
+            model = opex_model(model_dir, is_synthetic)
+            kpis = dataset_inputs(configs, days, cell_key, is_synthetic)
+            predicted = model.predict(
                 configs,
                 cell_key,
                 body.action_id,
                 body.share,
                 body.tilt_delta_deg,
-                dataset_inputs(configs, days, cell_key, is_synthetic),
+                kpis,
+                body.power_delta_db,
+                cand.helpers[0] if cand and cand.helpers else None,
             )
         except PredictionUnavailable as exc:
             raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
-        return {"method": "learned", **asdict(predicted)}
+        backed = model.evidence(cfg, body.action_id, kpis)
+        return {"method": "learned", "evidence": backed, **asdict(predicted)}
     spec = sim.default_spec(cell_key, body.action_id)
     if body.share is not None:
         spec.share = body.share

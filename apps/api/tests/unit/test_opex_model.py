@@ -7,9 +7,15 @@ import lightgbm as lgb
 import numpy as np
 import pytest
 from fastapi import HTTPException
-from test_v3_sim import _network
+from test_v3_sim import _network, _site
 
-from smart_capex_api.opex_model import OPEX_ACTIONS, OpexModel, dataset_kpis, opex_model
+from smart_capex_api.opex_model import (
+    OPEX_ACTIONS,
+    OpexModel,
+    dataset_inputs,
+    dataset_kpis,
+    opex_model,
+)
 from smart_capex_api.v3_engine import CellDay
 from smart_capex_api.v3_routes import (
     SimulationRequest,
@@ -31,6 +37,14 @@ def _no_fake_pyarrow(monkeypatch) -> None:
 @pytest.fixture
 def network():
     return _network()
+
+
+@pytest.fixture
+def area(network):
+    """The network with two more sites: the radio model needs three around the cell."""
+    cells, days = network
+    more = _site("C", 10.012, 35.994, 60.0) + _site("D", 9.988, 35.994, 60.0)
+    return cells + more, days
 
 
 def _bundle(
@@ -94,10 +108,6 @@ def _bundle(
                 "throughput_percent_over_80": 15, "active_percent": 16,
                 "range_9_in_10": {"prb_edges": [50], "losing": [5, 6]},
             },
-        },
-        "downtilt": {
-            "points_per_degree_range": [0.5, 1.5], "points_per_degree_range_over_80": [0.5, 1.0],
-            "no_effect_seen_below_deg": 1.5,
         },
     }  # fmt: skip
     (folder / "model.json").write_text(json.dumps({"period": "test", "actions": {}, "opex": opex}))
@@ -361,30 +371,78 @@ def test_a_folder_without_these_methods_leaves_the_formulas(network, tmp_path) -
         for where in (folder, ""):
             found = _run(_load_of(net, TARGET, 60.0), where, "neighbour_offload", share=0.3)
             assert found["cells"][0]["prb_before"] == 60.0 and found["validated"] is False
-    assert _run(network, folder, "downtilt", tilt_delta_deg=2)["cells"]
 
 
-def test_downtilt_is_a_range_never_presented_as_validated(network, tmp_path) -> None:
-    folder = _bundle(tmp_path, network[0])
-    res = _run(network, folder, "downtilt", tilt_delta_deg=4)
+def _range(res) -> tuple[float, float, float]:
+    """Load before, then the lowest and highest load after."""
     assert res["validated"] is False and res["error_points"] is None and res["busy_hour"]
     assert [c["cell_key"] for c in res["cells"]] == [TARGET]
-    assert res["cells"][0] == {
-        "cell_key": TARGET, "role": "target", "prb_before": 90.0, "prb_after": None,
-        "prb_after_range": (86.0, 88.0),  # the range above 80 %
-    }  # fmt: skip
-    other = tmp_path / "lighter"
-    other.mkdir()
-    res = _run(network, _bundle(other, network[0], target_prb=70.0), "downtilt", tilt_delta_deg=4)
-    assert res["cells"][0]["prb_after_range"] == (64.0, 68.0)
-    cells = [replace(c, tilt_deg=1.0) for c in network[0]]
-    res = _run((cells, network[1]), folder, "downtilt", tilt_delta_deg=4)
-    assert any("en dessous" in w for w in res["warnings"])
-    with pytest.raises(HTTPException, match="aucun effet n’a été vu sous 1.5°"):
-        _run((cells, network[1]), folder, "downtilt", tilt_delta_deg=0.5)
+    assert res["cells"][0]["prb_after"] is None
+    return res["cells"][0]["prb_before"], *res["cells"][0]["prb_after_range"]
+
+
+def test_a_downtilt_is_a_range_from_the_radio_model(area, tmp_path) -> None:
+    res = _run(area, "", "downtilt", tilt_delta_deg=2)
+    before, low, high = _range(res)
+    assert res["evidence"] == "estimate"
+    assert before == 92.0 and 60 < low < high < 92
+    # More tilt, more relief. With the private folder only the KPIs change.
+    assert _range(_run(area, "", "downtilt", tilt_delta_deg=4))[1] < low
+    folder = _bundle(tmp_path, area[0])
+    assert _range(_run(area, folder, "downtilt"))[0] == 90.0
+    assert _run(area, "", "downtilt") == _run(area, "", "downtilt", tilt_delta_deg=2)
     for degrees in (0, -1):  # an uptilt is another action
-        with pytest.raises(HTTPException, match="plus de 0°"):
-            _run(network, folder, "downtilt", tilt_delta_deg=degrees)
+        with pytest.raises(HTTPException, match="downtilt de plus de 0°"):
+            _run(area, "", "downtilt", tilt_delta_deg=degrees)
+
+
+def test_power_and_facing_uptilt_may_have_no_effect(area) -> None:
+    before, low, high = _range(_run(area, "", "tilt_power", power_delta_db=-2))
+    assert low < high == before == 92.0
+    up = _run(area, "", "tilt_power")  # automatic: 3 dB more
+    assert up["evidence"] == "physics" and _range(up)[1] == 92.0 < _range(up)[2]
+    assert any("Plus de puissance attire" in w for w in up["warnings"])
+    with pytest.raises(HTTPException, match="monter de 3.0 dB au plus"):
+        _run(area, "", "tilt_power", power_delta_db=4)
+    with pytest.raises(HTTPException, match="changement de puissance"):
+        _run(area, "", "tilt_power", power_delta_db=0)
+
+    cells = [replace(c, tilt_deg=8.0) if c.site_id == "B" else c for c in area[0]]
+    before, low, high = _range(_run((cells, area[1]), "", "uptilt_facing", tilt_delta_deg=4))
+    assert low < high == before
+    # The engine may name the other band of the sector: the cell on the same band is used.
+    model, kpis = OpexModel(None), dataset_inputs(cells, area[1], TARGET, False)
+    for facing in ("B-S1-L1800", "B-S1-L800"):
+        found = model.predict(cells, TARGET, "uptilt_facing", dataset=kpis, facing=facing)
+        assert found.notes[0] == "uptilt de 2° de B-S1-L1800"
+
+
+def test_5g_estimates_cover_both_load_formulas(area) -> None:
+    nr = _as_5g(area)
+    # The two carriers of a sector are on the same band here: they do not compete.
+    tilt = _run(nr, "", "downtilt")
+    assert (
+        _range(tilt)[1] < 80
+        and _range(tilt)[2] == 92.0
+        and any("faisceau fixe" in w for w in tilt["warnings"])
+    )
+    with pytest.raises(HTTPException, match="aucune autre bande"):
+        _run(_load_of(nr, SISTER, 30.0, users=None), "", "interband_balancing", share=0.4)
+    res = _run(nr, "", "interband_balancing", share=0.4)
+    # In proportion to users: 92 * 0.6. Loaded while one user is active: 1 - 0.08 ** 0.6.
+    assert _range(res) == (92.0, 55.2, 78.0) and res["warnings"] == []
+
+
+def test_the_radio_model_says_when_it_cannot_answer(network, area) -> None:
+    with pytest.raises(HTTPException, match="trop peu de sites voisins"):
+        _run(network, "", "downtilt")
+    with pytest.raises(HTTPException, match="KPI nécessaires"):
+        _run(_load_of(area, TARGET, None), "", "downtilt")
+    with pytest.raises(HTTPException, match="trop faible"):
+        _run(_load_of(area, TARGET, 9.0), "", "downtilt")
+    weak = [replace(c, power_dbm=5.0) if c.cell_key == TARGET else c for c in area[0]]
+    with pytest.raises(HTTPException, match="presque aucune zone"):
+        _run((weak, area[1]), "", "downtilt")
 
 
 def test_the_page_learns_the_shares_accepted(network, tmp_path) -> None:
@@ -402,36 +460,22 @@ def test_the_page_learns_the_shares_accepted(network, tmp_path) -> None:
     assert ranges(nr, folder, is_synthetic=True)["neighbour_offload"] == (0.1, 0.5)  # above 80 %
     formulas = {"neighbour_offload": (0.1, 0.7), "interband_balancing": (0.1, 0.7)}
     assert ranges(network, "") == formulas
-    assert ranges(nr, "", is_synthetic=True) == {"neighbour_offload": (0.1, 0.7)}
+    assert ranges(nr, "", is_synthetic=True) == formulas
 
 
-def test_other_opex_actions_give_no_number(network, tmp_path) -> None:
+def test_each_action_says_what_backs_it(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
-    actions = _action_list(*network, TARGET, model_dir=folder)
-    evidence = {a["action_id"]: a["evidence"] for a in actions}
-    for action in set(OPEX_ACTIONS) - {"interband_balancing", "neighbour_offload", "downtilt"}:
-        assert evidence[action] == "none"
-        with pytest.raises(HTTPException) as err:
-            _run(network, folder, action)
-        assert err.value.status_code == 422
-    assert evidence["interband_balancing"] == "validated"
-    assert evidence["neighbour_offload"] == "validated"
-    assert evidence["downtilt"] == "estimate"
-    assert evidence["add_band"] is None
 
+    def shown(net):
+        actions = _action_list(*net, TARGET, model_dir=folder)
+        return {a["action_id"]: a["evidence"] for a in actions if a["family"] == "OPEX"}
 
-def test_5g_and_a_missing_private_model_give_no_number(network, tmp_path) -> None:
-    folder = _bundle(tmp_path, network[0])
-    old = tmp_path / "old"
-    old.mkdir()
-    (old / "model.json").write_text(json.dumps({"period": "test", "actions": {}}))
-    for net, where, action in (
-        (_as_5g(network), folder, "interband_balancing"), (_as_5g(network), "", "downtilt"),
-        (_as_5g(network), "", "interband_balancing"), (_as_5g(network), folder, "downtilt"),
-        (network, "", "downtilt"), (network, str(old), "downtilt"),
-    ):  # fmt: skip
-        with pytest.raises(HTTPException, match="Pas de prédiction"):
-            _run(net, where, action, share=0.5)
+    physics = dict.fromkeys(OPEX_ACTIONS, "physics")
+    assert shown(_as_5g(network)) == {**physics, "neighbour_offload": "validated"}
+    assert shown(network) == {
+        **physics, "neighbour_offload": "validated", "interband_balancing": "validated",
+        "downtilt": "estimate",
+    }  # fmt: skip
 
 
 def test_stored_simulations_of_opex_actions_are_not_returned() -> None:
@@ -443,15 +487,10 @@ def test_stored_simulations_of_opex_actions_are_not_returned() -> None:
     assert out["sim_target_days_after"] is None and out["advised_days_after"] == 3
     assert out["rank"] == 1
     assert "evidence" not in out
-    assert _supported({**rec, "action_id": "tilt_power"}, "4G")["evidence"] == "none"
+    assert _supported({**rec, "action_id": "tilt_power"}, "4G")["evidence"] == "physics"
     out = _supported({**rec, "family": "CAPEX", "advised_family": "OPEX"}, "4G")
     assert "evidence" not in out
     assert out["sim_target_days_after"] == 0 and out["advised_days_after"] is None
-
-
-def test_an_unvalidated_action_says_so_even_without_a_model(network) -> None:
-    with pytest.raises(HTTPException, match="pas validé"):
-        _run(network, "", "tilt_power")
 
 
 @pytest.fixture
@@ -504,17 +543,13 @@ def test_a_synthetic_dataset_needs_no_kpi_file(network, trees_only) -> None:
     # 1.4 active users join the 2 of the other band: 70 % more.
     assert res["cells"][1]["prb_after"] == pytest.approx(30 + 0.5 * 0.7 * 30, abs=1.5)
     assert "utilisateurs actifs" in res["notes"][1]
-    res = _synthetic(network, trees_only, "downtilt", tilt_delta_deg=2)
-    assert res["validated"] is False and res["error_points"] is None and res["busy_hour"]
-    assert res["cells"][0]["prb_after_range"] == (90.0, 91.0)  # the range above 80 %
-    assert any("par degré a été observé sur les 4 heures" in w for w in res["warnings"])
 
 
-def test_every_result_on_a_synthetic_dataset_says_so(network, trees_only) -> None:
+def test_every_result_on_a_synthetic_dataset_says_so(network, area, trees_only) -> None:
     results = [
         _synthetic(network, trees_only, "interband_balancing", share=0.2),
         _synthetic(network, trees_only, "neighbour_offload", share=0.2),
-        _synthetic(network, trees_only, "downtilt"),
+        _synthetic(area, trees_only, "downtilt"),
         _synthetic(_load_of(_as_5g(network), TARGET, 60.0), "", "neighbour_offload", share=0.2),
     ]
     for res in results:
@@ -522,7 +557,7 @@ def test_every_result_on_a_synthetic_dataset_says_so(network, trees_only) -> Non
         assert not any("KPI de départ" in n for n in res["notes"])
 
 
-def test_the_kpis_of_a_real_dataset_only_come_from_the_folder(network, tmp_path) -> None:
+def test_the_kpis_of_a_real_dataset_only_come_from_the_folder(network, area, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
     assert _run(network, folder, "neighbour_offload", share=0.4)["cells"][0]["prb_before"] == 90.0
     for kpis in tmp_path.glob("*.csv"):
@@ -530,7 +565,7 @@ def test_the_kpis_of_a_real_dataset_only_come_from_the_folder(network, tmp_path)
     nr = _as_5g(network)
     for net, action in (
         (network, "neighbour_offload"), (network, "interband_balancing"),
-        (network, "downtilt"), (nr, "neighbour_offload"),
+        (area, "downtilt"), (nr, "neighbour_offload"),
     ):  # fmt: skip
         with pytest.raises(HTTPException, match="incomplet") as err:
             _run(net, folder, action, share=0.3)
@@ -543,8 +578,9 @@ def test_5g_offload_needs_no_folder_on_a_synthetic_dataset(network) -> None:
     nr = _load_of(_as_5g(network), TARGET, 60.0)
     res = _synthetic(nr, "", "neighbour_offload", share=0.25)
     assert [(c["prb_before"], c["prb_after"]) for c in res["cells"]] == [(60.0, 45.0)]
-    with pytest.raises(HTTPException, match="au-dessus de 80 % de PRB, il faut le modèle"):
-        _synthetic(_load_of(nr, TARGET, 80.1), "", "neighbour_offload", share=0.25)
+    # On a full cell the proportion promises too much: both formulas, as a range.
+    full = _synthetic(_load_of(nr, TARGET, 90.0), "", "neighbour_offload", share=0.25)
+    assert _range(full) == (90.0, 67.5, 82.2)
     assert res["error_points"] is None and res["validated"] is False and res["busy_hour"]
     assert res["throughput_kbps"] is None and res["active_users"] is None
     for share in (0.09, 0.71):
@@ -554,8 +590,6 @@ def test_5g_offload_needs_no_folder_on_a_synthetic_dataset(network) -> None:
         _synthetic(_load_of(nr, TARGET, 9.0), "", "neighbour_offload", share=0.2)
     real = _run(nr, "", "neighbour_offload", share=0.25)
     assert real["cells"] == res["cells"] and real["validated"] is False
-    with pytest.raises(HTTPException, match="entraîné n’est pas installé"):
-        _synthetic(network, "", "downtilt")
 
 
 def test_4g_without_the_trees_uses_the_published_formulas(network) -> None:
@@ -647,7 +681,9 @@ def test_synthetic_cells_and_bands_without_kpis(network, trees_only) -> None:
 
 
 @pytest.mark.parametrize("damage", ["", "not a model", "half", "missing", "other features"])
-def test_damaged_trees_stop_the_4g_methods_only(network, trees_only, tmp_path, damage) -> None:
+def test_damaged_trees_stop_the_4g_methods_only(
+    network, area, trees_only, tmp_path, damage
+) -> None:
     trees = tmp_path / "prb.txt"
     whole = trees.read_text()
     if damage == "missing":
@@ -659,7 +695,7 @@ def test_damaged_trees_stop_the_4g_methods_only(network, trees_only, tmp_path, d
     for action in ("neighbour_offload", "interband_balancing"):
         with pytest.raises(HTTPException, match="Pas de prédiction : .* endommagé"):
             _synthetic(network, trees_only, action, share=0.2)
-    assert _synthetic(network, trees_only, "downtilt")["cells"]
+    assert _synthetic(area, trees_only, "downtilt")["cells"]
     assert _synthetic(_as_5g(network), trees_only, "neighbour_offload", share=0.2)["validated"]
     trees.write_text(whole)  # repaired: read again without a restart
     assert _synthetic(network, trees_only, "neighbour_offload", share=0.2)["cells"]
@@ -668,15 +704,16 @@ def test_damaged_trees_stop_the_4g_methods_only(network, trees_only, tmp_path, d
 @pytest.mark.parametrize(
     "text", ["", "{", "[]", "null", '{"opex": 3}', '{"opex": {"downtilt": 1, "busy_hour_4g": 1}}']
 )
-def test_a_damaged_model_file_is_no_prediction(network, tmp_path, text) -> None:
+def test_a_damaged_model_file_is_no_prediction(network, area, tmp_path, text) -> None:
     (tmp_path / "model.json").write_text(text)
-    for net in (network, _as_5g(network)):
+    # The last text has a damaged 4G entry and none for 5G, where the formulas take over.
+    for net in (area,) if "downtilt" in text else (area, _as_5g(area)):
         for action in ("neighbour_offload", "downtilt"):
-            with pytest.raises(HTTPException) as err:
+            with pytest.raises(HTTPException, match="endommagé") as err:
                 _run(net, str(tmp_path), action, share=0.2)
             assert err.value.status_code == 422
-    with pytest.raises(HTTPException, match="Pas de prédiction"):
-        _synthetic(network, str(tmp_path), "downtilt")
+    # On its own KPIs a downtilt needs no file at all.
+    assert _synthetic(area, str(tmp_path), "downtilt")["cells"]
     nr = _load_of(_as_5g(network), TARGET, 60.0)
     nr = _synthetic(nr, str(tmp_path), "neighbour_offload", share=0.2)
     assert nr["error_points"] is None

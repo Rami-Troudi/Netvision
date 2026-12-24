@@ -66,26 +66,28 @@ In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neigh
 OPEX actions show only what real data supports, see `apps/api/smart_capex_api/opex_model.py`:
 
 - Load rebalancing between the bands of a 4G sector, and neighbor offload in 4G, use LightGBM trees with linear leaves learned from lasting shifts of users, on top of a queueing formula. You enter the share of the cell's users that leaves. It gives the new busy-hour PRB of that cell and, for rebalancing, of the other bands of the sector. For offload it also gives the throughput and active users of the cell.
-- Neighbor offload in 5G uses trees of the same kind, for PRB and throughput. Rebalancing in 5G shows no number.
+- Neighbor offload in 5G uses trees of the same kind, for PRB and throughput. Rebalancing in 5G shows a range from two published load formulas, not validated.
 - Shares outside the real cases are refused. There is no number either when the model finds an effect in the wrong direction, when a receiving band is already above 80 % PRB, or when its extra users are too few to predict.
 - For a 4G cell above 80 % PRB, the simulator first fills in the share of users that must leave to go below 80 %. It is a need, not the effect of a setting.
 - The load added to neighbor sites and the congested days are not predicted.
-- Tilt adjustment in 4G shows a range, from comparing sectors with different tilts and radio models. It is always shown as an estimate, not validated. Next to it come the share of users that must leave a cell above 80 % PRB, and the distance where the center of the beam reaches the ground before and after, from geometry alone (flat ground).
-- Power, uptilt of the facing site and every other OPEX action in 5G show no number.
-- Recommendations put the OPEX actions that real data backs first, then the estimate, then those marked "no proven effect". A network imported before this order keeps the old one until it is imported again.
+- Tilt, power and uptilt of the facing site come from a radio model, see `apps/api/smart_capex_api/antenna_model.py`: 3GPP path loss (TR 36.942) and antenna pattern (TR 36.942 and TR 36.814), flat ground, no fitted value. It finds the area where the cell is the strongest before and after the change, then the load formulas below give the new PRB. The result is always a range and is shown as a physical estimate, not validated. It needs three neighbor sites on the same band.
+- Comparing real 4G sectors confirms the direction of the downtilt. It does not confirm power, the facing site or anything in 5G, so those ranges include no change.
+- More power attracts users: the load of the cell rises. The page says so.
+- Next to a downtilt come the share of users that must leave a cell above 80 % PRB, and the distance where the center of the beam reaches the ground before and after, from geometry alone (flat ground).
+- Recommendations put the OPEX actions that real data backs first, then the 4G downtilt, then those marked "effect not confirmed". A network imported before this order keeps the old one until it is imported again.
 
 These models are confidential too and are read from the same private folder, which then also holds `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
 
 With a synthetic dataset, none of these CSV files is needed or read. The KPIs of a cell are its means over the days of the dataset, one busy hour a day, and the result says that they are synthetic:
 
-- 4G rebalancing and offload use `model.json` and its tree files. Tilt adjustment only needs `model.json` and gives no prediction without it.
+- 4G rebalancing and offload use `model.json` and its tree files. Tilt and power need no file.
 - 5G offload uses the trees when they are there.
 
 Without the private folder, on any dataset, published load formulas with no fitted value take over. They use the dataset's own KPIs and are always marked as not validated:
 
 - 4G cell that loses users: it is loaded while at least one user is active, and the number of active users is Poisson (M/G/infinity queue), so load = 1 - exp(-active users).
 - 4G band that gains users: processor sharing queue, active users = load / (1 - load).
-- 5G offload: load in proportion to users up to 80 % PRB, and no number above.
+- 5G offload: load in proportion to users up to 80 % PRB. Above, the range between that and the 4G formula.
 
 With the private folder, the KPIs of a real dataset always come from the CSV files. The OPEX actions read the folder again when its files change; the CAPEX actions need a restart of the API.
 

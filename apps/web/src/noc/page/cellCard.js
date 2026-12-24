@@ -84,7 +84,7 @@ export function renderSuggestion(card, note = '') {
         h('span', { class: 'cell-suggestion-label' }, t('Suggested action')),
         h('strong', {}, card.title),
         h('p', {}, card.reason),
-        card.evidence === 'none' ? h('p', { class: 'cell-suggestion-note' }, t('No proven effect')) : '',
+        card.evidence === 'physics' ? h('p', { class: 'cell-suggestion-note' }, t('Estimate, effect not confirmed')) : '',
         h('button', { type: 'button', class: 'btn-primary', id: 'cell-simulate', onclick: () => openSimulator(card.actionId) }, t('Open the simulator')),
     );
 }

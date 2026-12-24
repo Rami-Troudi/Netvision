@@ -52,7 +52,7 @@ export async function renderRecommendationsPanel(cellName) {
                             <div class="reco-badges">
                                 <span class="reco-priority-badge">#${idx + 1}</span>
                                 <span class="reco-timeline-badge ${timeline.className}">${timeline.label}</span>
-                                ${card.evidence === 'none' ? `<span class="reco-evidence-badge">${t('No proven effect')}</span>` : card.evidence === 'estimate' ? `<span class="reco-evidence-badge">${t('Estimate')}</span>` : ''}
+                                ${card.evidence === 'physics' ? `<span class="reco-evidence-badge">${t('Estimate, effect not confirmed')}</span>` : card.evidence === 'estimate' ? `<span class="reco-evidence-badge">${t('Estimate')}</span>` : ''}
                                 ${card.recoveryPct === null ? '' : `<span class="reco-recovery-badge">${t('Recovers {0}', percent(card.recoveryPct))}</span>`}
                             </div>
                         </div>

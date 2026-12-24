@@ -19,21 +19,22 @@
   number of active users is Poisson (M/G/infinity queue, Takacs, 1962): load =
   1 - exp(-active users). A band that gains users follows the processor sharing queue.
   Always returned as not validated, without an error or a range.
-* Downtilt in 4G: a range per degree, seen when comparing sectors that have different
-  tilts. No dated tilt change was available to check it, so it is an estimate and is
-  always returned as not validated.
-* Power, uptilt of the facing cell, and every other action in 5G: nothing was
-  validated, so no number is given.
+* Downtilt, power and uptilt of the facing cell: the radio model of ``antenna_model``
+  gives the users that stay, and the load formulas give the new PRB. Always a range,
+  returned as not validated: no dated change was available to check it. Comparing real
+  sectors confirmed the direction for the downtilt in 4G. It did not for the others,
+  so their range starts at no change.
+* Balancing in 5G: the same formulas as in 4G and load in proportion to users, which
+  give the two ends of a range. Never checked on real cases.
 
-The trees, the effect per degree and the KPIs are confidential. They are read
+The trees and the KPIs are confidential. They are read
 from the same private folder as the CAPEX model (``CAPEX_MODEL_DIR``):
 
     model.json          "opex": "busy_hour_4g" ("prb_v2", "ln_throughput" and
                         "ln_active": features and files; limits per action;
                         "min_gain_factor_v2", "errors_v2", "range_9_in_10" and
                         "below_80"), "busy_hour_5g" ("prb", "ln_throughput" and the
-                        limits, errors and range of "neighbour_offload") and
-                        "downtilt" (range of the effect per degree)
+                        limits, errors and range of "neighbour_offload")
     <name>.txt          LightGBM models
     busy_cells_4g.csv   cell_key, prb0, usr0, act0, thr0: PRB, connected users,
                         active users and throughput (kbps) of the 4G cells, mean
@@ -65,6 +66,7 @@ from typing import Any
 
 import numpy as np
 
+from .antenna_model import users_kept
 from .capex_model import CapexCell, CapexPrediction, PredictionUnavailable, load_trees
 from .v3_engine import ACTION_PRIORS, CellConfig, CellDay, evidence
 
@@ -73,7 +75,6 @@ logger = logging.getLogger(__name__)
 OPEX_ACTIONS = tuple(a for a, prior in ACTION_PRIORS.items() if prior[0] == "OPEX")
 NOT_INSTALLED = "le modèle OPEX entraîné n’est pas installé sur ce serveur."
 UNREADABLE = "le modèle OPEX de ce serveur est incomplet ou endommagé."
-NOT_VALIDATED = "l’effet de cette action n’est pas validé."
 NO_KPI = "cette cellule n’a pas les KPI nécessaires."
 TOO_LIGHT = "la charge de cette cellule est trop faible."
 WRONG_SIGN = "le modèle ne trouve pas d’effet net dans le sens attendu pour cette cellule."
@@ -105,10 +106,12 @@ FORMULA_4G: dict[str, Any] = {
     },
 }
 """The same entries as the folder has for 4G, without errors and ranges."""
-TILT_ON_4_HOURS = (
-    "L’effet par degré a été observé sur les 4 heures les plus chargées, pas sur une heure de "
-    "pointe par jour comme ici."
+ANTENNA_ACTIONS = ("downtilt", "tilt_power", "uptilt_facing")
+MORE_POWER = (
+    "Plus de puissance attire des utilisateurs : la charge de cette cellule monte. Pour la "
+    "soulager, baissez la puissance."
 )
+FIXED_BEAM = "En 5G, le modèle radio suppose un faisceau fixe."
 ERROR_ON_4_HOURS = (
     "L’erreur a été mesurée sur les 4 heures les plus chargées, pas sur une heure de pointe "
     "par jour comme ici."
@@ -229,7 +232,6 @@ class OpexModel:
         self.inputs = CellInputs()
         opex = self._load("meta", self._read_meta, {}) or {}
         self._trees: dict[str, tuple[list[str], list[Any], str | None]] = {}
-        self._tilt = self._load("tilt", self._read_tilt, opex)
         self._busy = self._load("busy", self._read_busy, opex)
         self._nr = self._load("5G", self._read_5g, opex)
 
@@ -253,18 +255,6 @@ class OpexModel:
         # A folder made before these methods has no entry for them.
         opex = dict(meta.get("opex") or {})
         return opex
-
-    def _read_tilt(self, opex: dict[str, Any]) -> dict[str, Any]:
-        tilt = _entry(opex, "downtilt")
-        effect = {
-            "per_degree": _pair(tilt, "points_per_degree_range"),
-            "per_degree_high": _pair(tilt, "points_per_degree_range_over_80"),
-            "none_below": _number(tilt, "no_effect_seen_below_deg"),
-        }
-        if self._own_kpis:
-            cells = _read_cells(self._folder / "busy_cells_4g.csv")
-            self.inputs = replace(self.inputs, cells_4g=cells)
-        return effect
 
     def _read_trees(self, name: str, entry: dict[str, Any], known: set[str]) -> None:
         """``start``: the input that the trees correct, when they do not give the whole change."""
@@ -335,7 +325,7 @@ class OpexModel:
         if dataset is None or dataset.synthetic:
             return dataset or self.inputs
         method = "5G" if cell.technology == "5G" else "busy"
-        formula = action_id != "downtilt" and self._missing.get(method) == NOT_INSTALLED
+        formula = self._missing.get(method) == NOT_INSTALLED
         return dataset if formula else self.inputs
 
     def _limits_4g(self, kpis: CellInputs) -> dict[str, Any] | None:
@@ -361,15 +351,18 @@ class OpexModel:
         share: float | None = None,
         tilt_delta_deg: float | None = None,
         dataset: CellInputs | None = None,
+        power_delta_db: float | None = None,
+        facing: str | None = None,
     ) -> CapexPrediction:
-        """``dataset``: the KPIs of the dataset itself, see ``_own``."""
+        """``dataset``: the KPIs of the dataset itself, see ``_own``. ``facing``: the cell to
+        uptilt."""
         cell = next(c for c in configs if c.cell_key == target)
         kpis = self._own(action_id, cell, dataset)
-        if evidence(action_id, cell.technology) == "none":
-            raise PredictionUnavailable(NOT_VALIDATED)
-        if action_id == "downtilt":
-            degrees = 2.0 if tilt_delta_deg is None else tilt_delta_deg
-            result = self._downtilt(cell, degrees, kpis)
+        if action_id in ANTENNA_ACTIONS:
+            change = power_delta_db if action_id == "tilt_power" else tilt_delta_deg
+            result = self._antenna(configs, cell, action_id, change, facing, kpis)
+        elif cell.technology == "5G" and action_id == "interband_balancing":
+            result = self._balancing_5g(configs, cell, share, kpis)
         elif cell.technology == "5G":
             result = self._offload_5g(cell, share, kpis)
         else:
@@ -391,16 +384,16 @@ class OpexModel:
         self, cell: CellConfig, action_id: str, dataset: CellInputs | None = None
     ) -> tuple[float, float] | None:
         """Smallest and largest share that ``predict`` accepts; None without a prediction."""
-        if evidence(action_id, cell.technology) == "none":
+        if action_id not in ("neighbour_offload", "interband_balancing"):
             return None
         kpis = self._own(action_id, cell, dataset)
         if cell.technology == "5G":
-            if self._nr:
+            if self._nr and action_id == "neighbour_offload":
                 high = kpis.cells_5g.get(cell.cell_key, {}).get("prb0", 0) > HIGH_PRB
                 most = self._nr["max_share_over_80" if high else "max_share"]
                 return self._nr["min_share"], most
             untested = (MIN_SHARE_FORMULA, MAX_SHARE_FORMULA)
-            return None if kpis.days is None else untested
+            return None if kpis.days is None and not self._nr else untested
         limits = self._limits_4g(kpis)
         if limits is None:
             return None
@@ -416,9 +409,8 @@ class OpexModel:
     ) -> ShareNeeded | None:
         """For a 4G cell above 80 % PRB: the smallest share that brings it below, if any.
 
-        For a downtilt it is the target, the same as for an offload: how many users a
-        degree moves is not known. None when the question does not apply: other actions,
-        a lighter cell, no model.
+        For a downtilt it is the target, the same as for an offload. None when the
+        question does not apply: other actions, a lighter cell, no model.
         """
         # The target of a downtilt comes from the offload method, with the KPIs of that method.
         method = "neighbour_offload" if action_id == "downtilt" else action_id
@@ -472,33 +464,102 @@ class OpexModel:
         except PredictionUnavailable:
             return False
 
-    def _downtilt(self, cell: CellConfig, degrees: float, kpis: CellInputs) -> CapexPrediction:
-        self._require("tilt")
-        if degrees <= 0:
-            raise PredictionUnavailable("indiquez un downtilt de plus de 0°.")
-        before = kpis.cells_4g.get(cell.cell_key, {}).get("prb0", math.nan)
+    def _load_before(self, cell: CellConfig, kpis: CellInputs) -> float:
+        nr = cell.technology == "5G"
+        if kpis.days is None:
+            self._require("5G" if nr else "busy")
+        table = kpis.cells_5g if nr else kpis.cells_4g
+        before = table.get(cell.cell_key, {}).get("prb0", math.nan)
         if math.isnan(before):
             raise PredictionUnavailable(NO_KPI)
-        limit = self._tilt["none_below"]
-        if cell.tilt_deg + degrees <= limit:
-            raise PredictionUnavailable(f"aucun effet n’a été vu sous {limit:g}° de tilt.")
-        least, most = self._tilt["per_degree_high" if before > HIGH_PRB else "per_degree"]
-        after = (_percent(before - most * degrees), _percent(before - least * degrees))
+        if before < MIN_PRB_FORMULA:
+            raise PredictionUnavailable(TOO_LIGHT)
+        return before
+
+    def _antenna(
+        self,
+        configs: Sequence[CellConfig],
+        cell: CellConfig,
+        action_id: str,
+        change: float | None,
+        facing: str | None,
+        kpis: CellInputs,
+    ) -> CapexPrediction:
+        before = self._load_before(cell, kpis)
         warnings = []
-        if cell.tilt_deg < limit:
-            warnings.append(
-                f"Aucun effet n’a été vu sous {limit:g}° de tilt, et cette cellule est en dessous."
-            )
-        if kpis.days is not None:
-            warnings.append(TILT_ON_4_HOURS)
+        if action_id == "tilt_power":
+            room = cell.max_power_dbm - cell.power_dbm
+            change = min(3.0, room) if change is None else change
+            if change == 0:
+                raise PredictionUnavailable("indiquez un changement de puissance.")
+            if change > room + 0.05:
+                raise PredictionUnavailable(f"la puissance peut monter de {room:.1f} dB au plus.")
+            changed = replace(cell, power_dbm=cell.power_dbm + change)
+            done = f"puissance {change:+g} dB"
+            if change > 0:
+                warnings.append(MORE_POWER)
+        else:
+            change = 2.0 if change is None else change
+            name = "downtilt" if action_id == "downtilt" else "uptilt"
+            if change <= 0:
+                raise PredictionUnavailable(f"indiquez un {name} de plus de 0°.")
+            done = f"{name} de {change:g}°"
+            if action_id == "downtilt":
+                changed = replace(cell, tilt_deg=cell.tilt_deg + change)
+            else:
+                other = next((c for c in configs if c.cell_key == facing), None)
+                if other is None:
+                    raise PredictionUnavailable("aucune cellule en face.")
+                # Only the cell of that sector on the same band takes over these users.
+                sector = (other.site_id, other.sector, cell.technology, cell.band)
+                same = (c for c in configs if (c.site_id, c.sector, c.technology, c.band) == sector)
+                other = next(same, other)
+                changed = replace(other, tilt_deg=other.tilt_deg - change)
+                done += f" de {other.cell_key}"
+        ratios = users_kept(configs, cell, changed)
+        if evidence(action_id, cell.technology) == "physics":
+            # Real sectors did not confirm it: having no effect stays possible.
+            ratios = (min(1.0, *ratios), max(1.0, *ratios))
+        if cell.technology == "5G":
+            warnings.append(FIXED_BEAM)
         return CapexPrediction(
-            "downtilt",
+            action_id,
             cell.cell_key,
-            [CapexCell(cell.cell_key, "target", round(before, 1), None, after)],
+            [_estimated(cell, before, ratios)],
             None,
-            [f"downtilt de {degrees:g}°"],
+            [done],
             validated=False,
             warnings=warnings,
+            busy_hour=True,
+        )
+
+    def _balancing_5g(
+        self,
+        configs: Sequence[CellConfig],
+        cell: CellConfig,
+        share: float | None,
+        kpis: CellInputs,
+    ) -> CapexPrediction:
+        before = self._load_before(cell, kpis)
+        share = _checked_share(share, MIN_SHARE_FORMULA, MAX_SHARE_FORMULA, tested=False)
+        sector = (cell.site_id, cell.sector, "5G")
+        keys = {c.cell_key for c in configs if (c.site_id, c.sector, c.technology) == sector}
+        keys.discard(cell.cell_key)
+        bands = [kpis.cells_5g[k] for k in keys if k in kpis.cells_5g]
+        bands = [b for b in bands if b["usr0"] > 0 and not math.isnan(b["prb0"])]
+        users = kpis.cells_5g[cell.cell_key]["usr0"]
+        if not bands or math.isnan(users):
+            raise PredictionUnavailable("aucune autre bande du secteur n’a les KPI nécessaires.")
+        gain = 1 + share * users / sum(b["usr0"] for b in bands)
+        full = any(max(_formula_loads("5G", b["prb0"], gain)) > HIGH_PRB for b in bands)
+        return CapexPrediction(
+            "interband_balancing",
+            cell.cell_key,
+            [_estimated(cell, before, (1 - share,))],
+            None,
+            [f"{100 * share:.0f} % des utilisateurs quittent la cellule"],
+            validated=False,
+            warnings=[SECTOR_FULL] if full else [],
             busy_hour=True,
         )
 
@@ -559,16 +620,14 @@ class OpexModel:
         before = kpis.cells_5g[cell.cell_key]["prb0"]
         if not before >= MIN_PRB_FORMULA:
             raise PredictionUnavailable(TOO_LIGHT)
+        after = CapexCell(cell.cell_key, "target", round(before, 1), _percent(before * (1 - share)))
         if before > HIGH_PRB:
-            # The proportion promises far too much relief on a full cell.
-            raise PredictionUnavailable(
-                f"au-dessus de {HIGH_PRB:.0f} % de PRB, il faut le modèle OPEX entraîné, qui "
-                "n’est pas installé sur ce serveur."
-            )
+            # The proportion promises too much relief on a full cell: it is only one end.
+            after = _estimated(cell, before, (1 - share,))
         return CapexPrediction(
             "neighbour_offload",
             cell.cell_key,
-            [CapexCell(cell.cell_key, "target", round(before, 1), _percent(before * (1 - share)))],
+            [after],
             None,
             [f"{100 * share:.0f} % des utilisateurs quittent la cellule"],
             validated=False,
@@ -764,6 +823,22 @@ def _formula_change(prb: float, p: float, ratio: float) -> float:
     return 100 * active / (1 + active) - prb
 
 
+def _formula_loads(technology: str, prb: float, ratio: float) -> list[float]:
+    """PRB when the users are multiplied by ratio. In 5G no formula is known to be the right
+    one, so load in proportion to users is given too."""
+    if ratio == 1 or prb <= 0:
+        return [prb]
+    loads = [prb + _formula_change(prb, min(max(prb / 100, 0.001), 0.995), ratio)]
+    return [*loads, min(100.0, prb * ratio)] if technology == "5G" else loads
+
+
+def _estimated(cell: CellConfig, before: float, ratios: Iterable[float]) -> CapexCell:
+    """The range of PRB that the formulas give for these changes of users."""
+    loads = [load for x in ratios for load in _formula_loads(cell.technology, before, x)]
+    ends = (_percent(min(loads)), _percent(max(loads)))
+    return CapexCell(cell.cell_key, "target", round(before, 1), None, ends)
+
+
 def _percent(value: float) -> float:
     return round(min(100.0, max(0.0, value)), 1)
 
@@ -779,13 +854,6 @@ def _number(entry: dict[str, Any], name: str) -> float:
     if not math.isfinite(value):
         raise ValueError(f"{name} is not a number")
     return value
-
-
-def _pair(entry: dict[str, Any], name: str) -> tuple[float, float]:
-    low, high = (float(v) for v in entry[name])
-    if not 0 <= low <= high < math.inf:
-        raise ValueError(f"{name} is not a range")
-    return low, high
 
 
 def _read_range(entry: dict[str, Any], direction: str) -> Spread:

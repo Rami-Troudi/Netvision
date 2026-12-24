@@ -215,7 +215,7 @@ async function loadCellActions(cellName) {
             if (!option.value) return;
             option.dataset.label ||= option.textContent;
             const blocked = cellActions.get(option.value)?.applicable === false;
-            const unproven = ['estimate', 'none'].includes(cellActions.get(option.value)?.evidence);
+            const unproven = ['estimate', 'physics'].includes(cellActions.get(option.value)?.evidence);
             option.textContent = option.dataset.label + (blocked ? ` (${t('not possible here')})` : unproven ? ` (${t('not validated')})` : '');
         });
         const selected = document.getElementById('action-select')?.value || '';
