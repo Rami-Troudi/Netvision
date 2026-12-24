@@ -16,39 +16,23 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
-from .antenna_model import MAX_SITES
-from .capex_model import LEARNED_ACTIONS, PredictionUnavailable, capex_model
+from .antenna_model import MAX_SITES, Bands
+from .capex_model import LEARNED_ACTIONS, CapexPrediction, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import shared_pool
-from .opex_model import OPEX_ACTIONS, dataset_inputs, opex_model
+from .opex_model import dataset_inputs, opex_model
+from .recommender import action_blocker
 from .v3_engine import (
     ACTION_PRIORS,
     CHRONIC_MIN_DAYS,
-    NEIGHBOUR_MAX_SITES,
     P0_MIN_PRB,
     P0_MIN_SHARE,
     PRB_CONGESTED,
-    PRB_HELPER_MAX,
     THROUGHPUT_LOW_KBPS,
     USERS_HIGH,
     CellConfig,
     CellDay,
-    SiteIndex,
-    candidate_actions,
-    choose_action,
-    classify_cell,
     evidence,
-)
-from .v3_sim import (
-    COEFFICIENT_RANGES,
-    SIM_ACTIONS,
-    ActionOutcome,
-    Simulator,
-    action_blocker,
-    advise_qualifies,
-    advised_action,
-    compare_action,
-    run_ensemble,
 )
 
 DATABASE_LOST = (
@@ -150,13 +134,11 @@ def _rules() -> dict[str, Any]:
         "prb_congested": PRB_CONGESTED,
         "users_high": USERS_HIGH,
         "throughput_low_kbps": THROUGHPUT_LOW_KBPS,
-        "prb_helper_max": PRB_HELPER_MAX,
         "chronic_min_days": CHRONIC_MIN_DAYS,
         "p0_min_share": P0_MIN_SHARE,
         "p0_min_prb": P0_MIN_PRB,
         "actions": [
-            {"action_id": k, "family": v[0], "recovery_rate": v[1], "label": v[2]}
-            for k, v in ACTION_PRIORS.items()
+            {"action_id": k, "family": v[0], "label": v[1]} for k, v in ACTION_PRIORS.items()
         ],
     }
 
@@ -406,12 +388,10 @@ async def v3_recommendations(
                ST_X(g.geom) AS longitude, ST_Y(g.geom) AS latitude,
                c.priority, c.days_congested, c.days_observed, c.mean_prb_congested,
                c.lost_users_month, c.lost_gb_month, r.rank, r.action_id, r.family, r.label,
-               r.recovery_rate, r.feasibility, r.recovered_users_month, r.recovered_gb_month,
+               r.recovery_rate, r.recovered_users_month, r.recovered_gb_month,
                r.helper_cells, r.reason, r.exclusion, r.sim_target_days_before,
                r.sim_target_days_after, r.sim_net_users_month, r.sim_net_gb_month,
-               r.sim_newly_congested, r.advised_action_id, r.advised_label,
-               r.advised_family, r.advised_days_after, r.advised_net_users_month,
-               r.advised_p_solved, r.advised_newly_congested
+               r.sim_newly_congested, r.sim_params
         {base}
         ORDER BY r.rank NULLS LAST, c.lost_users_month DESC, r.cell_key
         LIMIT {int(limit)} OFFSET {int(offset)}
@@ -427,15 +407,13 @@ async def v3_recommendations(
     }
 
 
-def _supported(rec: dict[str, Any], technology: str | None = None) -> dict[str, Any]:
-    """Drop the simulated results of OPEX actions, which real data did not confirm, and say
-    how far it backs the action itself."""
-    if technology and rec.get("family") == "OPEX":
-        rec["evidence"] = evidence(rec["action_id"], technology)
-    if rec.get("family") == "OPEX":
-        rec.update({k: None for k in rec if k.startswith("sim_")})
-    if rec.get("advised_family") == "OPEX":
-        rec.update({k: None for k in rec if k.startswith("advised_")})
+def _supported(rec: dict[str, Any], technology: str) -> dict[str, Any]:
+    """Say how far real data backs the action, and read its setting."""
+    if "sim_params" in rec:
+        rec["setting"] = _json(rec.pop("sim_params")) or {}
+    if rec.get("action_id"):
+        away = (rec.get("setting") or {}).get("distance_m", 0.0)
+        rec["evidence"] = evidence(rec["action_id"], technology, away)
     return rec
 
 
@@ -509,7 +487,6 @@ async def v3_cell(request: Request, response: Response, cell_key: str) -> dict[s
         alts = recommendation.get("alternatives")
         alts = json.loads(alts) if isinstance(alts, str) else alts
         recommendation["alternatives"] = [_supported(a, cfg["technology"]) for a in alts or []]
-        recommendation["sim_params"] = _json(recommendation.get("sim_params"))
     congestion = None
     if cong is not None:
         congestion = dict(cong)
@@ -535,19 +512,16 @@ class SimulationRequest(BaseModel):
     tilt_delta_deg: float | None = Field(default=None, ge=-10, le=10)
     power_delta_db: float | None = Field(default=None, ge=-6, le=6)
     share: float | None = Field(default=None, ge=0, le=0.9)
-    ensemble: int = Field(default=16, ge=0, le=64)
 
 
 async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
-    """Cells and days around one cell: every site within 9 km, and what the engine needs.
+    """Cells and days around one cell: every site within 9 km, and what the simulators need.
 
-    In remote areas the closest sites are further than that. Without them the engine
-    would find no neighbour here, and not the action it recommended on the whole network.
-    So the sites that can be neighbours are always read, with the one closest to each, and
-    the closest sites of the same band, which the radio model needs.
+    In remote areas the closest sites are further than that, so the closest site and the
+    closest sites of the same band, which the radio model needs, are always read.
 
-    Only the days of the target's site and of its neighbour sites are read: no other cell
-    can help or be affected, and in a city their days took most of the time.
+    Only the days of the target's site and of the sites that the radio model can send users
+    to are read: in a city the days of every site took most of the time.
     """
     rows = await pool.fetch(
         """
@@ -561,22 +535,18 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
             SELECT s.site_id, s.geom, ST_DistanceSphere(s.geom, own.geom) AS m
             FROM sites s, own WHERE s.site_id <> own.site_id
         ), near AS (
-            SELECT site_id, geom FROM others ORDER BY m, site_id LIMIT $4
+            SELECT site_id FROM others ORDER BY m, site_id LIMIT 1
         ), same_band AS (
             SELECT o.site_id FROM others o WHERE EXISTS (
                 SELECT 1 FROM netvision_v3.cell_config g
                 JOIN netvision_v3.cell_config t USING (dataset_revision, technology, band)
                 WHERE t.dataset_revision = $1 AND t.cell_key = $2 AND g.site_id = o.site_id
-            ) ORDER BY o.m, o.site_id LIMIT $5
+            ) ORDER BY o.m, o.site_id LIMIT $4
         ), kept AS (
             SELECT site_id FROM own
             UNION SELECT site_id FROM others WHERE m <= $3
             UNION SELECT site_id FROM near
             UNION SELECT site_id FROM same_band
-            UNION SELECT c.site_id FROM near n CROSS JOIN LATERAL (
-                SELECT s.site_id FROM sites s WHERE s.site_id <> n.site_id
-                ORDER BY ST_DistanceSphere(s.geom, n.geom) LIMIT 1
-            ) c
         )
         SELECT g.cell_key, g.site_id, g.sector, g.technology, g.band, g.azimuth_deg,
                g.tilt_deg, g.height_m, g.power_dbm, g.max_power_dbm, g.bandwidth_mhz,
@@ -587,7 +557,6 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
         rev,
         cell_key,
         SIM_RADIUS_M,
-        NEIGHBOUR_MAX_SITES,
         MAX_SITES + 2,  # a margin: the two distances are not computed in the same way
     )
     configs = [
@@ -608,11 +577,11 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
         )
         for r in rows
     ]
-    site_id = next((c.site_id for c in configs if c.cell_key == cell_key), None)
-    if site_id is None:
+    target = next((c for c in configs if c.cell_key == cell_key), None)
+    if target is None:
         raise HTTPException(status_code=404, detail="Cellule inconnue.")
-    sites = await asyncio.to_thread(SiteIndex.build, configs)
-    near = {site_id, *(s for s, _ in sites.neighbours[site_id])}
+    # The sites that the radio model can send users to.
+    near = {target.site_id, *(s for _, s in Bands(configs).near(target))}
     keys = [c.cell_key for c in configs if c.site_id in near]
     day_rows = await pool.fetch(
         "SELECT cell_key, day, prb, throughput_kbps, users, traffic_gb, cqi, ta_p90_m, "
@@ -636,94 +605,67 @@ async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
         )
         for r in day_rows
     ]
-    return configs, days, sites
-
-
-def _candidates(configs, days, cell_key: str, sites: SiteIndex | None = None):
-    """The target's config, a simulator for its cluster, the engine's candidate actions,
-    their order, and whether the engine recommends an action for this cell at all."""
-    by_key = {c.cell_key: c for c in configs}
-    cfg = by_key[cell_key]
-    sites = sites or SiteIndex.build(configs)
-    sim = Simulator(configs, days, sites)
-    series = sorted((d for d in days if d.cell_key == cell_key), key=lambda d: d.day)
-    cong = classify_cell(cfg.technology, series)
-    by_site: dict[str, list[str]] = {}
-    for c in configs:
-        by_site.setdefault(c.site_id, []).append(c.cell_key)
-    days_by_cell: dict[str, dict[str, CellDay]] = {}
-    for d in days:
-        days_by_cell.setdefault(d.cell_key, {})[d.day] = d
-    if not cong.congested_days:
-        # Not congested: evaluate the action over every observed busy hour.
-        cong.congested_days = tuple(d.day for d in series)
-        cong.mean_prb_congested = max((d.prb or 0 for d in series), default=0)
-    found = candidate_actions(cfg, cong, by_key, by_site, days_by_cell, sites)
-    ranked = cong.chronic and cong.exclusion is None
-    return cfg, sim, {c.action_id: c for c in found}, choose_action(found, cfg.technology), ranked
+    return configs, days
 
 
 def _action_list(
     configs,
     days,
     cell_key: str,
-    compare: bool = False,
-    sites: SiteIndex | None = None,
+    recommended: list[dict[str, Any]],
     model_dir: str = "",
     is_synthetic: bool = False,
 ) -> list[dict[str, Any]]:
-    cfg, sim, candidates, (best, rest), ranked = _candidates(configs, days, cell_key, sites)
-    site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
-    ordered = [c.action_id for c in ([best] if best else []) + list(rest)]
-    ordered += [a for a in SIM_ACTIONS if a not in ordered]
+    """Every action, those of the recommendation engine first and in its order."""
+    cell = next(c for c in configs if c.cell_key == cell_key)
+    site_cells = [c for c in configs if c.site_id == cell.site_id]
+    found = {r["action_id"]: r for r in recommended}
     model = opex_model(model_dir, is_synthetic)
     kpis = dataset_inputs(configs, days, cell_key, is_synthetic)
-    outcomes: dict[str, ActionOutcome] = {}
     out = []
-    for action_id in ordered:
-        cand = candidates.get(action_id)
-        helpers = list(cand.helpers) if cand else []
-        blocked = action_blocker(cfg, site_cells, action_id, helpers if cand else None)
-        # The learned CAPEX actions predict PRB only, and the simulator's OPEX effects are not
-        # validated: neither has days or a chance to compare.
-        if compare and blocked is None and action_id not in (*LEARNED_ACTIONS, *OPEX_ACTIONS):
-            outcomes[action_id] = compare_action(sim, cell_key, action_id, helpers)
-        share = model.share_needed(cfg, action_id, kpis) if blocked is None else None
+    for action_id in [*found, *(a for a in ACTION_PRIORS if a not in found)]:
+        family, label = ACTION_PRIORS[action_id]
+        listed = found.get(action_id)
+        blocked = action_blocker(cell, site_cells, action_id)
+        share = model.share_needed(cell, action_id, kpis) if blocked is None else None
         out.append(
             {
                 "action_id": action_id,
-                "family": ACTION_PRIORS[action_id][0],
-                "label": ACTION_PRIORS[action_id][2],
-                "suggested": cand is not None,
-                "recommended": ranked and best is not None and action_id == best.action_id,
+                "family": family,
+                "label": label,
+                "suggested": listed is not None,
+                "recommended": bool(recommended) and listed is recommended[0],
                 "applicable": blocked is None,
-                "reason": blocked or (cand.reason if cand else None),
-                "helpers": helpers,
-                "evidence": (
-                    model.evidence(cfg, action_id, kpis) if action_id in OPEX_ACTIONS else None
-                ),
+                "reason": blocked or (listed["reason"] if listed else None),
+                "helpers": list(listed["helpers"]) if listed else [],
+                "setting": listed["setting"] if listed else {},
+                "evidence": model.evidence(cell, action_id, kpis),
                 "share_needed": asdict(share) if share else None,
-                "share_range": model.share_range(cfg, action_id, kpis) if not blocked else None,
+                "share_range": model.share_range(cell, action_id, kpis) if not blocked else None,
                 "antenna": (
-                    {"height_m": cfg.height_m, "tilt_deg": cfg.tilt_deg}
+                    {"height_m": cell.height_m, "tilt_deg": cell.tilt_deg}
                     if action_id == "downtilt"
                     else None
                 ),
-                "outcome": asdict(outcomes[action_id]) if action_id in outcomes else None,
             }
         )
-    winner = advised_action(outcomes) if ranked else None
-    # Only flag a winner that solves the cell cleanly; when every action falls
-    # short or saturates a neighbour, no action is put forward.
-    if winner is not None and not advise_qualifies(outcomes[winner]):
-        winner = None
-    # Never put a later CAPEX rung forward while an earlier, uncompared one applies.
-    usable = {i["action_id"] for i in out if i["applicable"]}
-    if winner == "add_sector" and usable & {"add_band", *OPEX_ACTIONS}:
-        winner = None
-    for item in out:
-        item["best_simulated"] = item["action_id"] == winner
     return out
+
+
+async def _recommended(pool: asyncpg.Pool, rev: str, cell_key: str) -> list[dict[str, Any]]:
+    """The recommendation of a cell, then its alternatives, as the engine stored them."""
+    row = await pool.fetchrow(
+        "SELECT action_id, reason, helper_cells AS helpers, sim_params, alternatives "
+        "FROM netvision_v3.recommendation "
+        "WHERE dataset_revision = $1 AND cell_key = $2 AND action_id IS NOT NULL",
+        rev,
+        cell_key,
+    )
+    if row is None:
+        return []
+    first = {**dict(row), "setting": _json(row["sim_params"]) or {}}
+    # A network loaded by an older version has no setting.
+    return [first, *({"setting": {}, **a} for a in _json(first.pop("alternatives")) or [])]
 
 
 def _run_simulation(
@@ -733,74 +675,54 @@ def _run_simulation(
     body: SimulationRequest,
     model_dir: str = "",
     is_synthetic: bool = False,
-    sites: SiteIndex | None = None,
+    facing: str | None = None,
 ) -> dict[str, Any]:
-    cfg, sim, candidates, _, ranked = _candidates(configs, days, cell_key, sites)
-    cand = candidates.get(body.action_id)
-    site_cells = [c for c in configs if c.site_id == cfg.site_id and c.cell_key != cell_key]
-    blocked = action_blocker(cfg, site_cells, body.action_id, cand.helpers if cand else None)
+    cell = next(c for c in configs if c.cell_key == cell_key)
+    site_cells = [c for c in configs if c.site_id == cell.site_id]
+    blocked = action_blocker(cell, site_cells, body.action_id)
     if blocked:
         raise HTTPException(status_code=422, detail=f"Action non applicable : {blocked}")
     if body.action_id in LEARNED_ACTIONS:
         try:
             predicted = capex_model(model_dir).predict(configs, cell_key, body.action_id)
-        except PredictionUnavailable as exc:
-            raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
-        return {"method": "learned", **asdict(predicted)}
-    if body.action_id in OPEX_ACTIONS:
-        try:
-            model = opex_model(model_dir, is_synthetic)
-            kpis = dataset_inputs(configs, days, cell_key, is_synthetic)
-            predicted = model.predict(
-                configs,
-                cell_key,
-                body.action_id,
-                body.share,
-                body.tilt_delta_deg,
-                kpis,
-                body.power_delta_db,
-                cand.helpers[0] if cand and cand.helpers else None,
-            )
-        except PredictionUnavailable as exc:
-            raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
-        backed = model.evidence(cfg, body.action_id, kpis)
-        return {"method": "learned", "evidence": backed, **asdict(predicted)}
-    spec = sim.default_spec(cell_key, body.action_id)
-    if body.share is not None:
-        spec.share = body.share
-    result = sim.simulate(cell_key, spec)
-    if not result.days:
-        raise HTTPException(status_code=422, detail="Aucune mesure pour cette cellule.")
-    # A chance of solving only means something for a cell that has the problem.
-    chronic = result.target_congested_before >= CHRONIC_MIN_DAYS
-    ensemble = (
-        run_ensemble(sim, cell_key, spec, runs=body.ensemble) if body.ensemble and chronic else None
-    )
-    payload = asdict(result)
-    payload["ensemble"] = asdict(ensemble) if ensemble else None
-    payload["coefficient_ranges"] = COEFFICIENT_RANGES
-    payload["cluster_cells"] = len(configs)
-    return payload
+            return {"method": "learned", "evidence": "validated", **_answer(predicted)}
+        except PredictionUnavailable:
+            pass  # the formulas below need no trained model
+    try:
+        model = opex_model(model_dir, is_synthetic)
+        kpis = dataset_inputs(configs, days, cell_key, is_synthetic)
+        predicted = model.predict(
+            configs,
+            cell_key,
+            body.action_id,
+            body.share,
+            body.tilt_delta_deg,
+            kpis,
+            body.power_delta_db,
+            facing,
+        )
+    except PredictionUnavailable as exc:
+        raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
+    backed = predicted.evidence or model.evidence(cell, body.action_id, kpis)
+    return {"method": "learned", "evidence": backed, **_answer(predicted)}
+
+
+def _answer(predicted: CapexPrediction) -> dict[str, Any]:
+    answer = asdict(predicted)
+    answer.pop("evidence")
+    return answer
 
 
 @router.get("/cells/{cell_key}/actions")
-async def v3_cell_actions(
-    request: Request,
-    response: Response,
-    cell_key: str,
-    compare: bool = Query(default=False),
-) -> dict[str, Any]:
-    """Every simulator action for the cell: engine order first, then the rest, with why not.
-
-    With ``compare=true`` each applicable action is also simulated with automatic
-    settings (small ensemble) and the best simulated one is flagged.
-    """
+async def v3_cell_actions(request: Request, response: Response, cell_key: str) -> dict[str, Any]:
+    """Every simulator action for the cell: engine order first, then the rest, with why not."""
     pool = await _pool(request)
     ds = await _active(pool)
-    configs, days, sites = await _local_network(pool, ds["dataset_revision"], cell_key)
+    configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
+    listed = await _recommended(pool, ds["dataset_revision"], cell_key)
     model_dir = request.app.state.settings.capex_model_dir
     actions = await asyncio.to_thread(
-        _action_list, configs, days, cell_key, compare, sites, model_dir, ds["is_synthetic"]
+        _action_list, configs, days, cell_key, listed, model_dir, ds["is_synthetic"]
     )
     _no_store(response)
     return {"dataset_revision": ds["dataset_revision"], "cell_key": cell_key, "actions": actions}
@@ -814,10 +736,13 @@ async def v3_simulate(
         raise HTTPException(status_code=422, detail="Action inconnue.")
     pool = await _pool(request)
     ds = await _active(pool)
-    configs, days, sites = await _local_network(pool, ds["dataset_revision"], cell_key)
+    configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
+    listed = await _recommended(pool, ds["dataset_revision"], cell_key)
+    tilted = (r["helpers"] for r in listed if r["action_id"] == body.action_id == "uptilt_facing")
+    facing = next((h[0] for h in tilted if h), None)
     model_dir = request.app.state.settings.capex_model_dir
     payload = await asyncio.to_thread(
-        _run_simulation, configs, days, cell_key, body, model_dir, ds["is_synthetic"], sites
+        _run_simulation, configs, days, cell_key, body, model_dir, ds["is_synthetic"], facing
     )
     _no_store(response)
     return {

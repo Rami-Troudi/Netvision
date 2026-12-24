@@ -1,4 +1,4 @@
-"""What measured data supports for the OPEX actions of a cell.
+"""The simulators: what each action does to the load of a cell, and what backs it.
 
 * Balancing between the bands of a 4G sector, and offload of a 4G cell to its
   neighbours: you give the share of the cell's users that leaves. Gradient boosted
@@ -13,7 +13,8 @@
   which has no fitted value. It is then returned as not validated.
   All were tested on areas left out, inside the limits that the folder gives. Outside
   them, or when the trees give an effect in the wrong direction, there is no number.
-  The load added to neighbour sites could not be predicted and is not given.
+  The load added to neighbour sites could not be tested: it is an estimate of the radio
+  model of ``antenna_model``, which finds where the users that leave go.
 * Balancing and offload in 4G without the trees: two load formulas without any fitted
   value. A cell that loses users is loaded while at least one user is active, and the
   number of active users is Poisson (M/G/infinity queue, Takacs, 1962): load =
@@ -23,6 +24,10 @@
   gives the users that stay, and the load formulas give the new PRB. Always a range,
   returned as not validated: no dated change was available to check it, and comparing
   real sectors could not confirm it. So the range always includes no change.
+* Added band, sector and site, when the learned CAPEX model is not installed: the users
+  spread over the bandwidths of the sector, or the radio model with the new cells. The
+  added band and the new site closer than 1.5 km did better than no change on real cases,
+  the others are not confirmed.
 * Balancing in 5G: the same formulas as in 4G and load in proportion to users, which
   give the two ends of a range. Never checked on real cases.
 
@@ -65,14 +70,23 @@ from typing import Any
 
 import numpy as np
 
-from .antenna_model import users_kept
+from .antenna_model import (
+    MOST_OFFSET_DB,
+    Bands,
+    Moves,
+    ServiceArea,
+    best_new_sector,
+    best_new_site,
+)
 from .capex_model import CapexCell, CapexPrediction, PredictionUnavailable, load_trees
 from .v3_engine import (
     ACTION_PRIORS,
+    BANDS_4G,
     TRIAL_POWER_DB,
     TRIAL_TILT_DEG,
     CellConfig,
     CellDay,
+    distance_m,
     evidence,
 )
 
@@ -113,6 +127,10 @@ FORMULA_4G: dict[str, Any] = {
 }
 """The same entries as the folder has for 4G, without errors and ranges."""
 ANTENNA_ACTIONS = ("downtilt", "tilt_power", "uptilt_facing")
+CAPEX_ACTIONS = tuple(a for a, prior in ACTION_PRIORS.items() if prior[0] == "CAPEX")
+NEW_BAND_MHZ = {"L800": 10.0, "L1800": 20.0, "L2100": 15.0, "L2600": 20.0}
+"""Usual bandwidth of an added 4G carrier."""
+RECEIVERS_SHOWN = 6
 MORE_POWER = (
     "Plus de puissance attire des utilisateurs : la charge de cette cellule monte. Pour la "
     "soulager, baissez la puissance."
@@ -202,9 +220,8 @@ def dataset_kpis(days: Iterable[CellDay]) -> Kpis:
 def dataset_inputs(
     configs: Sequence[CellConfig], days: Iterable[CellDay], target: str, synthetic: bool
 ) -> CellInputs:
-    """The inputs of a cell and of its site from the dataset itself."""
-    site = next(c.site_id for c in configs if c.cell_key == target)
-    cells = {c.cell_key: c for c in configs if c.site_id == site}
+    """The inputs of a cell, of its site and of the sites around it from the dataset itself."""
+    cells = {c.cell_key: c for c in configs}
     days = [d for d in days if d.cell_key in cells]
     kpis = dataset_kpis(days)
     kpis_4g = {k: v for k, v in kpis.items() if cells[k].technology == "4G"}
@@ -341,7 +358,12 @@ class OpexModel:
         formula = kpis.days is not None and self._missing.get("busy") == NOT_INSTALLED
         return FORMULA_4G if formula else None
 
-    def evidence(self, cell: CellConfig, action_id: str, dataset: CellInputs | None = None) -> str:
+    def evidence(
+        self,
+        cell: CellConfig,
+        action_id: str,
+        dataset: CellInputs | None = None,
+    ) -> str:
         """An action backed by real cases is only an estimate where a formula replaces the trees."""
         found = evidence(action_id, cell.technology)
         if found != "validated" or self._own(action_id, cell, dataset).days is None:
@@ -367,6 +389,8 @@ class OpexModel:
         if action_id in ANTENNA_ACTIONS:
             change = power_delta_db if action_id == "tilt_power" else tilt_delta_deg
             result = self._antenna(configs, cell, action_id, change, facing, kpis)
+        elif action_id in CAPEX_ACTIONS:
+            result = self._new_cells(configs, cell, action_id, kpis)
         elif cell.technology == "5G" and action_id == "interband_balancing":
             result = self._balancing_5g(configs, cell, share, kpis)
         elif cell.technology == "5G":
@@ -378,6 +402,8 @@ class OpexModel:
             result = method(cell, share, kpis)
             if not self._busy:
                 result = replace(result, validated=False)
+        if action_id == "neighbour_offload":
+            result = self._with_neighbours(result, configs, cell, share, kpis)
         if kpis.days is None:
             return result
         if result.error_points is not None:
@@ -500,43 +526,141 @@ class OpexModel:
                 raise PredictionUnavailable("indiquez un changement de puissance.")
             if change > room + 0.05:
                 raise PredictionUnavailable(f"la puissance peut monter de {room:.1f} dB au plus.")
-            changed = replace(cell, power_dbm=cell.power_dbm + change)
-            done = f"puissance {change:+g} dB"
             if change > 0:
                 warnings.append(MORE_POWER)
         else:
             change = TRIAL_TILT_DEG if change is None else change
-            name = "downtilt" if action_id == "downtilt" else "uptilt"
             if change <= 0:
+                name = "downtilt" if action_id == "downtilt" else "uptilt"
                 raise PredictionUnavailable(f"indiquez un {name} de plus de 0°.")
-            done = f"{name} de {change:g}°"
-            if action_id == "downtilt":
-                changed = replace(cell, tilt_deg=cell.tilt_deg + change)
-            else:
-                other = next((c for c in configs if c.cell_key == facing), None)
-                if other is None:
-                    raise PredictionUnavailable("aucune cellule en face.")
-                # Only the cell of that sector on the same band takes over these users.
-                sector = (other.site_id, other.sector, cell.technology, cell.band)
-                same = (c for c in configs if (c.site_id, c.sector, c.technology, c.band) == sector)
-                other = next(same, other)
-                changed = replace(other, tilt_deg=other.tilt_deg - change)
-                done += f" de {other.cell_key}"
-        ratios = users_kept(configs, cell, changed)
-        # Real sectors did not confirm it: having no effect stays possible.
-        ratios = (min(1.0, *ratios), max(1.0, *ratios))
+        area = ServiceArea(Bands(configs), cell)
+        if action_id == "tilt_power":
+            changed = replace(cell, power_dbm=cell.power_dbm + change)
+            done = f"puissance {change:+g} dB"
+        elif action_id == "downtilt":
+            changed = replace(cell, tilt_deg=cell.tilt_deg + change)
+            done = f"downtilt de {change:g}°"
+        else:
+            other = next((c for c in configs if c.cell_key == facing), None)
+            other = other or next(iter(area.facing()), None)
+            if other is None:
+                raise PredictionUnavailable("aucune cellule en face.")
+            # Only the cell of that sector on the same band takes over these users.
+            sector = (other.site_id, other.sector, cell.technology, cell.band)
+            same = (c for c in configs if (c.site_id, c.sector, c.technology, c.band) == sector)
+            other = next(same, other)
+            changed = replace(other, tilt_deg=other.tilt_deg - change)
+            done = f"uptilt de {change:g}° de {other.cell_key}"
+        moves = no_change_too(area.changed(changed))
         if cell.technology == "5G":
             warnings.append(FIXED_BEAM)
+        return self._from_moves(action_id, cell, before, moves, configs, kpis, done, warnings)
+
+    def _new_cells(
+        self, configs: Sequence[CellConfig], cell: CellConfig, action_id: str, kpis: CellInputs
+    ) -> CapexPrediction:
+        """An added band, sector or site, from the radio model and the bandwidths."""
+        before = self._load_before(cell, kpis)
+        site = [c for c in configs if c.site_id == cell.site_id]
+        if action_id == "add_band":
+            added = new_band(cell, site) if cell.technology == "4G" else None
+            if added is None:
+                raise PredictionUnavailable("aucune bande 4G à ajouter.")
+            band, width, moves = added
+            done = f"nouvelle porteuse {band} ({width:.0f} MHz) sur le secteur"
+            return self._from_moves(action_id, cell, before, moves, configs, kpis, done, [])
+        area = ServiceArea(Bands(configs), cell)
+        if action_id == "add_sector":
+            sector, moves = best_new_sector(area, [c.azimuth_deg for c in site])
+            moves, done = no_change_too(moves), f"nouveau secteur à {sector.azimuth_deg:.0f}°"
+        else:
+            here = (cell.longitude, cell.latitude)
+            away = {c.site_id: (c.longitude, c.latitude) for c in configs}
+            away.pop(cell.site_id)
+            nearest = min(distance_m(*here, *there) for there in away.values())
+            distance, moves = best_new_site(area, nearest)
+            backed = evidence(action_id, cell.technology, distance)
+            moves = no_change_too(moves) if backed == "physics" else moves
+            done = f"nouveau site à {distance:.0f} m devant la cellule"
+            result = self._from_moves(action_id, cell, before, moves, configs, kpis, done, [])
+            return replace(result, evidence=backed)
+        return self._from_moves(action_id, cell, before, moves, configs, kpis, done, [])
+
+    def _from_moves(
+        self,
+        action_id: str,
+        cell: CellConfig,
+        before: float,
+        moves: Moves,
+        configs: Sequence[CellConfig],
+        kpis: CellInputs,
+        done: str,
+        warnings: list[str],
+    ) -> CapexPrediction:
+        receivers, full = self._receivers(cell, moves, configs, kpis)
         return CapexPrediction(
             action_id,
             cell.cell_key,
-            [_estimated(cell, before, ratios)],
+            [_estimated(cell, before, moves.kept), *receivers],
             None,
             [done],
             validated=False,
-            warnings=warnings,
+            warnings=[*warnings, *full],
             busy_hour=True,
         )
+
+    @staticmethod
+    def _receivers(
+        cell: CellConfig, moves: Moves, configs: Sequence[CellConfig], kpis: CellInputs
+    ) -> tuple[list[CapexCell], list[str]]:
+        """The cells that take the users and their loads, and a warning for each that fills up."""
+        table = kpis.cells_5g if cell.technology == "5G" else kpis.cells_4g
+        users = table.get(cell.cell_key, {}).get("usr0", math.nan)
+        by_key = {c.cell_key: c for c in configs}
+        found, full = [], []
+        for key, shares in moves.to.items():
+            kpi = table.get(key)
+            if key not in by_key or kpi is None or math.isnan(kpi["prb0"]):
+                continue
+            ratios = [receiver_ratio(share, users, kpi["usr0"]) for share in shares]
+            if None in ratios:
+                continue
+            after = _estimated(by_key[key], kpi["prb0"], ratios, "neighbour")
+            if after.prb_after_range[1] - after.prb_before < 0.1:
+                continue
+            found.append(after)
+            if after.prb_before <= HIGH_PRB < sum(after.prb_after_range) / 2:
+                full.append(f"{key} passerait au-dessus de {HIGH_PRB:.0f} % de PRB.")
+        found.sort(key=lambda c: (c.prb_before - c.prb_after_range[1], c.cell_key))
+        return found[:RECEIVERS_SHOWN], full
+
+    def _with_neighbours(
+        self,
+        result: CapexPrediction,
+        configs: Sequence[CellConfig],
+        cell: CellConfig,
+        share: float,
+        kpis: CellInputs,
+    ) -> CapexPrediction:
+        """An offload with the neighbours that the radio model sends the users to."""
+        try:
+            offset, moves = ServiceArea(Bands(configs), cell).offset_for(share)
+        except PredictionUnavailable:
+            return result
+        reached = 1 - sum(moves.kept) / 2
+        warnings = list(result.warnings)
+        if reached < share - 0.02:
+            warnings.append(
+                f"Avec {MOST_OFFSET_DB:.0f} dB de décalage, le modèle radio ne déplace "
+                f"qu’environ {100 * reached:.0f} % des utilisateurs."
+            )
+        # The share asked for leaves the cell, even past what the offset reaches.
+        scale = share / reached if reached > 0 else 0.0
+        moves = Moves(moves.kept, {k: (a * scale, b * scale) for k, (a, b) in moves.to.items()})
+        receivers, full = self._receivers(cell, moves, configs, kpis)
+        notes = [*result.notes, f"décalage d’environ {offset:.1f} dB vers les voisines"]
+        cells = [*result.cells, *receivers]
+        return replace(result, cells=cells, notes=notes, warnings=[*warnings, *full])
 
     def _balancing_5g(
         self,
@@ -828,24 +952,62 @@ def _formula_change(prb: float, p: float, ratio: float) -> float:
     return 100 * active / (1 + active) - prb
 
 
-def _formula_loads(technology: str, prb: float, ratio: float) -> list[float]:
-    """PRB when the users are multiplied by ratio. In 5G no formula is known to be the right
-    one, so load in proportion to users is given too."""
-    if ratio == 1 or prb <= 0:
+def _formula_loads(technology: str, prb: Any, ratio: float) -> list[Any]:
+    """PRB when the users are multiplied by ratio; ``prb`` is a number or an array of days.
+    In 5G no formula is known to be the right one, so load in proportion to users is given too."""
+    if ratio == 1:
         return [prb]
-    loads = [prb + _formula_change(prb, min(max(prb / 100, 0.001), 0.995), ratio)]
-    return [*loads, min(100.0, prb * ratio)] if technology == "5G" else loads
+    loads = [prb + _formula_change(prb, np.clip(np.divide(prb, 100), 0.001, 0.995), ratio)]
+    return [*loads, np.minimum(100.0, prb * ratio)] if technology == "5G" else loads
 
 
-def _estimated(cell: CellConfig, before: float, ratios: Iterable[float]) -> CapexCell:
+def simulated_loads(technology: str, prb: Any, ratios: Iterable[float]) -> tuple[Any, Any]:
+    """Lowest and highest PRB that the formulas give for these changes of users."""
+    loads = [load for ratio in ratios for load in _formula_loads(technology, prb, ratio)]
+    return np.minimum.reduce(loads), np.maximum.reduce(loads)
+
+
+def receiver_ratio(share: float, users: float, own: float) -> float | None:
+    """Users after / before of a cell with ``own`` users that takes a share of ``users``."""
+    if math.isnan(users) or math.isnan(own):
+        return None
+    return 1 + share * users / max(own, MIN_ACTIVE)
+
+
+def no_change_too(moves: Moves) -> Moves:
+    """Real cases did not confirm this effect: having none stays possible."""
+    kept = (min(1.0, *moves.kept), max(1.0, *moves.kept))
+    return Moves(kept, {k: (0.0, high) for k, (_, high) in moves.to.items()})
+
+
+def new_band(cell: CellConfig, site_cells: Iterable[CellConfig]) -> tuple[str, float, Moves] | None:
+    """The next 4G band for a sector, its bandwidth and the users that stay on the cell.
+
+    At best the users spread over the bands of the sector in proportion to their bandwidth.
+    On real added bands the relief was about halfway between that and none, so no change is
+    the other end of the range.
+    """
+    same = [c for c in site_cells if c.technology == "4G"]
+    band = next((b for b in BANDS_4G if b not in {cell.band, *(c.band for c in same)}), None)
+    if band is None:
+        return None
+    width = NEW_BAND_MHZ[band]
+    now = {c.band: c.bandwidth_mhz for c in same if c.sector == cell.sector}
+    now[cell.band] = cell.bandwidth_mhz
+    kept = sum(now.values()) / (sum(now.values()) + width)
+    return band, width, Moves((kept, 1.0), {})
+
+
+def _estimated(
+    cell: CellConfig, before: float, ratios: Iterable[float], role: str = "target"
+) -> CapexCell:
     """The range of PRB that the formulas give for these changes of users."""
-    loads = [load for x in ratios for load in _formula_loads(cell.technology, before, x)]
-    ends = (_percent(min(loads)), _percent(max(loads)))
-    return CapexCell(cell.cell_key, "target", round(before, 1), None, ends)
+    low, high = simulated_loads(cell.technology, before, ratios)
+    return CapexCell(cell.cell_key, role, round(before, 1), None, (_percent(low), _percent(high)))
 
 
 def _percent(value: float) -> float:
-    return round(min(100.0, max(0.0, value)), 1)
+    return round(float(min(100.0, max(0.0, value))), 1)
 
 
 def _entry(entries: dict[str, Any], name: str) -> dict[str, Any]:

@@ -44,7 +44,7 @@ export const CONFIG = {
         NO_DATA: '#999999',
         CQI_POOR: '#7A4FB5'
     },
-    CHART: { TEXT: '#000000', GRID: '#DDDDDD', BEFORE: '#999999', AFTER: '#FF7900', SERIES: '#085EBD' }
+    CHART: { TEXT: '#000000', GRID: '#DDDDDD', SERIES: '#085EBD' }
 };
 
 export const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

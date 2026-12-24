@@ -31,7 +31,7 @@ Without more setup, some things are missing:
 
 - Satellite basemap: set `ARCGIS_ACCESS_TOKEN` in `.env`.
 - Plan basemap: it needs access to tiles.openfreemap.org.
-- Predictions: they need the private model folder, see below.
+- The trained models: they need a private folder, see [What is predicted](#what-is-predicted). Without it, published formulas answer.
 - 3D buildings: they are not in the map data, see [Data](#data).
 
 | Address (this computer only) | Service |
@@ -61,22 +61,36 @@ pnpm --filter @smart-capex/web dev --port 5174
 
 ## What is predicted
 
-In the action simulator, "add band" (L800, L1800 or L2100) and "new site" (neighbours closer than 1.5 km) are predicted by a LightGBM model learned from measured before/after cases, see `apps/api/smart_capex_api/capex_model.py`. It gives the change in monthly average PRB only. The trained model and its cell KPIs are confidential and are not in this repository: put them in the private folder named by `CAPEX_MODEL_DIR` (default `data/local/capex_model`). Without them these two actions show no prediction. "Add sector" still uses the analytical simulator, which has not been validated on real changes.
+Every action of the simulator gives a result without any private file. What it rests on is written next to it.
 
-OPEX actions show only what real data supports, see `apps/api/smart_capex_api/opex_model.py`:
+| Action | Where the users go | What backs it |
+| --- | --- | --- |
+| Load rebalancing | The share you enter goes to the other bands of the sector, in proportion to their users | 4G: tested on real cases with the private model. Without it, and in 5G: published formulas |
+| Neighbor offload | The share you enter goes to the neighbors that a cell offset (3GPP TS 36.331, 6 dB at most) would reach | Load of the cell: as above, also in 5G. Loads of the neighbors: physical estimate |
+| Uptilt of the facing cell, downtilt, power | Radio model, before and after the change | Physical estimate, not validated |
+| Add band | At best the users spread over the bands of the sector by bandwidth, at worst nothing changes | Better than no change on real cases, not precise for one cell |
+| New site | Radio model, with the site placed in front of the cell | As for a new band when closer than 1.5 km in 4G, else not validated |
+| Add sector | Radio model, with the best direction | Physical estimate, not validated |
 
-- Load rebalancing between the bands of a 4G sector, and neighbor offload in 4G, use LightGBM trees with linear leaves learned from lasting shifts of users, on top of a queueing formula. You enter the share of the cell's users that leaves. It gives the new busy-hour PRB of that cell and, for rebalancing, of the other bands of the sector. For offload it also gives the throughput and active users of the cell.
-- Neighbor offload in 5G uses trees of the same kind, for PRB and throughput. Rebalancing in 5G shows a range from two published load formulas, not validated.
-- Shares outside the real cases are refused. There is no number either when the model finds an effect in the wrong direction, when a receiving band is already above 80 % PRB, or when its extra users are too few to predict.
+- The radio model is in `apps/api/smart_capex_api/antenna_model.py`: 3GPP path loss (TR 36.942) and antenna pattern (TR 36.942 and TR 36.814), flat ground, no fitted value. It finds the area where each cell is the strongest before and after the action. It needs three neighbor sites on the same band. The result is a range that covers two ways of spreading the users.
+- The loads then come from published formulas, for the cell and for each cell that receives users: an M/G/∞ queue when users leave, processor sharing when users arrive, and in 5G also a load in proportion to the users.
+- When no real case confirms an effect, the range includes no change.
+- With the private model, "add band" (L800, L1800 or L2100) and "new site" (closer than 1.5 km) use trees learned from real before/after cases, see `capex_model.py`. They give the monthly average load. Rebalancing and offload also use trees, see `opex_model.py`: shares outside the real cases are refused, and so is an effect in the wrong direction.
 - For a 4G cell above 80 % PRB, the simulator first fills in the share of users that must leave to go below 80 %. It is a need, not the effect of a setting.
-- The load added to neighbor sites and the congested days are not predicted.
-- Tilt, power and uptilt of the facing site come from a radio model, see `apps/api/smart_capex_api/antenna_model.py`: 3GPP path loss (TR 36.942) and antenna pattern (TR 36.942 and TR 36.814), flat ground, no fitted value. It finds the area where the cell is the strongest before and after the change, then the load formulas below give the new PRB. The result is always a range and is shown as a physical estimate, not validated. It needs three neighbor sites on the same band.
-- Real sectors could not confirm these effects, so every range includes no change. Only a dated change, compared with cells that were not touched, can prove them.
-- A downtilt or a lower power is recommended only for a cell that reaches beyond its neighbors, and when the radio model finds fewer users on it. More power attracts users and adds load; the page says so.
-- Next to a downtilt come the share of users that must leave a cell above 80 % PRB, and the distance where the center of the beam reaches the ground before and after, from geometry alone (flat ground).
-- Recommendations put the OPEX actions that real data backs first, then those marked "effect not confirmed". A network imported before this order keeps the old one until it is imported again.
 
-These models are confidential too and are read from the same private folder, which then also holds `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
+### Recommendations
+
+The engine is in `apps/api/smart_capex_api/recommender.py`. For each cell congested on 5 days or more, it simulates every possible action with several settings, day by day, with the formulas above. It keeps the smallest setting that solves the cell without overloading another one. Then it orders the actions:
+
+1. those that solve the cell, before those that may solve it or only help, and last those that overload another cell;
+2. OPEX before CAPEX;
+3. the best backed by real cases first; for CAPEX, new band, then new sector, then new site.
+
+A cell is solved when fewer than 5 days stay above 80 % PRB. Only the load is simulated, not the throughput. A downtilt or a lower power is only tried on a cell that reaches beyond its neighbors. The days left and the users recovered are estimates. A network loaded by an older version keeps its recommendations until it is imported again.
+
+### The private model
+
+The trained models and their KPIs are confidential and are not in this repository. Put them in the private folder named by `CAPEX_MODEL_DIR` (default `data/local/capex_model`). For rebalancing and offload it also holds `busy_cells_4g.csv`, `busy_bands_4g.csv`, `busy_cells_5g.csv`, an `opex` entry in `model.json` and the tree files that this entry names.
 
 With a synthetic dataset, none of these CSV files is needed or read. The KPIs of a cell are its means over the days of the dataset, one busy hour a day, and the result says that they are synthetic:
 

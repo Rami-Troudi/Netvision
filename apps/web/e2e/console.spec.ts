@@ -147,13 +147,13 @@ test("the worklist ranks, filters, exports and opens a cell", async ({ page }) =
   await cells.click();
   await expect(page.locator("#worklist-modal")).toBeHidden();
   await expect(page.locator("#cell-select")).toHaveValue(NEW_BAND);
-  await expect(page.locator("#reco-list")).toContainText("Band missing on the site: L800");
+  await expect(page.locator("#reco-list")).toContainText("New carrier L800 (10 MHz) on the sector");
 });
 
 test("a recommendation is simulated and its result shown", async ({ page }) => {
   await open(page);
   await pick(page, BALANCED);
-  await expect(page.locator("#reco-list")).toContainText("1 other band of this sector below 70% PRB");
+  await expect(page.locator("#reco-list")).toContainText("Move 32% of the users to the other bands of this sector");
   await page.getByRole("button", { name: "Simulate this action" }).click();
   const result = page.locator("#action-result");
   await expect(result).toContainText("Busy-hour load falls by 20.0 points.");
@@ -168,12 +168,17 @@ test("an action that real data did not confirm shows a physical estimate, marked
   await pick(page, CELL_5G);
   await expect(page.locator("#cell-suggestion")).toContainText("Estimate, effect not confirmed");
   await expect(page.locator("#reco-list")).toContainText("Estimate, effect not confirmed");
+  await expect(page.locator("#reco-list")).toContainText("1 → 0 (0 to 1)");
+  const sent = page.waitForRequest(/\/simulate$/);
   await page.getByRole("button", { name: "Simulate this action" }).click();
+  expect((await sent).postDataJSON()).toEqual({ action_id: "tilt_power", power_delta_db: -4 }); // The setting that the engine kept.
   const result = page.locator("#action-result");
   await expect(result).toContainText("Physical estimate, not validated.");
-  await expect(result).toContainText("Load: 92.0% to 97.0%");
-  await expect(result).toContainText("Busy-hour load may rise by up to 5.0 points.");
-  await expect(result).toContainText("To relieve it, lower the power.");
+  await expect(result).toContainText("Load: 74.0% to 92.0%");
+  await expect(result).toContainText("Busy-hour load may fall by up to 18.0 points.");
+  await expect(result).toContainText("In 5G, the radio model assumes one fixed beam.");
+  await expect(result).toContainText("Simulated: power -4 dB.");
+  await expect(result).toContainText(/DEMO-C-S1-L800\s*\+?0(\.0)? to \+4/);
   await expect(result).toContainText("Real sectors did not confirm this effect");
 });
 
@@ -238,7 +243,7 @@ test("a share typed for one cell is not kept for the next one", async ({ page })
 test("the share simulated stays in the box when the list of actions arrives late", async ({ page }) => {
   let release = () => {};
   const late = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(/\/actions\?/, async (route) => { await late; await route.fallback(); });
+  await page.route(/\/actions$/, async (route) => { await late; await route.fallback(); });
   await open(page);
   await pick(page, BALANCED);
   await page.getByRole("button", { name: "Simulate this action" }).click();
@@ -333,7 +338,7 @@ test("the page speaks French and remembers it", async ({ page }) => {
   await expect(page.locator("#btn-import")).toHaveText("Importer des données");
   await pick(page, BALANCED);
   await expect(page.locator("#cell-history")).toContainText("3 sur 3 jours congestionnés");
-  await expect(page.locator("#reco-list")).toContainText("sous 70 % PRB");
+  await expect(page.locator("#reco-list")).toContainText("32 % des utilisateurs vers");
 });
 
 test("files are checked, a question is answered and the network opens", async ({ page }) => {

@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
-from smart_capex_api.v3_engine import recommend  # noqa: E402
+from smart_capex_api.recommender import recommend  # noqa: E402
 from smart_capex_api.v3_io import read_cell_days, read_cells  # noqa: E402
 
 

@@ -27,16 +27,11 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--data", default=str(ROOT / "data" / "local" / "v3_synthetic"))
     p.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
-    p.add_argument(
-        "--advise",
-        action="store_true",
-        help="also simulate every applicable action per cell and store the best (slow: minutes)",
-    )
     args = p.parse_args()
     if not args.database_url:
         p.error("--database-url or DATABASE_URL is required")
     try:
-        summary = asyncio.run(load(Path(args.data), args.database_url, args.advise))
+        summary = asyncio.run(load(Path(args.data), args.database_url))
     except EmptyNetwork as exc:
         sys.exit(str(exc))
     print(json.dumps(summary, indent=2))

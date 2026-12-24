@@ -441,7 +441,7 @@ def test_dataset_is_what_the_loader_reads(box, tmp_path):
     _, data = prepared(box, tmp_path)
     with gzip.open(data / "cell_day.csv.gz", "rt") as fh:
         assert len(fh.readlines()) == 1 + 3
-    from smart_capex_api.v3_engine import recommend
+    from smart_capex_api.recommender import recommend
 
     congestion, _ = recommend(
         read_cells(data / "cells.csv"), read_cell_days(data / "cell_day.csv.gz")

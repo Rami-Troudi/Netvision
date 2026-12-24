@@ -28,23 +28,10 @@ export interface V3Summary {
   by_technology: Array<{ technology: string; cells: number; chronic: number }>;
   actions: V3ActionSummary[];
   excluded: Record<string, number>;
-  engine?: {
-    simulation?: {
-      runs: number;
-      days_solved: number;
-      days_converged: number;
-      max_iterations: number;
-      max_residual: number;
-      solved: number;
-      creates_new_congestion: number;
-    };
-    validation?: V3Validation;
-  };
   rules: {
     prb_congested: number;
     users_high: number;
     throughput_low_kbps: Record<string, number>;
-    prb_helper_max: number;
     chronic_min_days: number;
   };
 }
@@ -72,7 +59,6 @@ export interface V3Recommendation {
   family: V3Family | null;
   label: string | null;
   recovery_rate: number | null;
-  feasibility: number | null;
   recovered_users_month: number | null;
   recovered_gb_month: number | null;
   helper_cells: string[];
@@ -83,14 +69,18 @@ export interface V3Recommendation {
   sim_net_users_month?: number | null;
   sim_net_gb_month?: number | null;
   sim_newly_congested?: string[];
-  /** Best action once every applicable one is simulated (may differ from the rules). */
-  advised_action_id?: string | null;
-  advised_label?: string | null;
-  advised_family?: V3Family | null;
-  advised_days_after?: number | null;
-  advised_net_users_month?: number | null;
-  advised_p_solved?: number | null;
-  advised_newly_congested?: string[];
+  /** What to enter in the simulator to find the engine's result again. */
+  setting?: V3Setting;
+  evidence?: "validated" | "estimate" | "physics";
+}
+
+/** The setting that the engine kept, with the days left congested at the two ends of the range. */
+export interface V3Setting {
+  share?: number;
+  tilt_delta_deg?: number;
+  power_delta_db?: number;
+  distance_m?: number;
+  days_after_range?: [number, number] | null;
 }
 
 export interface V3Alternative {
@@ -98,11 +88,16 @@ export interface V3Alternative {
   family: V3Family;
   label: string;
   recovery_rate: number | null;
-  feasibility: number;
   recovered_users_month: number | null;
   recovered_gb_month: number | null;
   helpers: string[];
   reason: string;
+  setting?: Omit<V3Setting, "days_after_range">;
+  evidence?: "validated" | "estimate" | "physics";
+  days_before?: number | null;
+  days_after?: number | null;
+  days_after_range?: [number, number] | null;
+  overloads?: string[];
 }
 
 export interface V3CellConfig {
@@ -154,7 +149,6 @@ export interface V3CellDetail {
   } | null;
   recommendation: (Omit<V3Recommendation, "site_id" | "site_name" | "governorate_name" | "delegation_name" | "sector" | "technology" | "band" | "azimuth_deg" | "longitude" | "latitude" | "priority" | "days_congested" | "days_observed" | "mean_prb_congested" | "lost_users_month" | "lost_gb_month"> & {
     alternatives: V3Alternative[];
-    sim_params?: Record<string, number> | null;
   }) | null;
   helpers: V3HelperCell[];
   site_cells: Array<{
@@ -183,87 +177,14 @@ export function siteOfCell(cellKey: string): string {
   return cellKey.replace(/-S\d+-[A-Z0-9]+$/, "");
 }
 
-export interface V3ValidationAction {
-  cases: number;
-  converged_share: number;
-  max_iterations: number;
-  prb_mae_target: number;
-  prb_mae_helpers: number | null;
-  congested_days_mae: number;
-  solved_predicted_share: number;
-  solved_agreement: number;
-  net_users_mae: number;
-  net_users_mean_true: number;
-  net_users_mean_predicted: number;
-}
-
-export interface V3Validation {
-  method: string;
-  cases: number;
-  converged_share: number | null;
-  solved_agreement: number | null;
-  prb_mae_target: number;
-  actions: Record<string, V3ValidationAction>;
-}
-
 export interface V3SimRequest {
   action_id: string;
   tilt_delta_deg?: number | null;
   power_delta_db?: number | null;
   share?: number | null;
-  ensemble?: number;
 }
 
-export interface V3SimCell {
-  cell_key: string;
-  role: "target" | "helper" | "new" | "neighbour";
-  prb_before: Array<number | null>;
-  prb_after: Array<number | null>;
-  throughput_before: Array<number | null>;
-  throughput_after: Array<number | null>;
-  congested_before: number;
-  congested_after: number;
-  lost_users_before: number;
-  lost_users_after: number;
-  lost_gb_before: number;
-  lost_gb_after: number;
-}
-
-export interface V3SimResult {
-  action_id: string;
-  target: string;
-  params: Record<string, number>;
-  days: string[];
-  cells: V3SimCell[];
-  converged_days: number;
-  max_iterations: number;
-  max_residual: number;
-  net_users_recovered_month: number;
-  net_gb_recovered_month: number;
-  target_congested_before: number;
-  target_congested_after: number;
-  helpers_newly_congested: string[];
-  notes: string[];
-  cluster_cells: number;
-  is_synthetic: boolean;
-  ensemble: {
-    runs: number;
-    p_solved: number;
-    net_users_p10: number;
-    net_users_p50: number;
-    net_users_p90: number;
-    target_days_after_p10: number;
-    target_days_after_p90: number;
-    target_prb_after_p10: number;
-    target_prb_after_p90: number;
-    all_converged: boolean;
-  } | null;
-}
-
-/**
- * Added 4G carrier, new site, balancing between bands and downtilt: the change of
- * the monthly average PRB. It gives no congested days, throughput or chance of solving.
- */
+/** The change of load that a simulated action gives to the cell and to those around it. */
 export interface V3LearnedResult {
   method: "learned";
   action_id: string;
@@ -285,7 +206,7 @@ export interface V3LearnedResult {
   helper_error_points?: number | null;
   /** False without a measured error: a radio model, or a formula when the model is not on the server. */
   validated?: boolean;
-  /** What backs an OPEX result, see NvAction. */
+  /** What backs the result, see NvAction. */
   evidence?: "validated" | "estimate" | "physics";
   notes: string[];
   /** Why this result deserves extra care. */
@@ -298,19 +219,15 @@ export interface V3LearnedResult {
   is_synthetic: boolean;
 }
 
-export function isLearned(res: V3SimResult | V3LearnedResult): res is V3LearnedResult {
-  return "method" in res && res.method === "learned";
-}
-
 /** Which parameter each action exposes in the simulator, with its range and default. */
-export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; auto?: boolean; fallback: number } | null> = {
+export const V3_SIM_PARAMS: Record<string, { key: "tilt_delta_deg" | "power_delta_db" | "share"; label: string; min: number; max: number; step: number; unit: string; fallback: number } | null> = {
   interband_balancing: { key: "share", label: "Utilisateurs déplacés", min: 0.1, max: 0.7, step: 0.01, unit: "%", fallback: 0.4 },
   neighbour_offload: { key: "share", label: "Utilisateurs qui partent", min: 0.1, max: 0.7, step: 0.01, unit: "%", fallback: 0.2 },
   uptilt_facing: { key: "tilt_delta_deg", label: "Uptilt de la cellule en face", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },
   downtilt: { key: "tilt_delta_deg", label: "Downtilt", min: 0.5, max: 6, step: 0.5, unit: "°", fallback: 2 },
-  tilt_power: { key: "power_delta_db", label: "Puissance", min: -3, max: 6, step: 0.5, unit: "dB", fallback: -3 },
+  tilt_power: { key: "power_delta_db", label: "Puissance", min: -6, max: 6, step: 0.5, unit: "dB", fallback: -3 },
   add_band: null,
-  add_sector: { key: "share", label: "Charge reprise par le secteur", min: 0.2, max: 0.6, step: 0.05, unit: "%", auto: true, fallback: 0.4 },
+  add_sector: null,
   new_site: null,
 };
 
@@ -322,7 +239,7 @@ export function simParam(actionId: string, shareRange?: [number, number] | null)
   return { ...param, min, max, fallback: Math.min(max, Math.max(min, param.fallback)) };
 }
 
-export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3SimRequest, signal?: AbortSignal): Promise<V3SimResult | V3LearnedResult> {
+export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3SimRequest, signal?: AbortSignal): Promise<V3LearnedResult> {
   const res = await fetch(`${apiUrl}/v1/v3/cells/${encodeURIComponent(cellKey)}/simulate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -333,5 +250,5 @@ export async function runV3Simulation(apiUrl: string, cellKey: string, body: V3S
     const detail = (await res.json().catch(() => null))?.detail;
     throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
   }
-  return (await res.json()) as V3SimResult | V3LearnedResult;
+  return (await res.json()) as V3LearnedResult;
 }

@@ -5,7 +5,7 @@ import { count, plural, t } from '../text';
 import { computeSiteLiveStats } from './features';
 import { formatNumber, formatPercent } from './format';
 import { toggleMapFullscreen, updateSelection } from './map';
-import { renderActionPanel } from './simulator';
+import { buildActionParamsUI, renderActionPanel } from './simulator';
 import { reducedMotion, state } from './state';
 
 const sectorName = (id) => String(id || '').toUpperCase();
@@ -85,7 +85,7 @@ export function renderSuggestion(card, note = '') {
         h('strong', {}, card.title),
         h('p', {}, card.reason),
         card.evidence === 'physics' ? h('p', { class: 'cell-suggestion-note' }, t('Estimate, effect not confirmed')) : '',
-        h('button', { type: 'button', class: 'btn-primary', id: 'cell-simulate', onclick: () => openSimulator(card.actionId) }, t('Open the simulator')),
+        h('button', { type: 'button', class: 'btn-primary', id: 'cell-simulate', onclick: () => openSimulator(card.actionId, card.setting) }, t('Open the simulator')),
     );
 }
 
@@ -99,12 +99,13 @@ export function showSection(id) {
 }
 
 /** Ready to run, but not run: the person may want to change the setting first. */
-function openSimulator(actionId) {
+function openSimulator(actionId, setting) {
     const select = document.getElementById('action-select');
     if (select && select.value !== actionId) {
         select.value = actionId;
         select.dispatchEvent(new Event('change'));
     }
+    buildActionParamsUI(actionId, setting);
     showSection('action-panel');
     select?.focus({ preventScroll: true });
 }

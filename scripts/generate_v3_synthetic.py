@@ -27,6 +27,8 @@ import math
 import random
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,12 +36,16 @@ sys.path.insert(0, str(ROOT / "apps" / "api"))
 
 from made_up_sites import made_up_sites  # noqa: E402
 from smart_capex_api.v3_engine import (  # noqa: E402
-    BEAM_HALF_ANGLE,
-    SiteIndex,
+    CellConfig,
     angle_diff,
     bearing_deg,
+    distance_m,
 )
 
+BEAM_HALF_ANGLE = 60.0
+NEIGHBOUR_MAX_SITES = 6
+NEIGHBOUR_RADIUS_FACTOR = 2.5
+NEIGHBOUR_RADIUS_MIN_M = 1_500.0
 GENERATOR_REVISION = "netvision-v3-synthetic-1"
 SITES_CSV = ROOT / "data" / "mock" / "current_network" / "tunisia_sites_v2.csv"
 
@@ -127,6 +133,52 @@ MIN_PLANTED_DAYS = 6
 """A planted cell is congested on at least this many days, more than the chronic limit."""
 OPEX_4G = ("L800", "L1800", "L2100", "L2600")
 
+
+
+@dataclass
+class SiteIndex:
+    """Site positions, nearest-site distances and neighbour lists."""
+
+    positions: dict[str, tuple[float, float]]
+    neighbours: dict[str, list[tuple[str, float]]]
+    nearest_m: dict[str, float]
+
+    @classmethod
+    def build(cls, cells: Iterable[CellConfig]) -> SiteIndex:
+        positions: dict[str, tuple[float, float]] = {}
+        for cell in cells:
+            positions.setdefault(cell.site_id, (cell.longitude, cell.latitude))
+        # Grid bucket (~0.05 deg) to keep the neighbour search near-linear.
+        step = 0.05
+        buckets: dict[tuple[int, int], list[str]] = defaultdict(list)
+        for site, (lon, lat) in positions.items():
+            buckets[(int(lon // step), int(lat // step))].append(site)
+        neighbours: dict[str, list[tuple[str, float]]] = {}
+        nearest: dict[str, float] = {}
+        for site, (lon, lat) in positions.items():
+            bx, by = int(lon // step), int(lat // step)
+            # A ring of n grid cells holds every site closer than n steps, not further.
+            step_m = step * 111_000.0 * math.cos(math.radians(abs(lat) + step))
+            found: list[tuple[str, float]] = []
+            ring = 1
+            while True:
+                found = []
+                for dx in range(-ring, ring + 1):
+                    for dy in range(-ring, ring + 1):
+                        for other in buckets.get((bx + dx, by + dy), ()):
+                            if other == site:
+                                continue
+                            olon, olat = positions[other]
+                            found.append((other, distance_m(lon, lat, olon, olat)))
+                found.sort(key=lambda item: item[1])
+                enough = len(found) >= NEIGHBOUR_MAX_SITES
+                if ring >= 6 or (enough and found[NEIGHBOUR_MAX_SITES - 1][1] <= ring * step_m):
+                    break
+                ring += 1
+            nearest[site] = found[0][1] if found else float("inf")
+            radius = max(NEIGHBOUR_RADIUS_MIN_M, NEIGHBOUR_RADIUS_FACTOR * nearest[site])
+            neighbours[site] = [f for f in found[:NEIGHBOUR_MAX_SITES] if f[1] <= radius]
+        return cls(positions=positions, neighbours=neighbours, nearest_m=nearest)
 
 def _r(x: float, d: int = 2) -> float:
     return round(x, d)

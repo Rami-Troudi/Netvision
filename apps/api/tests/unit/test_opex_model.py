@@ -7,7 +7,7 @@ import lightgbm as lgb
 import numpy as np
 import pytest
 from fastapi import HTTPException
-from test_v3_sim import _network, _site
+from networks import _network, _site
 
 from smart_capex_api.opex_model import (
     OPEX_ACTIONS,
@@ -247,7 +247,7 @@ def test_the_range_stays_between_0_and_100(network, tmp_path) -> None:
 )
 def test_the_share_needed_to_go_below_80(network, tmp_path, prb, needed, safer) -> None:
     folder = _bundle(tmp_path, network[0], target_prb=prb)
-    actions = _action_list(*network, TARGET, model_dir=folder)
+    actions = _action_list(*network, TARGET, [], model_dir=folder)
     found = {a["action_id"]: a["share_needed"] for a in actions}
     assert found["downtilt"] == found["neighbour_offload"]
     if needed is None:
@@ -264,13 +264,13 @@ def test_the_share_needed_to_go_below_80(network, tmp_path, prb, needed, safer) 
 def test_no_share_is_offered_when_none_is_enough(network, tmp_path, monkeypatch) -> None:
     folder = _bundle(tmp_path, network[0])
     monkeypatch.setattr(OpexModel, "_changes", lambda *a: [-1.0] * len(a[-1]))
-    found = {a["action_id"]: a for a in _action_list(*network, TARGET, model_dir=folder)}
+    found = {a["action_id"]: a for a in _action_list(*network, TARGET, [], model_dir=folder)}
     assert found["neighbour_offload"]["share_needed"] == {
         "needed": None, "safer": None, "most": 0.7, "sector_full": False,
     }  # fmt: skip
     # Only 40 users in the other band: they cannot double with more than 66 %.
     assert found["interband_balancing"]["share_needed"]["most"] == 0.66
-    nr = _action_list(*_as_5g(network), TARGET, model_dir=folder)
+    nr = _action_list(*_as_5g(network), TARGET, [], model_dir=folder)
     assert all(a["share_needed"] is None for a in nr)
 
 
@@ -279,7 +279,7 @@ def test_balancing_says_when_another_band_would_be_too_loaded(network, tmp_path)
     res = _run(network, folder, "interband_balancing", share=0.3)
     assert res["cells"][1]["prb_after"] > 80
     assert any("ne suffit pas pour ce secteur" in w for w in res["warnings"])
-    found = {a["action_id"]: a for a in _action_list(*network, TARGET, model_dir=folder)}
+    found = {a["action_id"]: a for a in _action_list(*network, TARGET, [], model_dir=folder)}
     assert found["interband_balancing"]["share_needed"]["sector_full"]
 
 
@@ -376,7 +376,8 @@ def test_a_folder_without_these_methods_leaves_the_formulas(network, tmp_path) -
 def _range(res) -> tuple[float, float, float]:
     """Load before, then the lowest and highest load after."""
     assert res["validated"] is False and res["error_points"] is None and res["busy_hour"]
-    assert [c["cell_key"] for c in res["cells"]] == [TARGET]
+    assert res["cells"][0]["cell_key"] == TARGET
+    assert all(c["role"] == "neighbour" for c in res["cells"][1:])
     assert res["cells"][0]["prb_after"] is None
     return res["cells"][0]["prb_before"], *res["cells"][0]["prb_after_range"]
 
@@ -450,7 +451,7 @@ def test_the_page_learns_the_shares_accepted(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
 
     def ranges(net, where, **kw):
-        found = _action_list(*net, TARGET, model_dir=where, **kw)
+        found = _action_list(*net, TARGET, [], model_dir=where, **kw)
         return {a["action_id"]: a["share_range"] for a in found if a["share_range"]}
 
     assert ranges(network, folder) == {
@@ -468,7 +469,7 @@ def test_each_action_says_what_backs_it(network, tmp_path) -> None:
     folder = _bundle(tmp_path, network[0])
 
     def shown(net):
-        actions = _action_list(*net, TARGET, model_dir=folder)
+        actions = _action_list(*net, TARGET, [], model_dir=folder)
         return {a["action_id"]: a["evidence"] for a in actions if a["family"] == "OPEX"}
 
     physics = dict.fromkeys(OPEX_ACTIONS, "physics")
@@ -478,19 +479,36 @@ def test_each_action_says_what_backs_it(network, tmp_path) -> None:
     }  # fmt: skip
 
 
-def test_stored_simulations_of_opex_actions_are_not_returned() -> None:
-    rec = {
-        "family": "OPEX", "sim_target_days_after": 0, "advised_family": "CAPEX",
-        "advised_days_after": 3, "rank": 1,
+def test_a_stored_action_comes_with_what_backs_it_and_its_setting() -> None:
+    rec = {"action_id": "new_site", "sim_params": '{"distance_m": 900}'}
+    assert _supported(dict(rec), "4G") == {
+        "action_id": "new_site", "setting": {"distance_m": 900}, "evidence": "estimate",
     }  # fmt: skip
-    out = _supported(dict(rec))
-    assert out["sim_target_days_after"] is None and out["advised_days_after"] == 3
-    assert out["rank"] == 1
-    assert "evidence" not in out
-    assert _supported({**rec, "action_id": "tilt_power"}, "4G")["evidence"] == "physics"
-    out = _supported({**rec, "family": "CAPEX", "advised_family": "OPEX"}, "4G")
-    assert "evidence" not in out
-    assert out["sim_target_days_after"] == 0 and out["advised_days_after"] is None
+    # Real new sites were only a success for the radio model closer than 1.5 km.
+    far = _supported({**rec, "sim_params": {"distance_m": 1600}}, "4G")
+    assert far["evidence"] == "physics"
+    assert "evidence" not in _supported({"action_id": None, "sim_params": None}, "4G")
+
+
+def test_an_offload_shows_the_neighbours_that_take_the_users(area) -> None:
+    res = _run(area, "", "neighbour_offload", share=0.2)
+    target, *others = res["cells"]
+    assert others and all(c["role"] == "neighbour" for c in others)
+    assert all(c["prb_after"] is None and c["prb_after_range"][1] > c["prb_before"] for c in others)
+    assert target["prb_after"] < target["prb_before"]
+    # More users than the largest offset can move: said, and never hidden.
+    much = _run(area, "", "neighbour_offload", share=0.7)
+    assert any("6 dB de décalage" in w for w in much["warnings"])
+
+
+def test_a_new_sector_or_site_relieves_the_cell(area) -> None:
+    before, low, high = _range(_run(area, "", "add_sector"))
+    assert low < before == high
+    site = _run(area, "", "new_site")
+    assert _range(site)[1] <= _range(site)[2] < 92.0 and site["evidence"] == "estimate"
+    assert _run(area, "", "add_sector")["evidence"] == "physics"
+    with pytest.raises(HTTPException, match="4G uniquement"):
+        _run(_as_5g(area), "", "add_band")
 
 
 @pytest.fixture
@@ -615,7 +633,7 @@ def test_4g_without_the_trees_uses_the_published_formulas(network) -> None:
 
 def test_the_formulas_are_never_shown_as_validated(network, tmp_path) -> None:
     def shown(net, folder, synthetic=False):
-        found = _action_list(*net, TARGET, model_dir=folder, is_synthetic=synthetic)
+        found = _action_list(*net, TARGET, [], model_dir=folder, is_synthetic=synthetic)
         return {a["action_id"]: a for a in found}
 
     nr = _load_of(_as_5g(network), TARGET, 60.0)
@@ -633,7 +651,7 @@ def test_the_formulas_are_never_shown_as_validated(network, tmp_path) -> None:
 
 def test_a_downtilt_shows_its_target_and_the_antenna(network, tmp_path) -> None:
     for folder in ("", _bundle(tmp_path, network[0])):
-        actions = {a["action_id"]: a for a in _action_list(*network, TARGET, model_dir=folder)}
+        actions = {a["action_id"]: a for a in _action_list(*network, TARGET, [], model_dir=folder)}
         tilt = actions["downtilt"]
         assert tilt["share_needed"] == actions["neighbour_offload"]["share_needed"]
         assert tilt["share_needed"]["needed"]
@@ -723,10 +741,11 @@ def test_the_trees_are_loaded_once(trees_only) -> None:
     assert opex_model(trees_only, synthetic=True) is opex_model(trees_only, synthetic=True)
 
 
-def test_capex_actions_need_their_own_cells_file(network, trees_only, tmp_path) -> None:
-    with pytest.raises(HTTPException, match="CAPEX n’est pas installé"):
-        _synthetic(network, trees_only, "new_site")
+def test_capex_actions_use_the_formulas_without_their_own_cells_file(
+    area, trees_only, tmp_path
+) -> None:
+    res = _synthetic(area, trees_only, "new_site")
+    assert res["evidence"] == "estimate" and res["validated"] is False
     (tmp_path / "cells.csv").write_text("cell_key,prb0\n")
     (tmp_path / "model.json").write_text("{")
-    with pytest.raises(HTTPException, match="CAPEX de ce serveur est incomplet"):
-        _synthetic(network, trees_only, "new_site")
+    assert _synthetic(area, trees_only, "new_site")["cells"] == res["cells"]

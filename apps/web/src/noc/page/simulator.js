@@ -1,9 +1,8 @@
 // The Action Simulator and Site Planning sections.
-import Chart from 'chart.js/auto';
 import { simParam } from '../../radio/v3Model';
 import { ACTIONS, shareNeededText, tiltAreaText } from '../consoleData';
 import { announce } from '../panels';
-import { decimal, language, percent, t } from '../text';
+import { language, t } from '../text';
 import { showNotification } from './dialogs';
 import { escapeHtml, formatNumber, formatPercent, formatThroughput, sanitizeRichHtml, signedNumber } from './format';
 import { renderRecommendationsPanel, TIER_TO_UI } from './recommendations';
@@ -53,79 +52,37 @@ export function refreshDayHints(cellName) {
         : obs ? t('{0} is healthy on this day. You can still simulate an action.', cellName) : t('{0} has no measurement on this day.', cellName);
 }
 
-const _simCharts = {};
-
-function renderBeforeAfterChart(canvasId, result) {
-    _simCharts[canvasId]?.destroy();
-    const ctx = document.getElementById(canvasId);
-    if (!ctx) return;
-    const { before, after } = result;
-    const row = (side) => [side.load ?? 0, (side.throughput ?? 0) / 1000, side.days, side.lostUsers];
-    const text = CONFIG.CHART.TEXT;
-    _simCharts[canvasId] = new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: [t('PRB load (%)'), t('Throughput (Mbps)'), t('Congested days'), t('Users lost / month')],
-            datasets: [
-                { label: t('Before'), data: row(before), backgroundColor: CONFIG.CHART.BEFORE },
-                { label: t('After'), data: row(after), backgroundColor: CONFIG.CHART.AFTER },
-            ],
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { labels: { color: text, boxWidth: 12 }, position: 'top' },
-                tooltip: { callbacks: { label: (item) => `${item.dataset.label}: ${decimal(item.raw)}` } },
-            },
-            scales: {
-                y: { beginAtZero: true, grid: { color: CONFIG.CHART.GRID }, ticks: { color: text } },
-                x: { grid: { display: false }, ticks: { color: text, font: { size: 11 } } },
-            },
-        },
-    });
-}
-
 /** Before and after for one simulated action, shared by both simulator panels. */
-function renderSimulationResult(container, canvasId, result) {
+function renderSimulationResult(container, result) {
     const { before, after } = result;
-    // Added carrier, new site, balancing, offload and tilt: no congested days are predicted, and often only the load.
-    const learned = result.learnedError !== undefined;
     // Name and value each stay in one piece when the line is too long.
     const line = (name, value) => `<div><span>${name}${language === 'fr' ? ' :' : ':'}</span> <span>${value}</span></div>`;
+    const ends = ([low, high], format) => (format(low) === format(high) ? format(low) : t('{0} to {1}', format(low), format(high)));
     const side = (label, kpi, users) => `
         <div>
             <div class="action-label">${label}</div>
-            ${line(t('Load'), kpi === after && result.loadRange ? t('{0} to {1}', formatPercent(result.loadRange[0]), formatPercent(result.loadRange[1])) : formatPercent(kpi.load))}
-            ${learned ? `${kpi.throughput === null ? '' : line(t('Throughput'), formatThroughput(kpi.throughput))}
+            ${line(t('Load'), kpi === after && result.loadRange ? ends(result.loadRange, formatPercent) : formatPercent(kpi.load))}
+            ${kpi.throughput === null ? '' : line(t('Throughput'), formatThroughput(kpi.throughput))}
             ${users === undefined ? '' : line(t('Active users'), formatNumber(users, 1))}
-        </div>` : `${line(t('Throughput'), formatThroughput(kpi.throughput))}
-            ${line(t('Congested days'), kpi.days)}
-        </div>`}`;
+        </div>`;
     const shown = result.affected.slice(0, 5);
     const more = result.affected.length - shown.length;
+    const change = (c) => (c.range ? ends(c.range.map((load) => load - c.before), signedNumber) : signedNumber(c.delta));
     container.innerHTML = sanitizeRichHtml(`
-        ${result.chancePct === null ? '' : `<div class="action-mode-badge">${t('Below the congestion limits in {0} of simulator runs', percent(result.chancePct))}</div>`}
-        ${result.learnedError == null ? `<div class="action-unproven">${learned ? escapeHtml(result.unproven) : t('Simulator estimate, not validated on real changes.')}</div>` : ''}
+        ${result.learnedError === null ? `<div class="action-unproven">${escapeHtml(result.unproven)}</div>` : ''}
         <div class="action-comparison">${side(t('Before'), before, result.activeUsers?.[0])}<div class="action-arrow" aria-hidden="true">→</div>${side(t('After'), after, result.activeUsers?.[1])}</div>
         <div class="action-reco">${escapeHtml(result.verdict)}</div>
-        ${(result.warnings || []).map((w) => `<div class="action-warning">${escapeHtml(w)}</div>`).join('')}
-        ${learned ? '' : `<div class="action-impact">${t('Users recovered per month: {0}', signedNumber(result.netUsers))}</div>`}
-        ${result.newlyCongested.length ? `<div class="action-warning">${t('Overloads {0}', result.newlyCongested.map(escapeHtml).join(', '))}</div>` : ''}
-        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? t('Load change of the other bands (points)') : t('Load change of the neighbors (points)')}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${signedNumber(c.delta)}</span></div>`).join('')}${more > 0 ? `<div>${t('and {0} more', more)}</div>` : ''}</div>` : ''}
-        ${learned
-            ? `<div class="action-note">${escapeHtml(result.note)}</div>`
-            : `<div class="action-chart-wrap"><canvas id="${canvasId}" role="img"></canvas></div>
-        <div class="action-note">${t('Load and throughput are for {0}.', escapeHtml(result.dayLabel || ''))}</div>`}
-        ${result.synthetic ? `<div class="action-note">${learned ? t('Computed on synthetic KPIs, averaged over the busy hour of each day.') : t('Computed on synthetic KPIs.')}</div>` : ''}
+        ${result.warnings.map((w) => `<div class="action-warning">${escapeHtml(w)}</div>`).join('')}
+        ${shown.length ? `<div class="action-affected"><strong>${result.action === 'interband_balancing' ? t('Load change of the other bands (points)') : t('Load change of the neighbors (points)')}</strong>${shown.map((c) => `<div><span>${escapeHtml(c.name)}</span><span>${change(c)}</span></div>`).join('')}${more > 0 ? `<div>${t('and {0} more', more)}</div>` : ''}</div>` : ''}
+        <div class="action-note">${escapeHtml(result.note)}</div>
+        ${result.synthetic ? `<div class="action-note">${t('Computed on synthetic KPIs, averaged over the busy hour of each day.')}</div>` : ''}
     `);
-    if (!learned) renderBeforeAfterChart(canvasId, result);
 }
 
 let simulationSeq = 0;
 
 /** Runs the V3 simulator and shows the result, unless another cell was picked meanwhile. */
-async function simulateInto({ cellName, actionId, params, resultId, buttonId, canvasId }) {
+async function simulateInto({ cellName, actionId, params, resultId, buttonId }) {
     const resultEl = document.getElementById(resultId);
     const runBtn = document.getElementById(buttonId);
     if (!resultEl || !runBtn) return;
@@ -135,10 +92,9 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId, ca
     resultEl.innerHTML = `<div class="action-hint">${t('Simulating…')}</div>`;
     runBtn.disabled = true;
     try {
-        const day = state.timeIndex[state.currentTimeIndex]?.filename || '';
-        const result = await api.simulate(cellName, actionId, params, day);
+        const result = await api.simulate(cellName, actionId, params);
         if (current()) {
-            renderSimulationResult(resultEl, canvasId, result);
+            renderSimulationResult(resultEl, result);
             announce(`${ACTIONS[actionId]?.name || actionId}: ${result.verdict}`);
             state.workbench?.simulated(cellName, t('{0} on {1}', ACTIONS[actionId]?.name || actionId, cellName), result);
         }
@@ -167,7 +123,6 @@ export function runSitePlanningSimulation(cellName) {
         params: {},
         resultId: 'site-planning-result',
         buttonId: 'site-planning-run',
-        canvasId: 'chart-sim-site-planning',
     });
 }
 
@@ -243,7 +198,8 @@ function syncActionRunButtonState(cellName) {
     runBtn.disabled = running || !cellName || !action || cellActions.get(action)?.applicable === false;
 }
 
-export function buildActionParamsUI(actionId) {
+/** `setting`: the one that the engine kept, entered as if it was typed. */
+export function buildActionParamsUI(actionId, setting) {
     const container = document.getElementById('action-params');
     if (!container) return;
     const info = ACTIONS[actionId];
@@ -257,12 +213,13 @@ export function buildActionParamsUI(actionId) {
     // Keep a value the person already typed when only the applicability changed.
     const cell = state.selectedCellName || '';
     const previous = container.dataset.action === actionId && container.dataset.cell === cell ? document.getElementById('param-value') : null;
-    const typed = previous?.dataset.typed ? previous.value : undefined;
     const share = known?.share_needed;
     container.dataset.action = actionId;
     container.dataset.cell = cell;
     const param = simParam(actionId, known?.share_range);
     const scale = param?.unit === '%' ? 100 : 1;
+    const given = param ? setting?.[param.key] : undefined;
+    const typed = given !== undefined ? String(Number((given * scale).toFixed(2))) : previous?.dataset.typed ? previous.value : undefined;
     // These need the share of users that leaves the cell; they have no automatic setting.
     const required = ['interband_balancing', 'neighbour_offload'].includes(actionId);
     const capex = ['add_band', 'add_sector', 'new_site'].includes(actionId);
@@ -301,8 +258,6 @@ const PARAM_LABELS = Object.freeze({
     tilt_power: t('Power change'),
     interband_balancing: t('Users moved'),
     neighbour_offload: t('Users leaving'),
-    add_sector: t('Load taken by the new sector'),
-    new_site: t('Load taken by the new site'),
 });
 
 function collectActionParams(actionId) {
@@ -335,6 +290,5 @@ export function runSimulation(cellName, actionId) {
         params,
         resultId: 'action-result',
         buttonId: 'action-run',
-        canvasId: 'chart-sim-action',
     });
 }

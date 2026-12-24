@@ -2,16 +2,19 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from smart_capex_api.recommender import (
+    ActionCandidate,
+    action_blocker,
+    choose_action,
+    recommend,
+)
 from smart_capex_api.v3_engine import (
     ACTION_PRIORS,
-    ActionCandidate,
     CellConfig,
     CellDay,
-    choose_action,
     classify_cell,
     excess_share,
     is_congested,
-    recommend,
 )
 
 DAYS = [f"2026-12-{d:02d}" for d in range(1, 29)]
@@ -127,74 +130,93 @@ def _days(cells, hot: str, loads: dict[str, float], default: float = 74.0) -> li
     return out
 
 
-def test_interband_balancing_when_sister_band_is_free() -> None:
-    cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.02, az0=180.0)
-    days = _days(cells, "A-1-L1800", {"A-1-L800": 30.0})
+HOT = "A-1-L1800"
+
+
+def _around(bands=("L800", "L1800"), tilt: float = 6.0) -> list[CellConfig]:
+    """A site with three others around it, as the radio model needs."""
+    cells = _site("A", 10.0, 36.0, bands, tilt=tilt)
+    cells += _site("B", 10.0, 36.01, bands, 180.0, tilt)
+    cells += _site("C", 10.012, 35.994, bands, 60.0, tilt)
+    return cells + _site("D", 9.988, 35.994, bands, 60.0, tilt)
+
+
+def _options(cells, days) -> list[ActionCandidate]:
     _, recs = recommend(cells, days)
-    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
-    assert rec.action.action_id == "interband_balancing"
-    assert rec.action.helpers == ("A-1-L800",)
+    rec = next(r for r in recs if r.cell_key == HOT)
+    return [rec.action, *rec.alternatives]
 
 
-def test_neighbour_offload_and_facing_uptilt() -> None:
-    # A sector 1 points north (0 deg) at site B, whose sector 1 points south (180 deg).
-    cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.01, az0=180.0)
-    days = _days(cells, "A-1-L1800", {"B-1-L1800": 30.0})
-    _, recs = recommend(cells, days)
-    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
-    assert rec.action.action_id == "neighbour_offload"
-
-    tilted = [
-        c
-        if c.site_id != "B"
-        else cfg(
-            c.cell_key,
-            c.site_id,
-            c.sector,
-            c.band,
-            az=c.azimuth_deg,
-            tilt=8.0,
-            lon=c.longitude,
-            lat=c.latitude,
-            bw=c.bandwidth_mhz,
-        )
-        for c in cells
-    ]
-    _, recs = recommend(tilted, days)
-    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
-    assert rec.action.action_id == "uptilt_facing"
-    assert rec.action.helpers == ("B-1-L1800",)
+def test_balancing_when_another_band_is_free() -> None:
+    cells = _around()
+    best = _options(cells, _days(cells, HOT, {"A-1-L800": 10.0}, default=79.0))[0]
+    assert best.action_id == "interband_balancing" and best.helpers == ("A-1-L800",)
+    assert best.days_before == 12 and best.days_after < 5 and not best.overloads
+    # The smallest share that solves the cell, not the largest one.
+    assert 0.1 <= best.setting["share"] < 0.7
 
 
-def test_an_action_backed_by_real_data_comes_before_the_others() -> None:
-    def option(action: str, users: float) -> ActionCandidate:
-        family, rate, label = ACTION_PRIORS[action]
-        return ActionCandidate(action, family, label, rate, 1.0, users, 0.0, (), "")
+def test_an_action_that_overloads_another_cell_comes_last_of_the_simulated_ones() -> None:
+    cells = _around()
+    found = _options(cells, _days(cells, HOT, {"A-1-L800": 30.0}, default=79.5))
+    offload = [a for a in found if a.action_id == "neighbour_offload"]
+    assert found[0].action_id == "interband_balancing"
+    assert not offload or (offload[0].overloads and offload[0].tier == 4)
+
+
+def test_offload_when_the_neighbours_are_free() -> None:
+    cells = _around(bands=("L1800",))
+    best = _options(cells, _days(cells, HOT, {}, default=20.0))[0]
+    assert best.action_id == "neighbour_offload" and best.helpers
+    assert best.recovered_users_month > 0 and best.recovery_rate <= 1
+
+
+def test_the_order_of_the_actions() -> None:
+    def option(action: str, after: int, worst: int, overloads=()) -> ActionCandidate:
+        family, label = ACTION_PRIORS[action]
+        found = ActionCandidate(action, family, label, overloads=overloads)
+        return replace(found, days_before=12, days_after=after, days_after_range=(0, worst))
 
     options = [
-        option("add_band", 9), option("tilt_power", 8), option("uptilt_facing", 7),
-        option("downtilt", 6), option("neighbour_offload", 1), option("interband_balancing", 2),
+        option("new_site", 0, 1), option("add_band", 4, 12), option("tilt_power", 4, 12),
+        option("uptilt_facing", 9, 12), option("downtilt", 0, 0, ("X",)),
+        option("neighbour_offload", 2, 3), option("interband_balancing", 4, 4),
     ]  # fmt: skip
     best, rest = choose_action(options, "4G")
     assert [best.action_id, *(c.action_id for c in rest)] == [
-        "interband_balancing", "neighbour_offload", "tilt_power",
-        "uptilt_facing", "downtilt", "add_band",
+        "interband_balancing", "neighbour_offload",  # solve the cell
+        "tilt_power", "add_band", "new_site",  # solve it at the middle of the range, or CAPEX
+        "uptilt_facing", "downtilt",  # may solve it, overloads another cell
     ]  # fmt: skip
-    # In 5G only the offload was tested.
-    assert choose_action(options, "5G")[0].action_id == "neighbour_offload"
 
 
-def test_capex_ladder_band_then_sector_then_new_site() -> None:
-    cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.03, az0=60.0)
-    _, recs = recommend(cells, _days(cells, "A-1-L1800", {}))
-    assert next(r for r in recs if r.cell_key == "A-1-L1800").action.action_id == "add_band"
+def test_a_full_network_gets_new_equipment() -> None:
+    cells = _around()
+    found = _options(cells, _days(cells, HOT, {}, default=79.9))
+    assert found[0].family == "CAPEX"
+    ladder = [a.action_id for a in found if a.family == "CAPEX" and a.tier == 1]
+    assert ladder == [a for a in ("add_band", "add_sector", "new_site") if a in ladder]
 
-    full = ("L800", "L1800", "L2100", "L2600")
-    cells = _site("A", 10.0, 36.0, full) + _site("B", 10.0, 36.03, full, az0=60.0)
-    _, recs = recommend(cells, _days(cells, "A-1-L1800", {}))
-    rec = next(r for r in recs if r.cell_key == "A-1-L1800")
-    assert rec.action.action_id == "add_sector"
-    assert rec.action.recovered_users_month and rec.action.recovered_users_month > 0
+
+def test_a_cell_that_no_method_can_simulate_still_gets_an_action() -> None:
+    cells = [c for c in _site("A", 10.0, 36.0, ("N3500",))]
+    cells = [replace(c, technology="5G") for c in cells]
+    hot = cells[0].cell_key
+    _, recs = recommend(cells, _days(cells, hot, {}))
+    (rec,) = [r for r in recs if r.cell_key == hot]
+    assert rec.action.action_id == "new_site" and rec.action.recovered_users_month is None
+
+
+def test_actions_that_cannot_apply_say_why() -> None:
+    every = ("L800", "L1800", "L2100", "L2600")
+    site = _site("A", 10.0, 36.0, every)
+    assert "Toutes les bandes" in action_blocker(site[0], site, "add_band")
+    assert action_blocker(site[0], site, "interband_balancing") is None
+    alone = _site("A", 10.0, 36.0, ("L800",))
+    assert "appui" in action_blocker(alone[0], alone, "interband_balancing")
+    assert action_blocker(alone[0], alone, "add_band") is None
+    fourth = [*alone, replace(alone[0], cell_key="A-4", sector=4)]
+    assert "secteurs" in action_blocker(alone[0], fourth, "add_sector")
 
 
 def test_ranking_is_by_users_recovered() -> None:
@@ -211,43 +233,30 @@ def test_ranking_is_by_users_recovered() -> None:
     assert ranked.index("A-1-L1800") < ranked.index("B-1-L1800")
 
 
-def test_nearest_sites_are_found_beyond_the_first_grid_cells() -> None:
+def test_nearest_site_is_the_closest_other_one() -> None:
     import random
 
-    from smart_capex_api.v3_engine import NEIGHBOUR_MAX_SITES, SiteIndex, distance_m
+    from smart_capex_api.v3_engine import distance_m, nearest_site_m
 
-    # Clusters of sites a few kilometers apart: six sites fill the first grid cells
-    # while a closer one sits just outside them.
     rng = random.Random(3)
-    cells = []
-    for i in range(120):
-        lon, lat = 9.0 + rng.random() * 0.6, 35.0 + rng.random() * 0.6
-        cells.append(cfg(f"c{i}", f"s{i}", 1, lon=lon, lat=lat))
-    index = SiteIndex.build(cells)
-    for site, (lon, lat) in index.positions.items():
-        truth = sorted(
-            (distance_m(lon, lat, *p), other)
-            for other, p in index.positions.items()
-            if other != site
-        )[:NEIGHBOUR_MAX_SITES]
-        radius = max(1_500.0, 2.5 * truth[0][0])
-        assert index.nearest_m[site] == truth[0][0]
-        assert [s for s, _ in index.neighbours[site]] == [s for d, s in truth if d <= radius]
+    cells = [
+        cfg(f"c{i}", f"s{i}", 1, lon=9 + rng.random(), lat=35 + rng.random()) for i in range(60)
+    ]
+    found = nearest_site_m(cells)
+    for a in cells:
+        here = (a.longitude, a.latitude)
+        truth = min(distance_m(*here, b.longitude, b.latitude) for b in cells if b is not a)
+        assert abs(found[a.site_id] - truth) < 0.01
+    assert nearest_site_m(cells[:1]) == {"s0": float("inf")}
 
 
 def test_an_overshooting_cell_is_turned_down_only_when_the_radio_model_agrees() -> None:
     def options(tilt: float, ta: float = 2_000.0) -> set[str]:
-        cells = _site("A", 10.0, 36.0) + _site("B", 10.0, 36.01, az0=180.0)
-        cells += _site("C", 10.012, 35.994, az0=60.0) + _site("D", 9.988, 35.994, az0=60.0)
-        hot = "A-1-L1800"
-        cells = [replace(c, tilt_deg=tilt if c.cell_key == hot else 6.0) for c in cells]
-        days = [replace(d, ta_p90_m=ta) for d in _days(cells, hot, {})]
-        _, recs = recommend(cells, days)
-        rec = next(r for r in recs if r.cell_key == hot)
-        return {a.action_id for a in (rec.action, *rec.alternatives) if a.family == "OPEX"}
+        cells = [replace(c, tilt_deg=tilt) if c.cell_key == HOT else c for c in _around()]
+        days = [replace(d, ta_p90_m=ta) for d in _days(cells, HOT, {}, default=20.0)]
+        return {a.action_id for a in _options(cells, days)}
 
     assert {"downtilt", "tilt_power"} <= options(3.0)
-    # At the horizon, 2 degrees more bring users to the cell: only less power helps.
-    assert "tilt_power" in options(0.0) and "downtilt" not in options(0.0)
-    assert "tilt_power" in options(5.0) and "downtilt" not in options(5.0)
+    # Never tilted past 10 degrees.
+    assert "downtilt" not in options(10.0) and "tilt_power" in options(10.0)
     assert not options(3.0, ta=300.0) & {"downtilt", "tilt_power"}

@@ -1,7 +1,24 @@
+// The first rules are for the current engine; networks loaded by an older one keep its reasons.
 // The engine writes its short reasons in French. The console shows them in
 // English; a text it does not know is shown unchanged.
 
 const RULES: Array<[RegExp, string]> = [
+  [/^(\d+) % des utilisateurs vers \d+ bande\(s\) du secteur$/, "Move $1% of the users to the other bands of this sector"],
+  [/^décalage de (\d+) dB : environ (\d+) % des utilisateurs$/, "Offset of $1 dB to the neighbors: about $2% of the users leave"],
+  [/^-(\d+)° de tilt sur (\S+)$/, "Tilt $2 up by $1°"],
+  [/^TA p90 (\d+) m pour un site voisin à (\d+) m : ([+-]\d+)° de tilt$/, "Users up to $1 m away (TA p90) while the nearest site is at $2 m: $3° of tilt"],
+  [/^TA p90 (\d+) m pour un site voisin à (\d+) m : ([+-]\d+) dB de puissance$/, "Users up to $1 m away (TA p90) while the nearest site is at $2 m: $3 dB of power"],
+  [/^nouveau secteur à (\d+)°$/, "new sector at $1°"],
+  [/^nouveau site à (\d+) m devant la cellule$/, "new site $1 m in front of the cell"],
+  [/^nouvelle porteuse (\S+) \((\d+) MHz\) sur le secteur$/, "new carrier $1 ($2 MHz) on the sector"],
+  [/^aucune action simulable ici$/, "No action can be simulated here"],
+  [/^décalage d.environ ([\d.]+) dB vers les voisines$/, "offset of about $1 dB to the neighbors"],
+  [/^downtilt de ([\d.]+)°$/, "downtilt of $1°"],
+  [/^uptilt de ([\d.]+)° de (\S+)$/, "uptilt of $1° on $2"],
+  [/^puissance ([+-][\d.]+) dB$/, "power $1 dB"],
+  [/^(\S+) passerait au-dessus de (\d+) % de PRB\.$/, "$1 would go above $2% load."],
+  [/^Avec (\d+) dB de décalage, le modèle radio ne déplace qu.environ (\d+) % des utilisateurs\.$/, "With $1 dB of offset, the radio model moves only about $2% of the users."],
+  [/^aucune bande 4G à ajouter\.$/, "no 4G band to add."],
   [/^(\d+) bande\(s\) sœur\(s\) sous (\d+) % PRB$/, "$1 other band(s) of this sector below $2% PRB load"],
   [/^(\d+) voisine\(s\) en recouvrement sous (\d+) % PRB$/, "$1 overlapping neighbor(s) below $2% PRB load"],
   [/^cellule en vis-à-vis inclinée ≥ (\d+)° et peu chargée$/, "Facing cell tilted ≥ $1° and lightly loaded"],

@@ -14,20 +14,26 @@ export interface SimCell {
   key: string;
   target: boolean;
   before: number;
+  /** The middle of `range` when only a range is known. */
   after: number;
+  range?: [number, number];
 }
 
 export function simCells(cellKey: string, result: ConsoleSimResult): SimCell[] {
-  const target: SimCell[] = result.before.load === null || result.after.load === null ? [] : [{ key: cellKey, target: true, before: result.before.load, after: result.after.load }];
-  return [...target, ...result.affected.map((c) => ({ key: c.name, target: false, before: c.before, after: c.after }))];
+  const range = result.loadRange;
+  const after = range ? (range[0] + range[1]) / 2 : result.after.load;
+  const target: SimCell[] = result.before.load === null || after === null ? [] : [{ key: cellKey, target: true, before: result.before.load, after, ...(range ? { range } : {}) }];
+  return [...target, ...result.affected.map((c) => ({ key: c.name, target: false, before: c.before, after: c.after, ...(c.range ? { range: c.range } : {}) }))];
 }
 
-export const loadChange = (c: Pick<SimCell, "before" | "after">) => t("{0} to {1}", percent(c.before), percent(c.after));
+export function loadChange(c: Pick<SimCell, "before" | "after" | "range">): string {
+  const [low, high] = (c.range ?? [c.after, c.after]).map((load) => percent(load));
+  return t("{0} to {1}", percent(c.before), low === high ? low : `${low.replace(/\s*%$/, "")}–${high}`);
+}
 
-/** What the banner may say: two actions predict nothing about the neighbors. */
+/** What the banner says about the cells around. */
 export function affectedText(action: string, count: number): string {
   if (action === "interband_balancing") return t("Load of this cell, before to after. The other bands of the sector are listed in the result.");
-  if (action === "neighbour_offload") return t("Load of this cell, before to after. Neighbors are not predicted.");
   return count ? plural(count, "{0} neighbor affected. Load before to after, largest change per sector.", "{0} neighbors affected. Load before to after, largest change per sector.") : t("No neighbor affected.");
 }
 
@@ -46,7 +52,6 @@ export class SimOverlay {
 
   show(cellKey: string, title: string, result: ConsoleSimResult) {
     const cells = simCells(cellKey, result);
-    // A range, as for tilt, has no single value to draw.
     if (!cells.length) return this.clear();
     this.shown = { title, cells };
     dimNetwork(this.host.map, true);

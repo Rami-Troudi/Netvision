@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { V3CellDetail, V3SimResult } from "../radio/v3Model";
-import { ACTIONS, ConsoleData, consoleLearnedResult, consoleSimResult, gradeCell, recommendationCards, shareNeededText, tiltAreaText, timelineLabel, type Rules } from "./consoleData";
+import type { V3CellDetail } from "../radio/v3Model";
+import { ACTIONS, ConsoleData, consoleLearnedResult, gradeCell, recommendationCards, shareNeededText, tiltAreaText, timelineLabel, type Rules } from "./consoleData";
 import { buildSiteHierarchy, dayProperties } from "./cellModel";
 import { dayDate, explore } from "./explore";
 import { consoleMarkup } from "./markup";
@@ -46,22 +46,22 @@ describe("dayProperties", () => {
 
 describe("recommendationCards", () => {
   const congestion = { days_congested: 20, days_observed: 28 } as V3CellDetail["congestion"];
-  const rec = { action_id: "downtilt", family: "OPEX", reason: "r", recovery_rate: 0.3, feasibility: 0.8, recovered_users_month: 5, recovered_gb_month: 9, exclusion: null, sim_target_days_before: 20, sim_target_days_after: 2, sim_newly_congested: ["x"], alternatives: [{ action_id: "add_band", family: "CAPEX", reason: null, recovery_rate: 0.6, feasibility: 1, recovered_users_month: 8, recovered_gb_month: 12 }] } as unknown as V3CellDetail["recommendation"];
+  const rec = {
+    action_id: "downtilt", family: "OPEX", reason: "r", recovery_rate: 0.3, recovered_users_month: 5, recovered_gb_month: 9, exclusion: null, evidence: "physics",
+    sim_target_days_before: 20, sim_target_days_after: 2, sim_newly_congested: ["x"], setting: { tilt_delta_deg: 3, days_after_range: [0, 20] },
+    alternatives: [{ action_id: "add_band", family: "CAPEX", reason: null, recovery_rate: 0.6, recovered_users_month: 8, recovered_gb_month: 12, evidence: "estimate", days_before: 20, days_after: 7, days_after_range: [3, 20], overloads: [], setting: {} }],
+  } as unknown as V3CellDetail["recommendation"];
 
-  it("lists the recommendation first, then the alternatives", () => {
+  it("lists the recommendation first, then the alternatives, each with its simulation", () => {
     const { cards } = recommendationCards({ congestion, recommendation: rec });
     expect(cards.map((c) => c.title)).toEqual(["Tilt Adjustment", "Carrier Extension"]);
-    expect(cards[1]).toMatchObject({ recoveryPct: 60, gainUe: 8, gainGb: 12, feasibilityPct: 100 });
+    expect(cards[0]).toMatchObject({ recoveryPct: 30, gainUe: 5, gainGb: 9, daysBefore: 20, daysAfter: 2, daysRange: [0, 20], spills: 1, evidence: "physics", setting: { tilt_delta_deg: 3 } });
+    expect(cards[1]).toMatchObject({ recoveryPct: 60, gainUe: 8, gainGb: 12, daysAfter: 7, daysRange: [3, 20], spills: 0, evidence: "estimate" });
   });
 
-  it("shows no gain for an OPEX action, as real data did not confirm it", () => {
-    const { cards } = recommendationCards({ congestion, recommendation: rec });
-    expect(cards[0]).toMatchObject({ recoveryPct: null, gainUe: null, gainGb: null, feasibilityPct: null });
-  });
-
-  it("keeps the simulated days of a CAPEX action", () => {
-    const capex = { ...rec, action_id: "add_sector", family: "CAPEX" } as V3CellDetail["recommendation"];
-    expect(recommendationCards({ congestion, recommendation: capex }).cards[0]).toMatchObject({ recoveryPct: 30, daysBefore: 20, daysAfter: 2, spills: 1 });
+  it("shows no simulated days for a network loaded by an older version", () => {
+    const old = { ...rec, setting: {}, sim_target_days_after: null, sim_newly_congested: null } as unknown as V3CellDetail["recommendation"];
+    expect(recommendationCards({ congestion, recommendation: old }).cards[0]).toMatchObject({ daysAfter: null, daysRange: null, spills: 0 });
   });
 
   it("explains why a cell has no action", () => {
@@ -92,23 +92,10 @@ it("refuses a day of another dataset than the network shown", async () => {
   }
 });
 
-it("reads the simulation on the day shown", () => {
-  const cell = (key: string, role: string, before: number[], after: number[]) => ({ cell_key: key, role, prb_before: before, prb_after: after, throughput_before: [1, 2], throughput_after: [3, 4], lost_users_before: 7, lost_users_after: 0 });
-  const res = { action_id: "downtilt", days: ["2026-12-01", "2026-12-02"], cells: [cell("A", "target", [90, 95], [70, 75]), cell("B", "neighbour", [40, 50], [41, 58]), cell("C", "neighbour", [40, 50], [40, 50])], target_congested_before: 2, target_congested_after: 0, net_users_recovered_month: 7, helpers_newly_congested: [], ensemble: { p_solved: 0.44 } } as unknown as V3SimResult;
-  const shown = consoleSimResult(res, "2026-12-02");
-  expect(shown.before.load).toBe(95);
-  expect(shown.after.load).toBe(75);
-  expect(shown.affected).toEqual([expect.objectContaining({ name: "B", delta: 8 })]);
-  expect(shown.chancePct).toBe(44);
-  // No measurement on the third: the last day before it, not the first of the month.
-  expect(consoleSimResult(res, "2026-12-03")).toMatchObject({ dayLabel: "02-12-2026", before: { load: 95 } });
-});
-
 it("shows a learned CAPEX result as monthly load only", () => {
   const shown = consoleLearnedResult({ method: "learned", action_id: "add_band", target: "A", cells: [{ cell_key: "A", role: "target", prb_before: 60, prb_after: 48.5 }, { cell_key: "B", role: "neighbour", prb_before: 40, prb_after: 37 }], error_points: 5.6, notes: [], is_synthetic: false });
   expect(shown.after.load).toBe(48.5);
   expect(shown.after.throughput).toBeNull();
-  expect(shown.chancePct).toBeNull();
   expect(shown.affected).toEqual([{ name: "B", delta: -3, before: 40, after: 37 }]);
   expect(shown.verdict).toBe("Monthly average load falls by 11.5 points.");
 });
@@ -131,6 +118,22 @@ it("shows a tilt estimate as a range, never tested", () => {
   expect([shown.after.load, shown.loadRange, shown.unproven]).toEqual([null, [57, 59], "Physical estimate, not validated."]);
 });
 
+it("shows where the users go as ranges, and what each new equipment rests on", () => {
+  const cells = [
+    { cell_key: "A", role: "target" as const, prb_before: 90, prb_after: null, prb_after_range: [60, 90] as [number, number] },
+    { cell_key: "B", role: "neighbour" as const, prb_before: 40, prb_after: null, prb_after_range: [42, 50] as [number, number] },
+  ];
+  const result = (action_id: string, evidence: "estimate" | "physics", notes: string[]) => consoleLearnedResult({ method: "learned", action_id, target: "A", cells, error_points: null, validated: false, evidence, busy_hour: true, notes, is_synthetic: false });
+  const site = result("new_site", "estimate", ["nouveau site à 480 m devant la cellule", "KPI du réseau importé, moyenne de 28 jours à l’heure de pointe"]);
+  expect(site.affected).toEqual([{ name: "B", delta: 6, before: 40, after: 46, range: [42, 50] }]);
+  expect(site.unproven).toBe("Estimate: better than no change on real cases, but not precise for one cell.");
+  expect(site.note).toMatch(/^Simulated: new site 480 m in front of the cell\. Computed from physics.*The loads of the neighbors are physical estimates, never checked on real cases\. Not predicted: throughput\.$/);
+  const sector = result("add_sector", "physics", ["nouveau secteur à 60°"]);
+  expect(sector.unproven).toBe("Physical estimate, not validated.");
+  expect(sector.note).toContain("No real case confirms this effect here");
+  expect(result("add_band", "estimate", ["nouvelle porteuse L800 (10 MHz) sur le secteur"]).note).toContain("Simulated: new carrier L800 (10 MHz) on the sector. At best the users spread");
+});
+
 it("says which load a result is about, and passes on its warnings in English", () => {
   const res = { method: "learned" as const, action_id: "interband_balancing", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: 2, notes: [], is_synthetic: false };
   const busy = consoleLearnedResult({ ...res, busy_hour: true, warnings: ["Au-dessus de 80 % de PRB, l’erreur est plus grande.", "1 bande(s) du secteur déjà au-dessus de 80 % de PRB : peu de place pour ces utilisateurs, effet non prédit."] });
@@ -151,13 +154,13 @@ it("claims a measured error only when the server has one, and names synthetic KP
   const res = { method: "learned" as const, action_id: "neighbour_offload", target: "A", cells: [{ cell_key: "A", role: "target" as const, prb_before: 90, prb_after: 70 }], error_points: null, validated: false, busy_hour: true, notes: [], is_synthetic: true };
   const bare = consoleLearnedResult(res);
   expect(bare.unproven).toBe("Not validated: published load formula, not checked on this network. The tested model is not installed on this server.");
-  expect(bare.note).toBe("Not predicted: load added to other sites, throughput, congested days.");
+  expect(bare.note).toBe("Not predicted: load added to other sites, throughput.");
   expect([bare.learnedError, bare.synthetic]).toEqual([null, true]);
   const tested = consoleLearnedResult({ ...res, action_id: "interband_balancing", error_points: 2, validated: true });
   expect(tested.unproven).toBeUndefined();
-  expect(tested.note).toBe("Tested on real before/after cases. Average error: 2.0 load points. The users go to the other bands in proportion to their active users. Not predicted: throughput, congested days.");
+  expect(tested.note).toBe("Tested on real before/after cases. Average error: 2.0 load points. The users go to the other bands in proportion to their active users. Not predicted: throughput.");
   const real = consoleLearnedResult({ ...res, error_points: 2, validated: true, is_synthetic: false, throughput_kbps: [2000, 3000], throughput_error_percent: 21, active_error_percent: 13, cells: [{ ...res.cells[0], prb_after_range: [61, 79] }] });
-  expect(real.note).toBe("Tested on real before/after cases. Average error: 2.0 load points, 21% for the throughput, 13% for the active users. 9 test cases in 10 would end between 61% and 79% load. These are averages over the 4 busiest hours. Not predicted: load added to other sites, congested days.");
+  expect(real.note).toBe("Tested on real before/after cases. Average error: 2.0 load points, 21% for the throughput, 13% for the active users. 9 test cases in 10 would end between 61% and 79% load. These are averages over the 4 busiest hours. Not predicted: load added to other sites.");
   expect(consoleLearnedResult({ ...res, action_id: "downtilt" }).note).toContain("Computed from physics");
   expect(consoleLearnedResult({ ...res, action_id: "interband_balancing", error_points: 2, validated: true, helper_error_points: 3 }).note).toContain("3.0 for the bands that receive the users");
 });
@@ -179,7 +182,7 @@ it("shows the area a downtilt acts on, from geometry alone", () => {
 });
 
 it("says what backs each recommended action", () => {
-  const alternative = { action_id: "tilt_power", family: "OPEX", reason: null, recovery_rate: 0.1, feasibility: 1, recovered_users_month: 1, recovered_gb_month: 1, evidence: "physics" };
+  const alternative = { action_id: "tilt_power", family: "OPEX", reason: null, recovery_rate: 0.1, recovered_users_month: 1, recovered_gb_month: 1, evidence: "physics" };
   const recommendation = { ...alternative, action_id: "downtilt", evidence: "estimate", exclusion: null, alternatives: [alternative, { ...alternative, action_id: "add_band", family: "CAPEX", evidence: undefined }] } as unknown as V3CellDetail["recommendation"];
   expect(recommendationCards({ congestion: null, recommendation }).cards.map((c) => c.evidence)).toEqual(["estimate", "physics", null]);
 });

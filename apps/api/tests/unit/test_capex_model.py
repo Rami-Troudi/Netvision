@@ -6,10 +6,10 @@ import lightgbm as lgb
 import numpy as np
 import pytest
 from fastapi import HTTPException
-from test_v3_sim import _network
+from networks import _network
 
-from smart_capex_api.capex_model import LEARNED_ACTIONS, CapexModel, PredictionUnavailable
-from smart_capex_api.v3_routes import SimulationRequest, _action_list, _run_simulation
+from smart_capex_api.capex_model import CapexModel, PredictionUnavailable
+from smart_capex_api.v3_routes import SimulationRequest, _run_simulation
 
 TARGET = "A-S1-L1800"
 FEATURES = {"add_band": ["prb0", "new_l", "new_h", "bwnew"], "new_site": ["prb0", "dist", "off"]}
@@ -57,14 +57,14 @@ def test_added_carrier_changes_the_sector_only(tmp_path) -> None:
     assert "ensemble" not in res and "target_congested_after" not in res
 
 
-def test_no_prediction_without_the_private_model_or_the_cell_kpis(tmp_path) -> None:
+def test_formulas_answer_without_the_private_model_or_the_cell_kpis(tmp_path) -> None:
     cells, days = _network()
     for folder in ("", str(tmp_path / "missing"), _bundle(tmp_path, cells, skip=(TARGET,))):
-        for action in LEARNED_ACTIONS:
-            with pytest.raises(HTTPException) as err:
-                _run_simulation(cells, days, TARGET, SimulationRequest(action_id=action), folder)
-            assert err.value.status_code == 422
-            assert "Pas de prédiction" in err.value.detail
+        res = _run_simulation(cells, days, TARGET, SimulationRequest(action_id="add_band"), folder)
+        low, high = res["cells"][0]["prb_after_range"]
+        # 30 MHz become 45 MHz: at best a third of the users leave. At worst, none.
+        assert low == pytest.approx(100 * (1 - 0.08 ** (2 / 3)), abs=0.1) and high == 92.0
+        assert res["evidence"] == "estimate" and res["validated"] is False
 
 
 def test_model_refuses_opex_and_untested_capex_actions(tmp_path) -> None:
@@ -89,13 +89,6 @@ def test_new_site_is_limited_to_the_proven_distance(tmp_path) -> None:
         else:
             with pytest.raises(PredictionUnavailable):
                 model.predict(others + near, TARGET, "new_site")
-
-
-def test_learned_actions_are_not_ranked_by_the_simulator() -> None:
-    cells, days = _network()
-    actions = _action_list(cells, days, TARGET, compare=True)
-    assert all(a["outcome"] is None for a in actions if a["action_id"] in LEARNED_ACTIONS)
-    assert not any(a["best_simulated"] for a in actions if a["action_id"] in LEARNED_ACTIONS)
 
 
 def _damage_meta(folder, change) -> None:
@@ -130,11 +123,16 @@ DAMAGE = {
 
 
 @pytest.mark.parametrize("damage", DAMAGE)
-def test_damaged_folder_gives_a_reason_not_a_crash(tmp_path, damage) -> None:
+def test_damaged_folder_never_crashes(tmp_path, damage) -> None:
     cells, days = _network()
     folder = _bundle(tmp_path, cells)
     DAMAGE[damage](tmp_path)
-    with pytest.raises(HTTPException) as err:
-        _run_simulation(cells, days, TARGET, SimulationRequest(action_id="add_band"), folder)
-    assert err.value.status_code == 422
-    assert "Pas de prédiction" in err.value.detail and folder not in err.value.detail
+    request = SimulationRequest(action_id="add_band")
+    if "model.json" in damage:  # then the folder gives no KPI either
+        with pytest.raises(HTTPException) as err:
+            _run_simulation(cells, days, TARGET, request, folder)
+        assert err.value.status_code == 422
+        assert "Pas de prédiction" in err.value.detail and folder not in err.value.detail
+    else:  # the formulas answer, and say that they are not the tested model
+        found = _run_simulation(cells, days, TARGET, request, folder)
+        assert found["validated"] is False and found["evidence"] == "estimate"

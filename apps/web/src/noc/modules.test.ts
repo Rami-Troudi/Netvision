@@ -26,8 +26,24 @@ describe("engine reasons", () => {
   ])("translates %s", (french, english) => expect(toEnglish(french)).toBe(english));
 
   // One sample of every French text that the API can send to this page:
-  // v3_engine.py, v3_sim.py, opex_model.py, capex_model.py and v3_routes.py.
+  // recommender.py (and older reasons), opex_model.py, capex_model.py and v3_routes.py.
   it.each([
+    "35 % des utilisateurs vers 2 bande(s) du secteur",
+    "décalage de 5 dB : environ 24 % des utilisateurs",
+    "-2° de tilt sur TN-MOCK-001842-S2-N3500",
+    "TA p90 1200 m pour un site voisin à 600 m : +2° de tilt",
+    "TA p90 1200 m pour un site voisin à 600 m : -3 dB de puissance",
+    "nouveau secteur à 171°",
+    "nouveau site à 255 m devant la cellule",
+    "nouvelle porteuse L800 (10 MHz) sur le secteur",
+    "aucune action simulable ici",
+    "décalage d’environ 3.2 dB vers les voisines",
+    "downtilt de 2.5°",
+    "uptilt de 2° de B-S1-L1800",
+    "puissance -3 dB",
+    "B-S1-L1800 passerait au-dessus de 80 % de PRB.",
+    "Avec 6 dB de décalage, le modèle radio ne déplace qu’environ 36 % des utilisateurs.",
+    "aucune bande 4G à ajouter.",
     "1 bande(s) sœur(s) sous 70 % PRB",
     "2 voisine(s) en recouvrement sous 70 % PRB",
     "cellule en vis-à-vis inclinée ≥ 4° et peu chargée",

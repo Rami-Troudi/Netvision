@@ -47,16 +47,16 @@ function recommendation(key: string, action_id: string, family: "OPEX" | "CAPEX"
     cell_key: key, site_id: site(key), sector: sector(key), technology: technology(key), band: band(key),
     longitude: c.lon, latitude: c.lat, priority: "P1", days_congested: daysCongested(c), days_observed: 3,
     lost_users_month: lost(c), lost_gb_month: lost(c) * 4, action_id, family, label: action_id,
-    recovery_rate: 0.5, feasibility: 1, recovered_users_month: users, recovered_gb_month: users * 4,
+    recovery_rate: 0.5, recovered_users_month: users, recovered_gb_month: users * 4,
     helper_cells: [], reason, exclusion: null, alternatives: [],
-    sim_target_days_before: null, sim_target_days_after: null, sim_newly_congested: null,
+    sim_target_days_before: daysCongested(c), sim_target_days_after: 0, sim_newly_congested: [] as string[], setting: {},
   };
 }
 // Not in order of gain: the worklist has to sort them.
 const RECOMMENDATIONS = [
-  { ...recommendation(CELL_5G, "tilt_power", "OPEX", 3, "puissance 40.0 dBm sur 46.0 max"), evidence: "physics" },
-  recommendation(BALANCED, "interband_balancing", "OPEX", 12, "1 bande(s) sœur(s) sous 70 % PRB"),
-  recommendation(NEW_BAND, "add_band", "CAPEX", 7, "bande absente : L800"),
+  { ...recommendation(CELL_5G, "tilt_power", "OPEX", 3, "TA p90 1200 m pour un site voisin à 600 m : -4 dB de puissance"), evidence: "physics", setting: { power_delta_db: -4, days_after_range: [0, 1] } },
+  recommendation(BALANCED, "interband_balancing", "OPEX", 12, "32 % des utilisateurs vers 1 bande(s) du secteur"),
+  recommendation(NEW_BAND, "add_band", "CAPEX", 7, "nouvelle porteuse L800 (10 MHz) sur le secteur"),
 ];
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
@@ -83,7 +83,7 @@ function cellDetail(key: string) {
 }
 
 const action = (action_id: string, evidence: string | null, blocked: string | null = null) =>
-  ({ action_id, family: evidence ? "OPEX" : "CAPEX", label: action_id, suggested: false, recommended: false, best_simulated: false, applicable: !blocked, reason: blocked, helpers: [], evidence, outcome: null });
+  ({ action_id, family: evidence ? "OPEX" : "CAPEX", label: action_id, suggested: false, recommended: false, applicable: !blocked, reason: blocked, helpers: [], evidence });
 const ACTIONS = [
   { ...action("interband_balancing", "validated"), share_needed: { needed: 0.32, safer: 0.41, most: 0.5, sector_full: false }, share_range: [0.1, 0.5] },
   action("neighbour_offload", "validated", "Aucune cellule d’appui disponible."),
@@ -106,8 +106,11 @@ const ANSWERS: Record<string, unknown> = {
   interband_balancing: LEARNED,
   tilt_power: {
     ...LEARNED, action_id: "tilt_power", target: CELL_5G, error_points: null, validated: false, evidence: "physics", helper_error_points: null,
-    warnings: ["Plus de puissance attire des utilisateurs : la charge de cette cellule monte. Pour la soulager, baissez la puissance."],
-    cells: [{ cell_key: CELL_5G, role: "target", prb_before: 92, prb_after: null, prb_after_range: [92, 97] }],
+    notes: ["puissance -4 dB"], warnings: ["En 5G, le modèle radio suppose un faisceau fixe."],
+    cells: [
+      { cell_key: CELL_5G, role: "target", prb_before: 92, prb_after: null, prb_after_range: [74, 92] },
+      { cell_key: "DEMO-C-S1-L800", role: "neighbour", prb_before: 30, prb_after: null, prb_after_range: [30, 34] },
+    ],
   },
 };
 

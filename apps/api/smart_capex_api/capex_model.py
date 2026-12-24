@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .v3_engine import BANDS_4G, CellConfig, SiteIndex, angle_diff, bearing_deg, distance_m
+from .v3_engine import BANDS_4G, CellConfig, angle_diff, bearing_deg, distance_m, nearest_site_m
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +77,8 @@ class CapexPrediction:
     throughput_error_percent: float | None = None
     active_error_percent: float | None = None
     """Average errors in the same test."""
+    evidence: str | None = None
+    """What backs the result, when it depends on more than the action and the technology."""
     helper_error_points: float | None = None
     """Average PRB error for the bands that receive the users."""
 
@@ -173,7 +175,7 @@ class CapexModel:
         return CapexPrediction("add_band", cell.cell_key, cells, error, [note, self._note()])
 
     def _new_site(self, configs, known, cell: CellConfig) -> CapexPrediction:
-        near = SiteIndex.build(configs).nearest_m.get(cell.site_id, math.inf)
+        near = nearest_site_m(configs)[cell.site_id]
         away = 0.9 * near  # same place as the simulator: in front of the cell
         if away >= NEW_SITE_MAX_M:
             raise PredictionUnavailable(

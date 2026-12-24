@@ -59,10 +59,9 @@ export async function renderRecommendationsPanel(cellName) {
                     </div>
                     <div class="reco-body">${escapeHtml(card.reason)}</div>
                     <div class="reco-metrics">
-                        ${card.daysBefore === null ? '' : metric(t('Congested days'), `${card.daysBefore} → ${card.daysAfter}`)}
+                        ${card.daysBefore === null || card.daysAfter === null ? '' : metric(t('Congested days, estimated'), daysText(card))}
                         ${metric(t('Monthly loss'), t('{0} users, {1} GB', formatNumber(payload.lossUe), formatNumber(payload.lossGb)))}
-                        ${card.gainUe === null ? '' : metric(t('Monthly gain'), t('{0} users, {1} GB', formatNumber(card.gainUe), formatNumber(card.gainGb)))}
-                        ${card.feasibilityPct === null ? '' : metric(t('Feasibility'), percent(card.feasibilityPct))}
+                        ${card.gainUe === null ? '' : metric(t('Monthly gain, estimated'), t('{0} users, {1} GB', formatNumber(card.gainUe), formatNumber(card.gainGb)))}
                     </div>
                     ${card.spills ? `<div class="reco-warning">${plural(card.spills, 'Overloads {0} neighbor cell', 'Overloads {0} neighbor cells')}</div>` : ''}
                     <button class="reco-apply-btn" data-reco-idx="${idx}"><span class="icon">bolt</span>${t('Simulate this action')}</button>
@@ -80,6 +79,12 @@ export async function renderRecommendationsPanel(cellName) {
     } catch (err) {
         if (requestSeq === recommendationRequestSeq) showNote(t('Recommendations unavailable: {0}', err?.message || t('Unknown error')));
     }
+}
+
+/** "20 → 3 (0 to 8)": the range follows when the two ends differ. */
+function daysText({ daysBefore, daysAfter, daysRange }) {
+    const range = daysRange && daysRange[0] !== daysRange[1] ? ` (${t('{0} to {1}', ...daysRange)})` : '';
+    return `${daysBefore} → ${daysAfter}${range}`;
 }
 
 function getRecoIcon(actionId) {
@@ -101,7 +106,7 @@ function applyRecommendation(idx) {
     const actionSelect = document.getElementById('action-select');
     if (!recommendation || !actionSelect) return;
     actionSelect.value = recommendation.actionId;
-    buildActionParamsUI(recommendation.actionId);
+    buildActionParamsUI(recommendation.actionId, recommendation.setting);
     showSection('action-panel');
     runSimulation(recommendation.cellName, recommendation.actionId);
 }
