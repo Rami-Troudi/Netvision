@@ -35,6 +35,8 @@ describe("engine reasons", () => {
     "TA p90 1200 m pour un site voisin à 600 m : -3 dB de puissance",
     "nouveau secteur à 171°",
     "nouveau site à 255 m devant la cellule",
+    "aucune autre action ne suffit : nouveau site à 255 m devant la cellule",
+    "décalage de 5 dB : environ 24 % des utilisateurs ; nouveau secteur à 171°",
     "nouvelle porteuse L800 (10 MHz) sur le secteur",
     "aucune action simulable ici",
     "décalage d’environ 3.2 dB vers les voisines",

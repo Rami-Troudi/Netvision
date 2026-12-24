@@ -59,6 +59,15 @@ describe("recommendationCards", () => {
     expect(cards[1]).toMatchObject({ recoveryPct: 60, gainUe: 8, gainGb: 12, daysAfter: 7, daysRange: [3, 20], spills: 0, evidence: "estimate" });
   });
 
+  it("names both actions when two go together, with the longest delay", () => {
+    const setting = { share: 0.3, also: { action_id: "add_sector" }, days_after_range: [0, 20] };
+    const pair = { ...rec, action_id: "neighbour_offload", reason: "décalage de 5 dB : environ 30 % des utilisateurs ; nouveau secteur à 171°", setting } as unknown as V3CellDetail["recommendation"];
+    expect(recommendationCards({ congestion, recommendation: pair }).cards[0]).toMatchObject({
+      title: "Neighbor Offload + Add Sector", timeline: "long_terme", setting,
+      reason: "Offset of 5 dB to the neighbors: about 30% of the users leave; new sector at 171°",
+    });
+  });
+
   it("shows no simulated days for a network loaded by an older version", () => {
     const old = { ...rec, setting: {}, sim_target_days_after: null, sim_newly_congested: null } as unknown as V3CellDetail["recommendation"];
     expect(recommendationCards({ congestion, recommendation: old }).cards[0]).toMatchObject({ daysAfter: null, daysRange: null, spills: 0 });

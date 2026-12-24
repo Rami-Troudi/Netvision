@@ -2,7 +2,7 @@
 // console-fixtures.ts answers the API and the map tiles.
 import { readFile } from "node:fs/promises";
 import { test as base, expect, type Download, type Page } from "@playwright/test";
-import { BALANCED, CELL_5G, DAYS, mockApi, NEW_BAND, SYNTHETIC, type MockApi } from "./console-fixtures";
+import { cellDetail, BALANCED, CELL_5G, DAYS, mockApi, NEW_BAND, SYNTHETIC, type MockApi } from "./console-fixtures";
 
 /** Every test also fails on a console error, a page error or an unknown request. */
 const test = base.extend<{ api: MockApi }>({
@@ -180,6 +180,25 @@ test("an action that real data did not confirm shows a physical estimate, marked
   await expect(result).toContainText("Simulated: power -4 dB.");
   await expect(result).toContainText(/DEMO-C-S1-L800\s*\+?0(\.0)? to \+4/);
   await expect(result).toContainText("Real sectors did not confirm this effect");
+});
+
+test("two actions recommended together are simulated together", async ({ page }) => {
+  const detail = cellDetail(BALANCED) as { recommendation: object };
+  const also = { action_id: "neighbour_offload", share: 0.2 };
+  // A copy: the other tests use the same recommendation.
+  detail.recommendation = { ...detail.recommendation, setting: { share: 0.3, also }, reason: "30 % des utilisateurs vers 1 bande(s) du secteur ; décalage de 2 dB : environ 20 % des utilisateurs" };
+  await page.route(`**/v3/cells/${BALANCED}`, (route) => route.fulfill({ json: detail }));
+  await open(page);
+  await pick(page, BALANCED);
+  await expect(page.locator("#cell-suggestion")).toContainText("Load Rebalancing + Neighbor Offload");
+  let sent = page.waitForRequest(/\/simulate$/);
+  await page.getByRole("button", { name: "Simulate this action" }).click();
+  expect((await sent).postDataJSON()).toEqual({ action_id: "interband_balancing", share: 0.3, also });
+  await expect(page.locator(".action-also")).toContainText("Together with: Neighbor Offload (20.0%)");
+  await page.locator("[data-drop-also]").click();
+  sent = page.waitForRequest(/\/simulate$/);
+  await page.locator("#action-run").click();
+  expect((await sent).postDataJSON()).toEqual({ action_id: "interband_balancing", share: 0.3 });
 });
 
 test("a refused prediction is an answer, not a failure", async ({ page, api }) => {

@@ -70,7 +70,7 @@ function dayColumns(at: number) {
   };
 }
 
-function cellDetail(key: string) {
+export function cellDetail(key: string) {
   const c = CELLS.find((x) => x.key === key)!;
   return {
     is_synthetic: true,

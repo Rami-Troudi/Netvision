@@ -1,6 +1,6 @@
 // The Action Simulator and Site Planning sections.
 import { simParam } from '../../radio/v3Model';
-import { ACTIONS, shareNeededText, tiltAreaText } from '../consoleData';
+import { ACTIONS, actionName, shareNeededText, tiltAreaText } from '../consoleData';
 import { announce } from '../panels';
 import { language, t } from '../text';
 import { showNotification } from './dialogs';
@@ -91,12 +91,13 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId }) 
     const current = () => resultEl.dataset.seq === String(seq) && state.selectedCellName === cellName;
     resultEl.innerHTML = `<div class="action-hint">${t('Simulating…')}</div>`;
     runBtn.disabled = true;
+    const name = actionName(actionId, params.also?.action_id);
     try {
         const result = await api.simulate(cellName, actionId, params);
         if (current()) {
             renderSimulationResult(resultEl, result);
-            announce(`${ACTIONS[actionId]?.name || actionId}: ${result.verdict}`);
-            state.workbench?.simulated(cellName, t('{0} on {1}', ACTIONS[actionId]?.name || actionId, cellName), result);
+            announce(`${name}: ${result.verdict}`);
+            state.workbench?.simulated(cellName, t('{0} on {1}', name, cellName), result);
         }
     } catch (err) {
         // "No prediction" is an answer, not a failure.
@@ -214,6 +215,11 @@ export function buildActionParamsUI(actionId, setting) {
     const cell = state.selectedCellName || '';
     const previous = container.dataset.action === actionId && container.dataset.cell === cell ? document.getElementById('param-value') : null;
     const share = known?.share_needed;
+    // The second action of a recommendation stays until another action or cell is picked.
+    const same = container.dataset.action === actionId && container.dataset.cell === cell;
+    const kept = same && container.dataset.also ? JSON.parse(container.dataset.also) : undefined;
+    const also = setting ? setting.also : kept;
+    container.dataset.also = also ? JSON.stringify(also) : '';
     container.dataset.action = actionId;
     container.dataset.cell = cell;
     const param = simParam(actionId, known?.share_range);
@@ -237,7 +243,13 @@ export function buildActionParamsUI(actionId, setting) {
             <div class="action-hint">${required ? t('Share of the connected users that leaves this cell.') : t('Leave empty for the automatic setting.')} ${t('Range {0} to {1}.', Math.round(param.min * scale * 10) / 10, Math.round(param.max * scale * 10) / 10)}</div>
             ${share ? `<div class="action-hint" data-share-needed>${escapeHtml(shareNeededText(share))}</div>` : ''}
             ${known?.antenna ? '<div class="action-hint" data-tilt-area></div>' : ''}` : ''}
+        ${also ? `<div class="action-also"><span>${t('Together with: {0}', escapeHtml(stepText(also)))}</span> <button type="button" class="link-btn" data-drop-also>${t('Remove')}</button></div>` : ''}
     `);
+    container.querySelector('[data-drop-also]')?.addEventListener('click', () => {
+        container.dataset.also = '';
+        container.querySelector('.action-also').remove();
+        document.getElementById('action-run')?.focus();
+    });
     const input = document.getElementById('param-value');
     if (!input) return;
     // Above 80% PRB the share needed comes first; when none is enough the box stays empty.
@@ -250,6 +262,15 @@ export function buildActionParamsUI(actionId, setting) {
     };
     showArea();
     input.addEventListener('input', () => { input.dataset.typed = '1'; showArea(); });
+}
+
+/** "Load Rebalancing (25%)" */
+function stepText(step) {
+    const param = simParam(step.action_id);
+    const value = param && step[param.key];
+    if (value === undefined || value === null) return actionName(step.action_id);
+    const shown = param.unit === '%' ? formatPercent(100 * value) : param.unit === '°' ? `${value}°` : `${value} ${param.unit}`;
+    return `${actionName(step.action_id)} (${shown})`;
 }
 
 const PARAM_LABELS = Object.freeze({
@@ -284,10 +305,11 @@ export function runSimulation(cellName, actionId) {
         document.getElementById('param-value')?.focus();
         return;
     }
+    const also = document.getElementById('action-params')?.dataset.also;
     simulateInto({
         cellName,
         actionId,
-        params,
+        params: also ? { ...params, also: JSON.parse(also) } : params,
         resultId: 'action-result',
         buttonId: 'action-run',
     });

@@ -62,6 +62,7 @@ import csv
 import json
 import logging
 import math
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -82,6 +83,7 @@ from .capex_model import CapexCell, CapexPrediction, PredictionUnavailable, load
 from .v3_engine import (
     ACTION_PRIORS,
     BANDS_4G,
+    CHRONIC_MIN_DAYS,
     TRIAL_POWER_DB,
     TRIAL_TILT_DEG,
     CellConfig,
@@ -168,6 +170,30 @@ class CellInputs:
     days: int | None = None
     """Days of KPIs of the cell in the dataset; None when they come from the private folder."""
     synthetic: bool = False
+    full: frozenset[str] = frozenset()
+    """Cells of the dataset congested on too many days to take more users."""
+
+
+@dataclass(frozen=True)
+class Step:
+    """One action with its setting."""
+
+    action_id: str
+    share: float | None = None
+    tilt_delta_deg: float | None = None
+    power_delta_db: float | None = None
+    facing: str | None = None
+    """The cell to uptilt."""
+
+
+@dataclass(frozen=True)
+class Effect:
+    """Where the users go with one action, what was done, and what backs it if that depends."""
+
+    moves: Moves
+    done: str
+    warnings: list[str] = field(default_factory=list)
+    evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -225,6 +251,7 @@ def dataset_inputs(
     days = [d for d in days if d.cell_key in cells]
     kpis = dataset_kpis(days)
     kpis_4g = {k: v for k, v in kpis.items() if cells[k].technology == "4G"}
+    over = Counter(d.cell_key for d in days if d.prb is not None and d.prb > HIGH_PRB)
     return CellInputs(
         cells_4g=kpis_4g,
         # Without users a band has no weight in its sector.
@@ -238,6 +265,7 @@ def dataset_inputs(
         },
         days=sum(d.cell_key == target and d.prb is not None for d in days),
         synthetic=synthetic,
+        full=frozenset(k for k, n in over.items() if n >= CHRONIC_MIN_DAYS),
     )
 
 
@@ -386,11 +414,14 @@ class OpexModel:
         uptilt."""
         cell = next(c for c in configs if c.cell_key == target)
         kpis = self._own(action_id, cell, dataset)
-        if action_id in ANTENNA_ACTIONS:
-            change = power_delta_db if action_id == "tilt_power" else tilt_delta_deg
-            result = self._antenna(configs, cell, action_id, change, facing, kpis)
-        elif action_id in CAPEX_ACTIONS:
-            result = self._new_cells(configs, cell, action_id, kpis)
+        if action_id in (*ANTENNA_ACTIONS, *CAPEX_ACTIONS):
+            before = self._load_before(cell, kpis)
+            step = Step(action_id, None, tilt_delta_deg, power_delta_db, facing)
+            effect = self._moves(configs, cell, step, kpis)
+            result = self._from_moves(
+                action_id, cell, before, effect.moves, configs, kpis, effect.done, effect.warnings
+            )
+            result = replace(result, evidence=effect.evidence)
         elif cell.technology == "5G" and action_id == "interband_balancing":
             result = self._balancing_5g(configs, cell, share, kpis)
         elif cell.technology == "5G":
@@ -508,16 +539,69 @@ class OpexModel:
             raise PredictionUnavailable(TOO_LIGHT)
         return before
 
-    def _antenna(
+    def predict_pair(
         self,
+        configs: Sequence[CellConfig],
+        target: str,
+        steps: Sequence[Step],
+        dataset: CellInputs | None = None,
+    ) -> CapexPrediction:
+        """Two actions together, always with the formulas: no real case had both."""
+        cell = next(c for c in configs if c.cell_key == target)
+        kpis = self._own(steps[0].action_id, cell, dataset)
+        before = self._load_before(cell, kpis)
+        one, two = (self._moves(configs, cell, step, kpis) for step in steps)
+        done = f"{one.done} ; {two.done}"
+        warnings = list(dict.fromkeys([*one.warnings, *two.warnings]))
+        moves = one.moves.then(two.moves)
+        result = self._from_moves(
+            steps[0].action_id, cell, before, moves, configs, kpis, done, warnings
+        )
+        return replace(result, evidence="physics")
+
+    def _moves(
+        self, configs: Sequence[CellConfig], cell: CellConfig, step: Step, kpis: CellInputs
+    ) -> Effect:
+        """Where the users go with one action."""
+        if step.action_id in ANTENNA_ACTIONS:
+            power = step.action_id == "tilt_power"
+            change = step.power_delta_db if power else step.tilt_delta_deg
+            return self._antenna(configs, cell, step.action_id, change, step.facing)
+        if step.action_id in CAPEX_ACTIONS:
+            return self._new_cells(configs, cell, step.action_id)
+        share = _checked_share(step.share, MIN_SHARE_FORMULA, MAX_SHARE_FORMULA, tested=False)
+        kept = (1 - share, 1 - share)
+        if step.action_id == "neighbour_offload":
+            offset, moves = ServiceArea(Bands(configs), cell).offset_for(share)
+            reached = 1 - sum(moves.kept) / 2
+            scale = share / reached if reached > 0 else 0.0
+            to = {k: (a * scale, b * scale) for k, (a, b) in moves.to.items()}
+            return Effect(Moves(kept, to), f"décalage d’environ {offset:.1f} dB vers les voisines")
+        sector = (cell.site_id, cell.sector, cell.technology)
+        table = kpis.cells_5g if cell.technology == "5G" else kpis.bands_4g
+        bands = {
+            c.cell_key: table[c.cell_key]
+            for c in configs
+            if (c.site_id, c.sector, c.technology) == sector
+            and c != cell
+            and table.get(c.cell_key, {}).get("usr0", 0) > 0
+        }
+        bands = _with_room(bands, kpis)
+        users = sum(b["usr0"] for b in bands.values())
+        if not users > 0:
+            raise PredictionUnavailable("aucune autre bande du secteur n’a les KPI nécessaires.")
+        to = {k: (share * b["usr0"] / users,) * 2 for k, b in bands.items()}
+        done = f"{100 * share:.0f} % des utilisateurs vers {len(to)} bande(s) du secteur"
+        return Effect(Moves(kept, to), done)
+
+    @staticmethod
+    def _antenna(
         configs: Sequence[CellConfig],
         cell: CellConfig,
         action_id: str,
         change: float | None,
         facing: str | None,
-        kpis: CellInputs,
-    ) -> CapexPrediction:
-        before = self._load_before(cell, kpis)
+    ) -> Effect:
         warnings = []
         if action_id == "tilt_power":
             room = cell.max_power_dbm - cell.power_dbm
@@ -554,37 +638,30 @@ class OpexModel:
         moves = no_change_too(area.changed(changed))
         if cell.technology == "5G":
             warnings.append(FIXED_BEAM)
-        return self._from_moves(action_id, cell, before, moves, configs, kpis, done, warnings)
+        return Effect(moves, done, warnings)
 
-    def _new_cells(
-        self, configs: Sequence[CellConfig], cell: CellConfig, action_id: str, kpis: CellInputs
-    ) -> CapexPrediction:
+    @staticmethod
+    def _new_cells(configs: Sequence[CellConfig], cell: CellConfig, action_id: str) -> Effect:
         """An added band, sector or site, from the radio model and the bandwidths."""
-        before = self._load_before(cell, kpis)
         site = [c for c in configs if c.site_id == cell.site_id]
         if action_id == "add_band":
             added = new_band(cell, site) if cell.technology == "4G" else None
             if added is None:
                 raise PredictionUnavailable("aucune bande 4G à ajouter.")
             band, width, moves = added
-            done = f"nouvelle porteuse {band} ({width:.0f} MHz) sur le secteur"
-            return self._from_moves(action_id, cell, before, moves, configs, kpis, done, [])
+            return Effect(moves, f"nouvelle porteuse {band} ({width:.0f} MHz) sur le secteur")
         area = ServiceArea(Bands(configs), cell)
         if action_id == "add_sector":
             sector, moves = best_new_sector(area, [c.azimuth_deg for c in site])
-            moves, done = no_change_too(moves), f"nouveau secteur à {sector.azimuth_deg:.0f}°"
-        else:
-            here = (cell.longitude, cell.latitude)
-            away = {c.site_id: (c.longitude, c.latitude) for c in configs}
-            away.pop(cell.site_id)
-            nearest = min(distance_m(*here, *there) for there in away.values())
-            distance, moves = best_new_site(area, nearest)
-            backed = evidence(action_id, cell.technology, distance)
-            moves = no_change_too(moves) if backed == "physics" else moves
-            done = f"nouveau site à {distance:.0f} m devant la cellule"
-            result = self._from_moves(action_id, cell, before, moves, configs, kpis, done, [])
-            return replace(result, evidence=backed)
-        return self._from_moves(action_id, cell, before, moves, configs, kpis, done, [])
+            return Effect(no_change_too(moves), f"nouveau secteur à {sector.azimuth_deg:.0f}°")
+        here = (cell.longitude, cell.latitude)
+        away = {c.site_id: (c.longitude, c.latitude) for c in configs}
+        away.pop(cell.site_id)
+        nearest = min(distance_m(*here, *there) for there in away.values())
+        distance, moves = best_new_site(area, nearest)
+        backed = evidence(action_id, cell.technology, distance)
+        moves = no_change_too(moves) if backed == "physics" else moves
+        return Effect(moves, f"nouveau site à {distance:.0f} m devant la cellule", evidence=backed)
 
     def _from_moves(
         self,
@@ -674,8 +751,9 @@ class OpexModel:
         sector = (cell.site_id, cell.sector, "5G")
         keys = {c.cell_key for c in configs if (c.site_id, c.sector, c.technology) == sector}
         keys.discard(cell.cell_key)
-        bands = [kpis.cells_5g[k] for k in keys if k in kpis.cells_5g]
-        bands = [b for b in bands if b["usr0"] > 0 and not math.isnan(b["prb0"])]
+        known = {k: kpis.cells_5g[k] for k in keys if k in kpis.cells_5g}
+        known = {k: b for k, b in known.items() if b["usr0"] > 0 and not math.isnan(b["prb0"])}
+        bands = list(_with_room(known, kpis).values())
         users = kpis.cells_5g[cell.cell_key]["usr0"]
         if not bands or math.isnan(users):
             raise PredictionUnavailable("aucune autre bande du secteur n’a les KPI nécessaires.")
@@ -848,14 +926,15 @@ class OpexModel:
             active_error_percent=errors["active_percent"],
         )
 
-    @staticmethod
-    def _other_bands(cell: CellConfig, kpis: CellInputs) -> Kpis:
+    def _other_bands(self, cell: CellConfig, kpis: CellInputs) -> Kpis:
         sector = kpis.sector_of[cell.cell_key]
-        return {
+        bands = {
             k: v
             for k, v in kpis.bands_4g.items()
             if kpis.sector_of[k] == sector and k != cell.cell_key
         }
+        # The trees were tested with all the bands of the sector.
+        return bands if self._busy else _with_room(bands, kpis)
 
     def _balancing(
         self, cell: CellConfig, share: float | None, kpis: CellInputs
@@ -942,6 +1021,11 @@ class OpexModel:
 
 
 NO_RANGE = Spread((), (None,))
+
+
+def _with_room(bands: Kpis, kpis: CellInputs) -> Kpis:
+    """The bands that are not congested themselves, or all of them when each one is."""
+    return {k: v for k, v in bands.items() if k not in kpis.full} or bands
 
 
 def _formula_change(prb: float, p: float, ratio: float) -> float:

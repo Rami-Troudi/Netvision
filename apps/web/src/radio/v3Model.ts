@@ -74,12 +74,22 @@ export interface V3Recommendation {
   evidence?: "validated" | "estimate" | "physics";
 }
 
+/** One action with its setting. */
+export interface V3Step {
+  action_id: string;
+  share?: number;
+  tilt_delta_deg?: number;
+  power_delta_db?: number;
+}
+
 /** The setting that the engine kept, with the days left congested at the two ends of the range. */
 export interface V3Setting {
   share?: number;
   tilt_delta_deg?: number;
   power_delta_db?: number;
   distance_m?: number;
+  /** A second action, when one is not enough. */
+  also?: V3Step;
   days_after_range?: [number, number] | null;
 }
 
@@ -182,12 +192,15 @@ export interface V3SimRequest {
   tilt_delta_deg?: number | null;
   power_delta_db?: number | null;
   share?: number | null;
+  also?: V3Step;
 }
 
 /** The change of load that a simulated action gives to the cell and to those around it. */
 export interface V3LearnedResult {
   method: "learned";
   action_id: string;
+  /** The second action simulated with it. */
+  also?: string | null;
   target: string;
   cells: Array<{
     cell_key: string;

@@ -69,7 +69,8 @@ export function updateNetworkSummary(features) {
         if (rec?.priority === 'P0') critical++;
         else if (rec?.priority === 'P1') high++;
         else if (f.properties.congested) medium++;
-        if (rec?.action_id) actionCounts.set(rec.action_id, (actionCounts.get(rec.action_id) || 0) + 1);
+        const action = rec?.setting?.also ? 'pair' : rec?.action_id;
+        if (action) actionCounts.set(action, (actionCounts.get(action) || 0) + 1);
     });
     const actionRows = [...actionCounts].sort((a, b) => b[1] - a[1]);
     const text = CONFIG.CHART.TEXT;
@@ -80,10 +81,10 @@ export function updateNetworkSummary(features) {
         upsertChart('actionDist', distCtx, {
             type: 'doughnut',
             data: {
-                labels: actionRows.map(([id]) => ACTIONS[id]?.name || id),
+                labels: actionRows.map(([id]) => (id === 'pair' ? t('Two actions together') : ACTIONS[id]?.name || id)),
                 datasets: [{
                     data: actionRows.map(([, cells]) => cells),
-                    backgroundColor: ['#FF7900', '#4BB4E6', '#50BE87', '#FFB4E6', '#A885D8', '#FFD200', '#000000', '#999999'],
+                    backgroundColor: ['#FF7900', '#4BB4E6', '#50BE87', '#FFB4E6', '#A885D8', '#FFD200', '#000000', '#999999', '#595959'],
                     borderColor: '#FFFFFF',
                     borderWidth: 1,
                 }],

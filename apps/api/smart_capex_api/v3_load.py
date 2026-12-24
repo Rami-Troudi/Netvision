@@ -80,7 +80,7 @@ async def load(data: Path, database_url: str) -> dict:
         "p1": sum(c.priority == "P1" for c in congestion.values()),
         "recommendations": sum(r.action is not None for r in recs),
         "excluded": sum(r.exclusion is not None for r in recs),
-        "actions": dict(Counter(r.action.action_id for r in recs if r.action).most_common()),
+        "actions": dict(Counter("+".join(r.action.steps) for r in recs if r.action).most_common()),
         "simulation": {
             "solved": sum(r.action.tier <= 1 for r in recs if r.action),
             "creates_new_congestion": sum(bool(r.action.overloads) for r in recs if r.action),

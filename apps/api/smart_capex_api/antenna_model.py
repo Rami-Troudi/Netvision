@@ -57,6 +57,15 @@ class Moves:
     to: dict[str, tuple[float, float]]
     """Share of its users that each other cell receives, in the same two cases."""
 
+    def then(self, other: Moves) -> Moves:
+        """Both actions: the second one moves its share of the users that the first one leaves."""
+        kept = (self.kept[0] * other.kept[0], self.kept[1] * other.kept[1])
+        to = dict(self.to)
+        for key, (low, high) in other.to.items():
+            before = to.get(key, (0.0, 0.0))
+            to[key] = (before[0] + self.kept[0] * low, before[1] + self.kept[1] * high)
+        return Moves(kept, to)
+
 
 class Bands:
     """The cells of a network by technology and band, to find the closest sites quickly."""

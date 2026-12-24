@@ -2,7 +2,7 @@
 // structures the console was written for (baseline, daily observations,
 // recommendation cards, before/after simulation results).
 
-import { runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3Setting, type V3Summary } from "../radio/v3Model";
+import { runV3Simulation, siteOfCell, type V3Alternative, type V3CellDetail, type V3LearnedResult, type V3Recommendation, type V3Setting, type V3SimRequest, type V3Summary } from "../radio/v3Model";
 import { fetchCellActions, type NvAction, type NvShareNeeded } from "../radio/v3Actions";
 import { csvText } from "./csv";
 import { decimal, percent, serverText, siteText, t } from "./text";
@@ -154,6 +154,10 @@ export const ACTIONS: Record<string, ActionInfo> = {
   new_site: { name: t("Add Capacity Site"), timeline: "long_terme", effect: t("Build a new site to take part of the traffic") },
 };
 
+/** "Neighbor Offload + Add Sector" when two actions go together. */
+export const actionName = (id: string, also?: string | null): string =>
+  [id, also].flatMap((a) => (a ? [ACTIONS[a]?.name ?? a] : [])).join(" + ");
+
 export interface RecommendationCard {
   actionId: string;
   title: string;
@@ -177,8 +181,13 @@ export interface RecommendationCard {
 
 const EXCLUSIONS: Record<string, string> = {
   coverage_limited: t("Adding capacity would not help: radio quality is weak. Check coverage, obstacles and interference first."),
+  no_simulation: t("No action can be simulated for this cell: it has no other band and no neighbor close enough."),
   core_limited: t("Adding capacity would not help: connections to the core network fail (S1). Check the transmission link first."),
 };
+
+const TIMELINES: Array<ActionInfo["timeline"]> = ["court_terme", "moyen_terme", "long_terme"];
+const slowest = (...ids: Array<string | undefined>) =>
+  TIMELINES[Math.max(0, ...ids.map((id) => TIMELINES.indexOf(ACTIONS[id ?? ""]?.timeline)))];
 
 const pct = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100));
 
@@ -192,8 +201,8 @@ export function recommendationCards(detail: Pick<V3CellDetail, "congestion" | "r
   }
   const card = (a: Omit<V3Alternative, "family" | "label" | "helpers" | "reason"> & { family: string | null; reason: string | null }): RecommendationCard => ({
     actionId: a.action_id,
-    title: ACTIONS[a.action_id]?.name ?? a.action_id,
-    timeline: ACTIONS[a.action_id]?.timeline ?? "court_terme",
+    title: actionName(a.action_id, a.setting?.also?.action_id),
+    timeline: slowest(a.action_id, a.setting?.also?.action_id),
     family: a.family ?? "",
     reason: serverText(a.reason).replace(/^\p{Ll}/u, (first) => first.toUpperCase()),
     recoveryPct: pct(a.recovery_rate),
@@ -245,7 +254,7 @@ const ANTENNA_ACTIONS = new Set(["downtilt", "tilt_power", "uptilt_facing"]);
 /** Actions whose users are placed by the radio model. */
 const RADIO_ACTIONS = new Set([...ANTENNA_ACTIONS, "add_sector", "new_site"]);
 /** Among the notes of the server, the one that says what was simulated. */
-const SETTING_NOTE = /^(décalage|nouveau|nouvelle|downtilt|uptilt|puissance)/;
+const SETTING_NOTE = /^(\d+ % des utilisateurs vers|décalage|nouveau|nouvelle|downtilt|uptilt|puissance)/;
 
 /** The change of load, in words; a range when only its two ends are known. */
 function changeText(name: string, low: number, high: number): string {
@@ -265,12 +274,13 @@ function learnedNote(res: V3LearnedResult, error: number | null): string {
   const setting = res.notes.find((note) => SETTING_NOTE.test(note));
   if (setting) parts.push(t("Simulated: {0}.", serverText(setting)));
   const untested = res.validated === false;
-  if (untested && RADIO_ACTIONS.has(res.action_id)) {
+  if (res.also) parts.push(t("The effects of the two actions are multiplied. No real case had both, so this is not confirmed."));
+  if (untested && !res.also && RADIO_ACTIONS.has(res.action_id)) {
     parts.push(t("Computed from physics: 3GPP path loss and antenna pattern, flat ground, no buildings. The range covers two ways of spreading the users."));
     if (ANTENNA_ACTIONS.has(res.action_id)) parts.push(t("Real sectors did not confirm this effect, so the range includes no change."));
     else if (res.evidence === "physics") parts.push(t("No real case confirms this effect here, so the range includes no change."));
   }
-  if (untested && res.action_id === "add_band") parts.push(t("At best the users spread over the bands of the sector in proportion to their bandwidth; at worst nothing changes."));
+  if (untested && !res.also && res.action_id === "add_band") parts.push(t("At best the users spread over the bands of the sector in proportion to their bandwidth; at worst nothing changes."));
   if (error !== null) {
     const errors = [
       t("{0} load points", decimal(error)),
@@ -284,7 +294,7 @@ function learnedNote(res: V3LearnedResult, error: number | null): string {
     if (!res.busy_hour) parts.push(t("The load is an average over all hours, not the busy hour."));
     else if (!res.is_synthetic) parts.push(t("These are averages over the 4 busiest hours."));
   }
-  if (res.action_id === "interband_balancing") {
+  if (res.action_id === "interband_balancing" && !res.also) {
     parts.push(res.is_synthetic ? t("The users go to the other bands in proportion to their active users.") : t("The users go to the other bands in proportion to those they already have."));
   }
   const neighbours = res.cells.some((c) => c.role === "neighbour" && c.prb_after === null);
@@ -299,6 +309,7 @@ function learnedNote(res: V3LearnedResult, error: number | null): string {
 
 /** Why a result has no test error. */
 function unprovenText(res: V3LearnedResult, isRange: boolean): string {
+  if (res.also) return t("Physical estimate, not validated.");
   if (res.evidence === "estimate" && ["add_band", "new_site"].includes(res.action_id)) return t("Estimate: better than no change on real cases, but not precise for one cell.");
   if (RADIO_ACTIONS.has(res.action_id) || res.action_id === "add_band") return t("Physical estimate, not validated.");
   return isRange ? t("Not validated: two published load formulas, the range covers both.") : t("Not validated: published load formula, not checked on this network. The tested model is not installed on this server.");
@@ -348,7 +359,7 @@ export function consoleLearnedResult(res: V3LearnedResult): ConsoleSimResult {
   if (range) verdict = changeText(loadName, change(range[0]), change(range[1]));
   else if (target.prb_after !== null) verdict = changeText(loadName, change(target.prb_after), change(target.prb_after));
   return {
-    action: res.action_id,
+    action: res.also ? "pair" : res.action_id,
     before: side(target.prb_before, res.throughput_kbps?.[0]),
     after: side(target.prb_after, res.throughput_kbps?.[1]),
     affected: res.cells.flatMap((c) => {
@@ -499,7 +510,7 @@ export class ConsoleData {
     return actions.map((a) => ({ ...a, reason: a.reason && serverText(a.reason) }));
   }
 
-  async simulate(cellKey: string, actionId: string, params: Record<string, number>): Promise<ConsoleSimResult> {
+  async simulate(cellKey: string, actionId: string, params: Omit<V3SimRequest, "action_id">): Promise<ConsoleSimResult> {
     const res = await runV3Simulation(this.apiUrl, cellKey, { action_id: actionId, ...params }).catch((err: Error) => {
       throw new Error(serverText(err.message));
     });
@@ -514,7 +525,7 @@ export class ConsoleData {
       const b = this.baseline[key];
       const o = obs[key];
       const r = this.recommendations.get(key);
-      const action = r?.action_id ? ACTIONS[r.action_id]?.name ?? r.action_id : r?.exclusion;
+      const action = r?.action_id ? actionName(r.action_id, r.setting?.also?.action_id) : r?.exclusion;
       return [day, key, b?.site_label, b?.place, b?.technology, b?.frequency_band, o?.load, o?.throughput, o?.active_users, o?.cqi, o ? (o.congested ? 1 : 0) : null, b?.days_congested, b?.days_observed, b?.lost_users_month, b?.lost_gb_month, action, r?.family, r?.recovered_users_month, r?.recovered_gb_month, r?.sim_target_days_after, serverText(r?.reason)].map(csvText).join(",");
     });
     return [header.join(","), ...rows].join("\n");

@@ -20,7 +20,7 @@ from .antenna_model import MAX_SITES, Bands
 from .capex_model import LEARNED_ACTIONS, CapexPrediction, PredictionUnavailable, capex_model
 from .errors import ServiceFailure
 from .infrastructure import shared_pool
-from .opex_model import dataset_inputs, opex_model
+from .opex_model import Step, dataset_inputs, opex_model
 from .recommender import action_blocker
 from .v3_engine import (
     ACTION_PRIORS,
@@ -414,7 +414,9 @@ def _supported(rec: dict[str, Any], technology: str) -> dict[str, Any]:
     if rec.get("action_id"):
         away = (rec.get("setting") or {}).get("distance_m", 0.0)
         backed = evidence(rec["action_id"], technology, away)
-        # The engine uses the formulas, not the tested trees.
+        # The engine uses the formulas, not the tested trees, and no real case had two actions.
+        if "also" in (rec.get("setting") or {}):
+            backed = "physics"
         rec["evidence"] = "estimate" if backed == "validated" else backed
     return rec
 
@@ -509,11 +511,16 @@ async def v3_cell(request: Request, response: Response, cell_key: str) -> dict[s
 SIM_RADIUS_M = 9_000.0
 
 
-class SimulationRequest(BaseModel):
+class SimulationStep(BaseModel):
     action_id: str
     tilt_delta_deg: float | None = Field(default=None, ge=-10, le=10)
     power_delta_db: float | None = Field(default=None, ge=-6, le=6)
     share: float | None = Field(default=None, ge=0, le=0.9)
+
+
+class SimulationRequest(SimulationStep):
+    also: SimulationStep | None = None
+    """A second action, applied together with the first one."""
 
 
 async def _local_network(pool: asyncpg.Pool, rev: str, cell_key: str):
@@ -621,7 +628,9 @@ def _action_list(
     """Every action, those of the recommendation engine first and in its order."""
     cell = next(c for c in configs if c.cell_key == cell_key)
     site_cells = [c for c in configs if c.site_id == cell.site_id]
-    found = {r["action_id"]: r for r in recommended}
+    # Two actions together are listed under the first one, before that action alone.
+    found = {r["action_id"]: r for r in reversed(recommended)}
+    found = {r["action_id"]: found[r["action_id"]] for r in recommended}
     model = opex_model(model_dir, is_synthetic)
     kpis = dataset_inputs(configs, days, cell_key, is_synthetic)
     out = []
@@ -681,10 +690,11 @@ def _run_simulation(
 ) -> dict[str, Any]:
     cell = next(c for c in configs if c.cell_key == cell_key)
     site_cells = [c for c in configs if c.site_id == cell.site_id]
-    blocked = action_blocker(cell, site_cells, body.action_id)
-    if blocked:
-        raise HTTPException(status_code=422, detail=f"Action non applicable : {blocked}")
-    if body.action_id in LEARNED_ACTIONS:
+    steps = [body, body.also] if body.also else [body]
+    for step in steps:
+        if blocked := action_blocker(cell, site_cells, step.action_id):
+            raise HTTPException(status_code=422, detail=f"Action non applicable : {blocked}")
+    if len(steps) == 1 and body.action_id in LEARNED_ACTIONS:
         try:
             predicted = capex_model(model_dir).predict(configs, cell_key, body.action_id)
             return {"method": "learned", "evidence": "validated", **_answer(predicted)}
@@ -693,20 +703,40 @@ def _run_simulation(
     try:
         model = opex_model(model_dir, is_synthetic)
         kpis = dataset_inputs(configs, days, cell_key, is_synthetic)
-        predicted = model.predict(
-            configs,
-            cell_key,
-            body.action_id,
-            body.share,
-            body.tilt_delta_deg,
-            kpis,
-            body.power_delta_db,
-            facing,
-        )
+        if body.also:
+            both = [
+                Step(s.action_id, s.share, s.tilt_delta_deg, s.power_delta_db, facing)
+                for s in steps
+            ]
+            predicted = model.predict_pair(configs, cell_key, both, kpis)
+        else:
+            predicted = model.predict(
+                configs,
+                cell_key,
+                body.action_id,
+                body.share,
+                body.tilt_delta_deg,
+                kpis,
+                body.power_delta_db,
+                facing,
+            )
     except PredictionUnavailable as exc:
         raise HTTPException(status_code=422, detail=f"Pas de prédiction : {exc}") from exc
     backed = predicted.evidence or model.evidence(cell, body.action_id, kpis)
-    return {"method": "learned", "evidence": backed, **_answer(predicted)}
+    also = body.also.action_id if body.also else None
+    return {"method": "learned", "evidence": backed, "also": also, **_answer(predicted)}
+
+
+def _facing(listed: list[dict[str, Any]], pair: bool) -> str | None:
+    """The cell that the engine chose to uptilt, for the same kind of simulation first."""
+    for r in sorted(listed, key=lambda r: ("also" in r["setting"]) != pair):
+        for step in (r["setting"], r["setting"].get("also") or {}):
+            if step.get("facing"):
+                return step["facing"]
+        # A network loaded by an older version.
+        if r["action_id"] == "uptilt_facing" and r["helpers"]:
+            return r["helpers"][0]
+    return None
 
 
 def _answer(predicted: CapexPrediction) -> dict[str, Any]:
@@ -734,14 +764,14 @@ async def v3_cell_actions(request: Request, response: Response, cell_key: str) -
 async def v3_simulate(
     request: Request, response: Response, cell_key: str, body: SimulationRequest
 ) -> dict[str, Any]:
-    if body.action_id not in ACTION_PRIORS:
+    wanted = [body.action_id, *([body.also.action_id] if body.also else [])]
+    if len(set(wanted)) < len(wanted) or not set(wanted) <= set(ACTION_PRIORS):
         raise HTTPException(status_code=422, detail="Action inconnue.")
     pool = await _pool(request)
     ds = await _active(pool)
     configs, days = await _local_network(pool, ds["dataset_revision"], cell_key)
     listed = await _recommended(pool, ds["dataset_revision"], cell_key)
-    tilted = (r["helpers"] for r in listed if r["action_id"] == body.action_id == "uptilt_facing")
-    facing = next((h[0] for h in tilted if h), None)
+    facing = _facing(listed, bool(body.also)) if "uptilt_facing" in wanted else None
     model_dir = request.app.state.settings.capex_model_dir
     payload = await asyncio.to_thread(
         _run_simulation, configs, days, cell_key, body, model_dir, ds["is_synthetic"], facing

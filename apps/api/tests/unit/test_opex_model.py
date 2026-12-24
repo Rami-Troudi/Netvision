@@ -20,6 +20,7 @@ from smart_capex_api.v3_engine import CellDay
 from smart_capex_api.v3_routes import (
     SimulationRequest,
     _action_list,
+    _facing,
     _run_simulation,
     _supported,
 )
@@ -511,6 +512,44 @@ def test_a_new_sector_or_site_relieves_the_cell(area) -> None:
     assert _run(area, "", "add_sector")["evidence"] == "physics"
     with pytest.raises(HTTPException, match="4G uniquement"):
         _run(_as_5g(area), "", "add_band")
+
+
+def test_two_actions_together_relieve_more_than_each_one(area) -> None:
+    also = {"action_id": "add_sector"}
+    alone = _run(area, "", "add_sector")["cells"][0]["prb_after_range"]
+    both = _synthetic(area, "", "neighbour_offload", share=0.2, also=also)
+    before, low, high = _range(both)
+    assert low < min(alone) and high < before
+    assert both["also"] == "add_sector" and both["evidence"] == "physics"
+    assert both["notes"][0].count(" ; ") == 1 and len(both["cells"]) > 1
+    # Rebalancing sends its users to the other band, a tilt to the other sites.
+    also = {"action_id": "downtilt", "tilt_delta_deg": 2}
+    cells = _synthetic(area, "", "interband_balancing", share=0.2, also=also)["cells"]
+    assert SISTER in [c["cell_key"] for c in cells] and len(cells) > 2
+    with pytest.raises(HTTPException, match="4G uniquement"):
+        _synthetic(_as_5g(area), "", "neighbour_offload", share=0.2, also={"action_id": "add_band"})
+
+
+def test_the_cell_to_uptilt_is_the_one_of_the_engine() -> None:
+    def option(action, setting, helpers=()):
+        return {"action_id": action, "setting": setting, "helpers": list(helpers)}
+
+    pair = option("neighbour_offload", {"also": {"action_id": "uptilt_facing", "facing": "P"}})
+    alone = option("uptilt_facing", {"facing": "S"}, ["S"])
+    assert _facing([pair, alone], True) == "P" and _facing([pair, alone], False) == "S"
+    assert _facing([option("uptilt_facing", {}, ["OLD"])], False) == "OLD"
+    assert _facing([option("downtilt", {})], False) is None
+
+
+def test_the_formulas_send_no_users_to_a_congested_band(network) -> None:
+    cells, days = network
+    third = [replace(c, cell_key="A-S1-L2100", band="L2100") for c in cells if c.cell_key == SISTER]
+    days = days + [
+        replace(d, cell_key="A-S1-L2100", prb=95.0) for d in days if d.cell_key == SISTER
+    ]
+    res = _synthetic((cells + third, days), "", "interband_balancing", share=0.2)
+    assert [c["cell_key"] for c in res["cells"]] == [TARGET, SISTER]
+    assert not any("déjà au-dessus" in w for w in res["warnings"])
 
 
 @pytest.fixture

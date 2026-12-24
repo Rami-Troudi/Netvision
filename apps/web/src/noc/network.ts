@@ -1,7 +1,7 @@
 // Figures for a group of cells (the country, an area, a selection) and the
 // worklist: which cells to treat first. No money, only users (UE) and GB.
 import type { V3Recommendation } from "../radio/v3Model";
-import { ACTIONS } from "./consoleData";
+import { actionName } from "./consoleData";
 import { csvText } from "./csv";
 import { decimal, serverText } from "./text";
 
@@ -117,8 +117,8 @@ export function worklist(cells: CellFacts[], filter: WorklistFilter): CellFacts[
     .sort(byGain);
 }
 
-export const actionName = (rec: V3Recommendation | null): string =>
-  rec?.action_id ? ACTIONS[rec.action_id]?.name ?? rec.action_id : "";
+export const recommendedName = (rec: V3Recommendation | null): string =>
+  rec?.action_id ? actionName(rec.action_id, rec.setting?.also?.action_id) : "";
 
 const round = (value: number | null | undefined, digits = 2) => (value === null || value === undefined ? null : Number(value.toFixed(digits)));
 
@@ -128,7 +128,7 @@ export function cellsCsv(cells: CellFacts[], day: string, scope: string): string
     i + 1, scope, day, c.key, c.siteName, c.place, c.technology, c.band, round(c.lat, 5), round(c.lon, 5),
     round(c.load), round(c.throughput), round(c.users), round(c.cqi), c.load === null ? null : Number(c.congested),
     c.daysCongested, c.daysObserved, round(c.lostUe), round(c.lostGb),
-    actionName(c.rec), c.rec?.action_id ? c.rec.family : null, round(c.rec?.recovered_users_month), round(c.rec?.recovered_gb_month), serverText(c.rec?.reason),
+    recommendedName(c.rec), c.rec?.action_id ? c.rec.family : null, round(c.rec?.recovered_users_month), round(c.rec?.recovered_gb_month), serverText(c.rec?.reason),
   ].map(csvText).join(","));
   return [header.join(","), ...rows].join("\r\n");
 }

@@ -343,6 +343,7 @@ body.map-fullscreen .sidebar { display: none; }
 .timeline-badge { margin-right: 8px; }
 .action-effect { margin-top: 6px; }
 .action-hint, .action-note { font-size: 13px; color: var(--text-secondary); }
+.action-also { padding: 8px 10px; border: var(--line); font-size: 14px; }
 .action-hint-warning { padding-left: 10px; border-left: 4px solid var(--functional-yellow); color: var(--text-primary); }
 .action-error { padding-left: 10px; border-left: 4px solid var(--status-congested); font-weight: 700; }
 .action-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; }

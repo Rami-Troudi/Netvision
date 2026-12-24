@@ -80,6 +80,7 @@ const RULES: Array<[RegExp, string]> = [
 const PREFIXES: Array<[RegExp, string]> = [
   [/^Action non applicable : /, "Action not applicable: "],
   [/^Pas de prédiction : /, "No prediction: "],
+  [/^aucune autre action ne suffit : /, "No other action is enough: "],
 ];
 
 /** "1 other band(s)" -> "1 other band", "2 other band(s)" -> "2 other bands". */
@@ -96,5 +97,7 @@ export function toEnglish(text: string | null | undefined): string {
   for (const [rule, english] of RULES) {
     if (rule.test(text)) return withPlural(text.replace(rule, english));
   }
+  // Two actions together.
+  if (text.includes(" ; ")) return text.split(" ; ").map(toEnglish).join("; ");
   return text;
 }

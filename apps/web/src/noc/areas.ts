@@ -5,7 +5,7 @@ import { addAdminLabelLevel, addNormalAdminLevel } from "../map/adminLayers";
 import type { AdminLevel, AdminUnit } from "../types/admin";
 import { AreaIndex, areaForClick, LEVEL_NAMES, type AreaPayload, type AreaUnit } from "./areaIndex";
 import { byId, fetchJson, h, saveCsv, setGeoJson, showLayer, type ConsoleHost } from "./host";
-import { actionName, byGain, cellsCsv, compact, worklist, WORKLIST_DEFAULT, type CellFacts } from "./network";
+import { recommendedName, byGain, cellsCsv, compact, worklist, WORKLIST_DEFAULT, type CellFacts } from "./network";
 import { count, t } from "./text";
 
 export type BoundaryMode = "auto" | AdminLevel | "none";
@@ -173,7 +173,7 @@ export class Areas {
       h("div", { class: "scope-top-title" }, top.length ? t("Treat first") : t("No cell needs an action here.")),
       ...top.map((c) => h("button", { type: "button", class: "scope-cell", onclick: () => this.host.selectCell(c.key) },
         h("span", { class: "scope-cell-name" }, c.key),
-        h("span", {}, t("{0}, +{1} users, +{2} GB / month", actionName(c.rec), compact(c.rec?.recovered_users_month), compact(c.rec?.recovered_gb_month))))),
+        h("span", {}, t("{0}, +{1} users, +{2} GB / month", recommendedName(c.rec), compact(c.rec?.recovered_users_month), compact(c.rec?.recovered_gb_month))))),
     );
   }
 

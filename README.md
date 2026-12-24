@@ -80,11 +80,13 @@ Every action of the simulator gives a result without any private file. What it r
 
 ### Recommendations
 
-The engine is in `apps/api/smart_capex_api/recommender.py`. For each cell congested on 5 days or more, it simulates every possible action with several settings, day by day, with the formulas above. It keeps the smallest setting that solves the cell without overloading another one. Then it orders the actions:
+The engine is in `apps/api/smart_capex_api/recommender.py`. It gives the best action for each congested cell, not an investment plan: every cell is looked at on its own, with the loads of today around it. For a cell congested on 5 days or more, it simulates the actions with several settings, day by day, with the formulas above, and keeps the smallest setting that solves the cell. An action must not congest another cell, nor add congested days to one that already is. A congested band takes no users. The next step is tried only when the one before does not solve the cell:
 
-1. those that solve the cell, before those that may solve it or only help, and last those that overload another cell;
-2. OPEX before CAPEX;
-3. the best backed by real cases first; for CAPEX, new band, then new sector, then new site.
+1. one action on the existing site: OPEX first, then a new band, then a new sector;
+2. two actions together, for example an offload and a new sector;
+3. a new site.
+
+When nothing solves the cell, the action that comes closest is given, and the ones that overload another cell come last. The best backed by real cases go first. The effects of two actions are multiplied; no real case had both, so a pair is always marked as not confirmed.
 
 A cell is solved when fewer than 5 days stay above 80 % PRB. Only the load is simulated, not the throughput. A downtilt or a lower power is only tried on a cell that reaches beyond its neighbors. The days left and the users recovered are estimates. A network loaded by an older version keeps its recommendations until it is imported again.
 

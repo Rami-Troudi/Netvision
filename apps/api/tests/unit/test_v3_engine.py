@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from smart_capex_api.antenna_model import Moves
 from smart_capex_api.recommender import (
     ActionCandidate,
     action_blocker,
@@ -198,13 +199,63 @@ def test_a_full_network_gets_new_equipment() -> None:
     assert ladder == [a for a in ("add_band", "add_sector", "new_site") if a in ladder]
 
 
-def test_a_cell_that_no_method_can_simulate_still_gets_an_action() -> None:
+def test_a_new_site_comes_only_when_nothing_else_solves_the_cell() -> None:
+    cells = _around()
+    for default in (20.0, 60.0, 74.0, 78.0, 79.9):
+        found = _options(cells, _days(cells, HOT, {}, default=default))
+        site = [a for a in found if a.action_id == "new_site"]
+        assert not site or all(a.tier > 1 for a in found if a.action_id != "new_site")
+        assert not site or site[0].reason.startswith("aucune autre action ne suffit")
+    # Every band is there and full, and so are the neighbours.
+    cells = [c for c in _around(("L800", "L1800", "L2100", "L2600"))]
+    cells += [replace(c, cell_key=f"{c.cell_key}x", sector=4) for c in cells if c.sector == 3]
+    days = _days(cells, HOT, {}, default=79.99)
+    assert _options(cells, days)[0].action_id == "new_site"
+
+
+def test_two_actions_together_come_before_a_new_site() -> None:
+    cells = _around()
+    days = _days(cells, HOT, {"A-1-L800": 50.0}, default=65.0)
+    days = [replace(d, prb=99.0) if d.cell_key == HOT and d.prb > 80 else d for d in days]
+    best, *rest = _options(cells, days)
+    assert len(best.steps) == 2 and best.tier <= 1 and not best.overloads
+    assert " ; " in best.reason and "new_site" not in best.steps
+    assert rest and all(a.tier > 1 and len(a.steps) == 1 for a in rest)
+
+
+def test_no_action_makes_a_congested_cell_worse() -> None:
+    cells = _around()
+    # The other band is congested too, on other days: it takes no users.
+    days = [d for d in _days(cells, HOT, {}, default=20.0) if d.cell_key != "A-1-L800"]
+    days += series("A-1-L800", 79.0, congested_days=6)
+    found = _options(cells, days)
+    assert "interband_balancing" not in {a.action_id for a in found}
+    # Neighbours congested on 6 days, and just below the limit on the others.
+    near = [c.cell_key for c in cells if c.site_id != "A" and c.band == "L1800"]
+    days = [d for d in _days(cells, HOT, {}, default=20.0) if d.cell_key not in near]
+    days += [d for k in near for d in series(k, 79.9, congested_days=6)]
+    offload = [a for a in _options(cells, days) if a.action_id == "neighbour_offload"]
+    assert not offload or set(offload[0].overloads) <= set(near) and offload[0].tier == 4
+
+
+def test_the_second_action_moves_the_users_that_the_first_one_leaves() -> None:
+    both = Moves((0.8, 0.8), {"X": (0.2, 0.2)}).then(
+        Moves((0.5, 1.0), {"X": (0.5, 0.0), "Y": (0, 0)})
+    )
+    assert both.kept == (0.4, 0.8)
+    assert (
+        both.to["X"] == (0.2 + 0.8 * 0.5, 0.2)
+        and round(sum(v[0] for v in both.to.values()), 9) == 0.6
+    )
+
+
+def test_a_cell_that_no_method_can_simulate_gets_no_action() -> None:
     cells = [c for c in _site("A", 10.0, 36.0, ("N3500",))]
     cells = [replace(c, technology="5G") for c in cells]
     hot = cells[0].cell_key
     _, recs = recommend(cells, _days(cells, hot, {}))
     (rec,) = [r for r in recs if r.cell_key == hot]
-    assert rec.action.action_id == "new_site" and rec.action.recovered_users_month is None
+    assert rec.action is None and rec.exclusion == "no_simulation" and rec.rank is None
 
 
 def test_actions_that_cannot_apply_say_why() -> None:
@@ -225,9 +276,9 @@ def test_ranking_is_by_users_recovered() -> None:
     for c in cells:
         if c.cell_key in ("A-1-L1800", "B-1-L1800"):
             n = 20 if c.site_id == "A" else 6
-            days += series(c.cell_key, 74.0, congested_days=n)
+            days += series(c.cell_key, 40.0, congested_days=n)
         else:
-            days += series(c.cell_key, 74.0)
+            days += series(c.cell_key, 40.0)
     _, recs = recommend(cells, days)
     ranked = [r.cell_key for r in recs if r.rank]
     assert ranked.index("A-1-L1800") < ranked.index("B-1-L1800")

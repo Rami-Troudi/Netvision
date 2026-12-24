@@ -28,7 +28,7 @@ def test_action_list_recommends_what_the_ranking_recommends() -> None:
             assert best["action_id"] == item["action_id"], item["cell_key"]
             assert sorted(best["helpers"]) == sorted(item["helper_cells"]), item["cell_key"]
             # Its setting, entered in the simulator, relieves the cell again.
-            setting = {k: v for k, v in best["setting"].items() if k in SETTINGS}
+            setting = {k: v for k, v in best["setting"].items() if k in (*SETTINGS, "also")}
             body = {"action_id": best["action_id"], **setting}
             found = client.post(f"/cells/{item['cell_key']}/simulate", json=body)
             assert found.status_code == 200, (item["cell_key"], found.text)

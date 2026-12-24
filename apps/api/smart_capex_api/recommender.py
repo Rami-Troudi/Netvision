@@ -8,10 +8,14 @@ settings, day by day at the busy hour:
 * what it does to the loads: the published load formulas of ``opex_model``, for the cell
   that loses users and for each cell that receives them.
 
-A setting is clean when no other cell becomes chronically loaded. The smallest clean
-setting that solves the cell is kept for each action. Then the actions are ordered: those
-that solve the cell first, a range that includes no change after the others; then OPEX before
-CAPEX; then the ones best backed by real cases. The middle of a range is what counts.
+A setting is clean when no other cell becomes chronically loaded, and none that already is
+gets more congested days. The smallest clean setting that solves the cell is kept for each
+action. Then the actions are ordered: those that solve the cell first, a range that includes
+no change after the others; then OPEX before CAPEX; then the ones best backed by real cases.
+The middle of a range is what counts.
+
+Each step is only tried when the one before does not solve the cell: one action on the
+existing site, then two of them together, and a new site last.
 
 Only the load is simulated: a congested day is solved when its PRB is no longer above
 80 %. Throughput and radio quality are not. The gains are estimates, not promises.
@@ -23,6 +27,8 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import combinations
+from typing import Any
 
 import numpy as np
 
@@ -56,6 +62,10 @@ UPTILTS = (1.0, 2.0, 3.0, 4.0)
 POWERS = (-1.0, -2.0, -3.0, -4.0, -5.0, -6.0)
 OFFSETS = (1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
 FACING_TRIED = 3
+SAME_ANTENNA = {"downtilt", "tilt_power"}
+"""Not tried together: the radio model gives each one alone."""
+NO_SIMULATION = "no_simulation"
+NOTHING_ELSE = "aucune autre action ne suffit : "
 HELPERS_SHOWN = 6
 MIN_SHARE_SHOWN = 0.02
 
@@ -73,13 +83,20 @@ class ActionCandidate:
     recovered_gb_month: float | None = None
     helpers: tuple[str, ...] = ()
     reason: str = ""
-    setting: dict[str, float] = field(default_factory=dict)
-    """What to enter in the simulator to find this result again."""
+    setting: dict[str, Any] = field(default_factory=dict)
+    """What to enter in the simulator to find this result again. ``also`` holds the second
+    action, with its own setting, when two are needed."""
     days_before: int | None = None
     days_after: int | None = None
     days_after_range: tuple[int, int] | None = None
     overloads: tuple[str, ...] = ()
-    """Cells that would become chronically loaded."""
+    """Cells that would become chronically loaded, or that already are and would get worse."""
+
+    @property
+    def steps(self) -> list[str]:
+        """The action, then the second one if there is one."""
+        also = self.setting.get("also")
+        return [self.action_id, also["action_id"]] if also else [self.action_id]
 
     @property
     def tier(self) -> int:
@@ -134,6 +151,14 @@ class Series:
         values = values[np.isfinite(values)]
         return float(values.mean()) if len(values) else math.nan
 
+    def full(self, key: str) -> bool:
+        """Chronically loaded: such a cell has no room for more users."""
+        return key in self.of and loaded_days(self.of[key][0]) >= CHRONIC_MIN_DAYS
+
+
+def loaded_days(prb: np.ndarray) -> int:
+    return int((prb > PRB_CONGESTED).sum())
+
 
 def _excess(prb: np.ndarray) -> np.ndarray:
     return np.where(prb > PRB_CONGESTED, (prb - PRB_CONGESTED) / np.maximum(prb, 1.0), 0.0)
@@ -148,11 +173,49 @@ class Trial:
         self.hot = np.isin(series.days, congested)
         self.scale = MONTH_DAYS / max(int(np.isfinite(self.prb).sum()), 1)
         self.users = series.users(cell.cell_key)
+        self.tried: dict[str, list[tuple[Moves, str, dict[str, Any]]]] = defaultdict(list)
 
     def run(
-        self, action_id: str, moves: Moves, reason: str, setting: dict[str, float]
+        self, action_id: str, moves: Moves, reason: str, setting: dict[str, Any]
+    ) -> ActionCandidate:
+        self.tried[action_id].append((moves, reason, setting))
+        return self.result(action_id, moves, reason, setting)
+
+    def solved(self, moves: Moves) -> bool:
+        after = sum(simulated_loads(self.cell.technology, self.prb, moves.kept)) / 2
+        return int((self.hot & (after > PRB_CONGESTED)).sum()) < CHRONIC_MIN_DAYS
+
+    def pair(self) -> ActionCandidate | None:
+        """The two actions that solve the cell together, with the least effort.
+
+        Each action was tried alone first. Nothing proves on real cases that two effects
+        multiply: a pair is an estimate, whatever backs its actions.
+        """
+        order = [a for a in ACTION_PRIORS if a in self.tried]
+        found = []
+        for one, two in combinations(order, 2):
+            if {one, two} == SAME_ANTENNA:
+                continue
+            both = [
+                (first.then(second), f"{why} ; {also_why}", {**setting, "also": also})
+                for first, why, setting in self.tried[one]
+                for second, also_why, more in self.tried[two]
+                for also in [{"action_id": two, **more}]
+            ]
+            for moves, reason, setting in sorted(both, key=lambda b: -sum(b[0].kept)):
+                if self.solved(moves):
+                    result = self.result(one, moves, reason, setting)
+                    if result.tier <= 1:
+                        found.append(result)
+                        break
+        return choose_action(found, self.cell.technology)[0]
+
+    def result(
+        self, action_id: str, moves: Moves, reason: str, setting: dict[str, Any]
     ) -> ActionCandidate:
         family, label = ACTION_PRIORS[action_id]
+        if "also" in setting and ACTION_PRIORS[setting["also"]["action_id"]][0] == "CAPEX":
+            family = "CAPEX"
         low, high = simulated_loads(self.cell.technology, self.prb, moves.kept)
         after = (low + high) / 2
         lost = self.hot * _excess(self.prb)
@@ -167,8 +230,7 @@ class Trial:
             if ratio is None:
                 continue
             fuller = sum(simulated_loads(self.cell.technology, prb, (ratio,))) / 2
-            before, then = (int((v > PRB_CONGESTED).sum()) for v in (prb, fuller))
-            if before < CHRONIC_MIN_DAYS <= then:
+            if loaded_days(fuller) >= max(CHRONIC_MIN_DAYS, loaded_days(prb) + 1):
                 overloads.append(key)
             added = np.maximum(_excess(fuller) - _excess(prb), 0.0)
             users -= float(np.nansum(active * added))
@@ -218,9 +280,10 @@ def _candidates(
     out: list[ActionCandidate | None] = []
     others = [c for c in site_cells if c.technology == cell.technology and c != cell]
 
-    # Balancing: the other bands of the sector take the users, in proportion to theirs.
+    # Balancing: the other bands of the sector take the users, in proportion to theirs. A band
+    # that is congested itself takes none.
     sisters = {c.cell_key: series.users(c.cell_key) for c in others if c.sector == cell.sector}
-    sisters = {k: v for k, v in sisters.items() if v > 0}
+    sisters = {k: v for k, v in sisters.items() if v > 0 and not series.full(k)}
     total = sum(sisters.values())
     if total > 0 and trial.users > 0:
         tried = []
@@ -244,23 +307,25 @@ def _candidates(
             sector, moves = best_new_sector(area, turns)
             reason = f"nouveau secteur à {sector.azimuth_deg:.0f}°"
             out.append(_best_setting([trial.run("add_sector", no_change_too(moves), reason, {})]))
-        if math.isfinite(nearest_m):
-            distance, moves = best_new_site(area, nearest_m)
-            if evidence("new_site", cell.technology, distance) == "physics":
-                moves = no_change_too(moves)
-            reason = f"nouveau site à {distance:.0f} m devant la cellule"
-            tried = [trial.run("new_site", moves, reason, {"distance_m": round(distance)})]
-            out.append(_best_setting(tried))
 
     if cell.technology == "4G" and (added := new_band(cell, others)):
         band, width, moves = added
         reason = f"nouvelle porteuse {band} ({width:.0f} MHz) sur le secteur"
         out.append(_best_setting([trial.run("add_band", moves, reason, {})]))
     found = [c for c in out if c is not None]
-    if found:
+    if any(c.tier <= 1 for c in found):
         return found
-    family, label = ACTION_PRIORS["new_site"]
-    return [ActionCandidate("new_site", family, label, reason="aucune action simulable ici")]
+    if both := trial.pair():
+        return [both, *found]
+    # Nothing on the existing sites is enough: only now a new site.
+    if area is not None and math.isfinite(nearest_m):
+        distance, moves = best_new_site(area, nearest_m)
+        if evidence("new_site", cell.technology, distance) == "physics":
+            moves = no_change_too(moves)
+        reason = f"{NOTHING_ELSE}nouveau site à {distance:.0f} m devant la cellule"
+        site = trial.run("new_site", moves, reason, {"distance_m": round(distance)})
+        found += [c for c in [_best_setting([site])] if c]
+    return found
 
 
 def _radio_candidates(
@@ -286,7 +351,8 @@ def _radio_candidates(
                 break
             moves = no_change_too(area.changed(replace(facing, tilt_deg=facing.tilt_deg - degrees)))
             reason = f"-{degrees:.0f}° de tilt sur {facing.cell_key}"
-            found = trial.run("uptilt_facing", moves, reason, {"tilt_delta_deg": degrees})
+            setting = {"tilt_delta_deg": degrees, "facing": facing.cell_key}
+            found = trial.run("uptilt_facing", moves, reason, setting)
             # The cell that is tilted comes first: the simulator needs it.
             rest = tuple(k for k in found.helpers if k != facing.cell_key)
             tried.append(replace(found, helpers=(facing.cell_key, *rest)))
@@ -319,13 +385,17 @@ def choose_action(
 ) -> tuple[ActionCandidate | None, list[ActionCandidate]]:
     """The best action, then the others in order."""
 
-    def key(c: ActionCandidate) -> tuple[int, bool, int, int]:
-        if c.family == "OPEX":
-            backed = EVIDENCE_ORDER.index(evidence(c.action_id, technology))
-        else:
-            backed = CAPEX_LADDER.index(c.action_id)
+    def key(c: ActionCandidate) -> tuple[int, int, int, int, int]:
+        built = [a for a in c.steps if a in CAPEX_LADDER]
+        # What has to be built: nothing, a band, a sector, one of them with another action,
+        # both, a new site.
+        effort = 0
+        if built:
+            effort = 5 if "new_site" in built else 2 + len(built) if len(c.steps) > 1 else 0
+            effort = effort or 1 + CAPEX_LADDER.index(c.action_id)
+        backed = max(EVIDENCE_ORDER.index(evidence(a, technology)) for a in c.steps)
         # Balancing comes first in the list: its users stay where they are.
-        return (c.tier, c.family != "OPEX", backed, order.index(c.action_id))
+        return (c.tier, effort, len(c.steps), backed, sum(order.index(a) for a in c.steps))
 
     order = list(ACTION_PRIORS)
     ordered = sorted(candidates, key=key)
@@ -335,7 +405,9 @@ def choose_action(
 def recommend(
     configs: Sequence[CellConfig], days: Iterable[CellDay]
 ) -> tuple[dict[str, CellCongestion], list[Recommendation]]:
-    """Classify every cell and recommend one action per chronic, non-excluded cell.
+    """Classify every cell and recommend the best action for each chronic, non-excluded cell.
+
+    Each cell is looked at on its own, with the loads of today around it.
 
     Recommendations come back ranked network-wide by users recovered per month,
     then GB, then lost users.
@@ -361,11 +433,12 @@ def recommend(
         congestion[key] = cong
         if not cong.chronic:
             continue
-        action, rest = None, []
-        if not cong.exclusion:
+        action, rest, exclusion = None, [], cong.exclusion
+        if not exclusion:
             nearest = nearest_m[cell.site_id]
             found = _candidates(cell, cong, by_site[cell.site_id], series, bands, nearest)
             action, rest = choose_action(found, cell.technology)
+            exclusion = None if action else NO_SIMULATION
         recs.append(
             Recommendation(
                 cell_key=key,
@@ -379,7 +452,7 @@ def recommend(
                 lost_gb_month=cong.lost_gb_month,
                 action=action,
                 alternatives=rest,
-                exclusion=cong.exclusion,
+                exclusion=exclusion,
             )
         )
 

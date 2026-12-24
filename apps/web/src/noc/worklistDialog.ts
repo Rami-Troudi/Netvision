@@ -2,7 +2,7 @@
 import { ACTIONS } from "./consoleData";
 import type { Areas } from "./areas";
 import { byId, h, saveCsv, type ConsoleHost } from "./host";
-import { actionName, cellsCsv, compact, summarize, worklist, WORKLIST_DEFAULT, type WorklistFilter } from "./network";
+import { recommendedName, cellsCsv, compact, summarize, worklist, WORKLIST_DEFAULT, type WorklistFilter } from "./network";
 import { count, percent, t } from "./text";
 
 const PAGE = 100;
@@ -68,7 +68,7 @@ export class WorklistDialog {
       h("td", {}, h("button", { type: "button", class: "link-btn", onclick: () => { this.host.closeDialog("worklist-modal"); this.host.selectCell(c.key); } }, c.key), h("div", { class: "cell-place" }, c.place || c.siteName)),
       cell(c.load === null ? "--" : percent(c.load), true),
       cell(c.daysCongested === null ? "--" : t("{0} of {1}", c.daysCongested, c.daysObserved), true),
-      cell(actionName(c.rec) || t("None")),
+      cell(recommendedName(c.rec) || t("None")),
       cell(c.rec?.action_id ? c.rec.family ?? "" : ""),
       cell(compact(c.lostUe), true),
       cell(c.rec?.action_id ? compact(c.rec.recovered_users_month) : "--", true),
