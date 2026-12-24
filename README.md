@@ -159,6 +159,6 @@ Every network stays in the database; the menu in the header changes the one show
 
 `scripts/generate_v3_synthetic.py` makes the synthetic network and `scripts/load_v3_dataset.py` loads a network into the database. The `demo-network` service runs both. If you have the site list `data/mock/current_network/tunisia_sites_v2.csv`, the generator uses it; otherwise it makes one up inside the governorate outlines, spread by the 2024 census population. The place of a delegation is then made up too.
 
-The map data of `scripts/map-data.sh` is ready to use. The scripts that made it need source files that are not published; they are in the git history (commit `1bb7b67`).
+The map data of `scripts/map-data.sh` is ready to use. The scripts that made it need source files that are not published; they are in the git history (commit `961d00e`).
 
 Census figures: INS (Tunisia), RGPH 2014 and 2024. Basemap: OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.
