@@ -137,7 +137,7 @@ export class Areas {
         ...children.map((u) => h("option", { value: u.code }, u.name)),
       );
     }
-    byId("scope-actions").hidden = scope.kind === "country";
+    byId("scope-actions").hidden = byId("scope-top").hidden = scope.kind === "country";
     if (scope.kind === "country") return;
     const top = worklist(this.cells(), WORKLIST_DEFAULT).slice(0, 3);
     byId("scope-top").replaceChildren(

@@ -66,7 +66,6 @@ export const consoleMarkup = `
             <nav aria-label="Area shown" id="scope-nav" hidden><ol class="scope-path" id="scope-path"></ol></nav>
             <select id="scope-children" aria-label="Area" hidden></select>
             <div id="scope-actions" hidden>
-                <div class="scope-top" id="scope-top"></div>
                 <div class="scope-buttons">
                     <button type="button" class="btn-secondary" id="scope-clear">All Tunisia</button>
                     <button type="button" class="btn-secondary" id="scope-list">List cells</button>
@@ -186,6 +185,7 @@ export const consoleMarkup = `
             </div>
         </div>
 
+        <div class="scope-top" id="scope-top" hidden></div>
     </aside>
 
     <!-- Map Container -->

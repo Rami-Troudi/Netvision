@@ -407,20 +407,20 @@ button.search-item:hover { background: var(--bg-surface-muted); }
 .reco-more summary { padding: 10px 0; font-weight: 700; cursor: pointer; }
 
 /* ===== Area or selection shown on the left ===== */
-.scope-bar { display: grid; gap: 10px; padding: 16px 16px 0; }
+.scope-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px 16px 0; }
 .noc #scope-children { border-color: #000000; font-weight: 700; }
 .scope-bar[hidden], .scope-bar [hidden], .popover[hidden], .map-menu[hidden], .noc [hidden] { display: none; }
 .scope-path { display: flex; flex-wrap: wrap; align-items: center; min-height: 28px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
 .scope-path li + li::before { content: "/"; margin: 0 6px; color: var(--text-secondary); font-weight: 400; }
 .scope-path button { padding: 0; border: 0; background: none; font: inherit; font-weight: 400; text-decoration: underline; }
 .scope-path button:hover, .link-btn:hover { text-decoration-thickness: 3px; }
-.scope-top { display: grid; margin-bottom: 10px; }
+.scope-top { display: grid; padding: 16px; }
 .scope-top-title { font-size: 13px; color: var(--text-secondary); }
 .scope-cell { display: grid; padding: 6px 0; border: 0; border-bottom: var(--line); background: #ffffff; text-align: left; font-size: 13px; }
 .scope-cell:hover { background: var(--bg-surface-muted); }
 .scope-cell-name { font-weight: 700; overflow-wrap: anywhere; }
-.scope-buttons { display: grid; grid-template-columns: auto auto auto; gap: 6px; }
-.scope-buttons .btn-secondary { min-height: 36px; padding: 4px 6px; font-size: 13px; white-space: nowrap; }
+.scope-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.scope-buttons .btn-secondary { flex: 1 0 auto; width: auto; min-height: 36px; padding: 4px 6px; font-size: 13px; white-space: nowrap; }
 .worklist-open { width: 100%; margin-bottom: 8px; }
 
 /* ===== Map tools ===== */
