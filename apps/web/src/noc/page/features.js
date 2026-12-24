@@ -121,10 +121,6 @@ export function buildFeaturesForTime() {
                 opacity: 0.4,
                 load: null,
                 congested: false,
-                issue_type: 'Normal',
-                root_cause: '-',
-                severity: 0,
-                health_score: 100,
                 throughput: null,
                 cqi: null,
                 has_low_cqi: false,
@@ -163,9 +159,7 @@ export function buildFeaturesForTime() {
                 band,
                 azimuth,
                 radius,
-                dynamic_radius_supported: true,
-                severity: 0,
-                issue_type: 'Normal'
+                dynamic_radius_supported: true
             },
             geometry: null
         });
@@ -197,8 +191,8 @@ export function updateFeaturesForTime(observations = {}) {
             point.properties.traffic_loss_ue = cell?.lost_users_month ?? 0;
             point.properties.traffic_loss_gb = cell?.lost_gb_month ?? 0;
         }
-        const { status, color, load, cqi, has_low_cqi, congested, severity, issue_type, dynamic_radius_supported } = day;
-        Object.assign(state.sectorFeatures[i].properties, { status, color, load, cqi, has_low_cqi, congested, severity, issue_type, dynamic_radius_supported });
+        const { status, color, load, cqi, has_low_cqi, congested, dynamic_radius_supported } = day;
+        Object.assign(state.sectorFeatures[i].properties, { status, color, load, cqi, has_low_cqi, congested, dynamic_radius_supported });
     });
     syncSectorRadius(observations);
     factsCache.points = null;
@@ -224,7 +218,6 @@ export function cellFacts() {
         cqi: p.cqi,
         congested: Boolean(p.congested),
         status: p.status,
-        health: p.health_score,
         daysCongested: p.days_congested,
         daysObserved: p.days_observed,
         lostUe: state.baseline[p.cell_name]?.lost_users_month || 0,

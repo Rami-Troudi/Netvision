@@ -5,17 +5,17 @@ import { ImportApi } from '../importApi';
 import { ImportPage } from '../importPage';
 import { NetworkMenu } from '../networkMenu';
 import { closePopovers, installAccordion, trapFocus } from '../panels';
-import { count, language, longDate, percent, setLanguage, t, translatePage } from '../text';
+import { count, language, longDate, setLanguage, t, translatePage } from '../text';
 import { createWorkbench } from '../workbench';
 import { hideSiteInfoPanel, selectCell, showSection, showSiteInfoPanel } from './cellCard';
 import { renderExploreCharts, setupExploreModal } from './charts';
 import { closeTopModal, readPreference, showNotification, toggleModal, writePreference } from './dialogs';
-import { exportCSV, exportJSON, simpleReport } from './exports';
+import { exportCSV } from './exports';
 import { buildFeaturesForTime, cellFacts, factsCache } from './features';
 import { updateStatsUI } from './figures';
-import { applyFilters, collectIssueTypes, populateFrequencyFilters, populateIssueFilters, resetFiltersUI, setupRange, syncFilterInputs, updateScopedFigures } from './filters';
+import { applyFilters, populateFrequencyFilters, resetFiltersUI, setupLoadRange, syncFilterInputs, updateScopedFigures } from './filters';
 import { applyLayerVisibility, initMap, resetView, setViewButtons, setViewMode, setVisualizationMode, switchBasemap, toggleMapFullscreen, updateVisibleSectors } from './map';
-import { buildActionParamsUI, clearActionResult, renderActionPanel, runSimulation, runSitePlanningSimulation } from './simulator';
+import { buildActionParamsUI, clearActionResult, renderActionPanel, runSimulation } from './simulator';
 import { api, state } from './state';
 import { loadUnifiedTimeSlice, setupUnifiedTimelineControls, unifiedTimeline } from './timeline';
 
@@ -116,11 +116,6 @@ function setupEventHandlers() {
         state.map?.getCanvas().focus();
     });
 
-    document.getElementById('filter-low-cqi')?.addEventListener('change', (e) => {
-        state.filters.showLowCQIOnly = e.target.checked;
-        applyFilters();
-    });
-
     document.querySelectorAll('input[data-filter]').forEach(cb => {
         cb.addEventListener('change', () => {
             const key = cb.dataset.filter;
@@ -137,22 +132,7 @@ function setupEventHandlers() {
         }
     });
 
-    document.getElementById('issue-type-filters')?.addEventListener('change', (e) => {
-        if (e.target instanceof HTMLInputElement && e.target.dataset.issue) {
-            const issue = e.target.dataset.issue;
-            state.filters.issueTypes[issue] = e.target.checked;
-            applyFilters();
-        }
-    });
-
-    document.getElementById('btn-apply-filters')?.addEventListener('click', applyFilters);
     document.getElementById('btn-reset-filters')?.addEventListener('click', resetFiltersUI);
-
-    // Export buttons
-    document.getElementById('export-json')?.addEventListener('click', () => exportJSON(false));
-    document.getElementById('export-csv')?.addEventListener('click', () => exportCSV(false));
-    document.getElementById('export-report')?.addEventListener('click', simpleReport);
-    document.getElementById('export-congested')?.addEventListener('click', () => exportCSV(true));
 
     document.getElementById('btn-analytics')?.addEventListener('click', () => toggleModal('analytics-modal', true));
     document.getElementById('analytics-close')?.addEventListener('click', () => toggleModal('analytics-modal', false));
@@ -164,7 +144,6 @@ function setupEventHandlers() {
         state.workbench?.clearSimulation();
     });
     document.getElementById('action-run')?.addEventListener('click', () => runSimulation(state.selectedCellName, actionSelect?.value));
-    document.getElementById('site-planning-run')?.addEventListener('click', () => runSitePlanningSimulation(state.selectedCellName));
     renderActionPanel(state.selectedCellName);
 
     [['layer-sectors', 'sectors'], ['layer-sites', 'sites'], ['layer-labels', 'labels'], ['layer-rings', 'rings']].forEach(([id, key]) => {
@@ -174,8 +153,7 @@ function setupEventHandlers() {
             updateVisibleSectors();
         });
     });
-    setupRange('load', 'loadRange', (min, max) => `${percent(min)} - ${percent(max)}`);
-    setupRange('severity', 'severityRange', (min, max) => `${min} - ${max}`);
+    setupLoadRange();
     document.getElementById('btn-map-fullscreen')?.addEventListener('click', toggleMapFullscreen);
     // Data Exploration Modal
     setupExploreModal();
@@ -218,7 +196,7 @@ function setupKeyboard() {
             case '3': e.preventDefault(); setViewMode('3d'); break;
             case 'a': e.preventDefault(); toggleModal('analytics-modal', true); break;
             case 'd': e.preventDefault(); toggleModal('explore-modal', true); renderExploreCharts(); break;
-            case 'e': e.preventDefault(); toggleModal('export-modal', true); break;
+            case 'e': e.preventDefault(); exportCSV(); break;
             case 'i': e.preventDefault(); importPage.open(); break;
             case 'm': e.preventDefault(); toggleMapFullscreen(); break;
         }
@@ -267,13 +245,15 @@ function startPage() {
     document.getElementById('btn-import').addEventListener('click', () => importPage.open());
     document.getElementById('btn-loading-import').addEventListener('click', () => importPage.open());
     document.getElementById('btn-refresh').addEventListener('click', () => window.location.reload());
-    ['shortcuts', 'export'].forEach((name) => {
-        document.getElementById(`btn-${name}`).addEventListener('click', () => {
-            closePopovers();
-            toggleModal(`${name}-modal`, true);
-        });
-        document.getElementById(`${name}-close`).addEventListener('click', () => toggleModal(`${name}-modal`, false));
+    document.getElementById('btn-export').addEventListener('click', () => {
+        closePopovers();
+        exportCSV();
     });
+    document.getElementById('btn-shortcuts').addEventListener('click', () => {
+        closePopovers();
+        toggleModal('shortcuts-modal', true);
+    });
+    document.getElementById('shortcuts-close').addEventListener('click', () => toggleModal('shortcuts-modal', false));
     setupKeyboard();
 }
 
@@ -301,7 +281,6 @@ async function init() {
         unifiedTimeline.currentIndex = state.timeIndex.length - 1;
         await loadUnifiedTimeSlice(unifiedTimeline.currentIndex);
         loadingDone('days', 75, t('KPIs, {0} to {1}', longDate(timeIndex[0].filename), longDate(timeIndex.at(-1).filename)));
-        populateIssueFilters(collectIssueTypes());
 
         initMap();
         state.workbench = createWorkbench(workbenchHost());

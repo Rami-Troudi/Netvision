@@ -31,7 +31,6 @@ test("a fresh installation shows its network on the map and simulates an action"
   await page.locator("#context-surface").selectOption("ins");
   await expect(page.locator("#context-legend")).toContainText("Total population");
 
-  await page.locator("#search-panel .panel-fold").click();
   await page.locator("#cell-search").fill("sousse");
   await page.locator("#search-results").getByRole("button").first().click();
   await expect(page.locator("#scope-path")).toContainText("Sousse");

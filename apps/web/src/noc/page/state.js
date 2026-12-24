@@ -74,10 +74,7 @@ export const state = {
     filters: {
         status: { congested: true, 'high-load': true, normal: true, idle: true, 'no-data': false, 'poor-cqi': true },
         bands: {},
-        issueTypes: {},
-        loadRange: [0, 100],
-        severityRange: [0, 100],
-        showLowCQIOnly: false
+        loadRange: [0, 100]
     },
     layers: {
         sectors: true,

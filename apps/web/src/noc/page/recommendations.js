@@ -21,7 +21,7 @@ export async function renderRecommendationsPanel(cellName) {
         renderSuggestion(null, text);
     };
 
-    if (!cellName) return showNote(t('Select a cell to see its recommendations'));
+    if (!cellName) return showNote('');
     showNote(t('Loading recommendations…'));
 
     try {

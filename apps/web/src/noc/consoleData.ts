@@ -30,10 +30,6 @@ export interface Observation {
   cqi: number | null;
   ta: number | null;
   congested: boolean;
-  severity: number;
-  issue_type: string;
-  root_cause: string;
-  health_score: number;
   traffic_loss_ue: number;
   traffic_loss_gb: number;
 }
@@ -89,39 +85,6 @@ export const TA_STEP_M = 78;
 /** "07-12-2026" from "2026-12-07": the console's timeline format. */
 export function timelineLabel(day: string): string {
   return day.split("-").reverse().join("-");
-}
-
-const ISSUES: Record<string, string> = {
-  "Congestion Confirmed": t("Congestion confirmed"),
-  "Load Warning": t("Load warning"),
-  "Weak Radio Quality": t("Weak radio quality"),
-  Normal: t("Normal"),
-};
-export const issueText = (type: string): string => ISSUES[type] ?? type;
-
-/**
- * Severity on 100: load above the threshold weighs most, then low throughput,
- * many users and weak radio. A cell that is not congested stays below 50.
- */
-export function gradeCell(
-  technology: string,
-  kpi: { load: number | null; throughput: number | null; users: number | null; cqi: number | null; congested: boolean },
-  rules: Rules,
-): Pick<Observation, "severity" | "issue_type" | "root_cause" | "health_score"> {
-  const low = rules.throughput_low_kbps[technology] ?? rules.throughput_low_kbps["4G"];
-  const saturated = kpi.load !== null && kpi.load > rules.prb_congested;
-  const slow = kpi.throughput !== null && kpi.throughput < low;
-  const crowded = kpi.users !== null && kpi.users > rules.users_high;
-  const weak = kpi.cqi !== null && kpi.cqi < CQI_WEAK;
-  const causes: string[] = [];
-  if (saturated) causes.push(`PRB load above ${rules.prb_congested}%`);
-  if (slow) causes.push(`throughput below ${low / 1000} Mbps`);
-  if (crowded) causes.push(`more than ${rules.users_high} active users`);
-  if (weak) causes.push(`CQI below ${CQI_WEAK}`);
-  let severity = (saturated ? 45 : 0) + (slow ? 20 : 0) + (crowded ? 20 : 0) + (weak ? 15 : 0);
-  if (!kpi.congested) severity = Math.min(severity, 49);
-  const issue = kpi.congested ? "Congestion Confirmed" : weak ? "Weak Radio Quality" : saturated ? "Load Warning" : "Normal";
-  return { severity, issue_type: issue, root_cause: causes.join("; ") || "Normal", health_score: 100 - severity };
 }
 
 const API = "/api";
@@ -432,7 +395,6 @@ export class ConsoleData {
         cqi: kpi.cqi,
         ta: ta == null ? null : ta / TA_STEP_M,
         congested: kpi.congested,
-        ...gradeCell(cell.technology, kpi, rules),
         traffic_loss_ue: cell.lost_users_month,
         traffic_loss_gb: cell.lost_gb_month,
       };

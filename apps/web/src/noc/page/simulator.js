@@ -1,4 +1,4 @@
-// The Action Simulator and Site Planning sections.
+// The Action Simulator section.
 import { simParam } from '../../radio/model';
 import { ACTIONS, actionName, loadChange, shareNeededText, tiltAreaText } from '../consoleData';
 import { announce } from '../panels';
@@ -11,27 +11,6 @@ import { api, state } from './state';
 let actionsRequestSeq = 0;
 
 let cellActions = new Map();
-
-function renderSitePlanningPanel(cellName) {
-    const panel = document.getElementById('site-planning-panel');
-    const selectedCellEl = document.getElementById('site-planning-selected-cell');
-    const runBtn = document.getElementById('site-planning-run');
-    const resultEl = document.getElementById('site-planning-result');
-    if (!panel || !selectedCellEl || !runBtn || !resultEl) return;
-    resultEl.dataset.seq = '';
-    resultEl.innerHTML = '';
-
-    if (!cellName) {
-        panel.classList.add('disabled');
-        runBtn.disabled = true;
-        resultEl.innerHTML = `<div class="action-hint">${t('Select a cell to simulate.')}</div>`;
-        return;
-    }
-
-    panel.classList.remove('disabled');
-    runBtn.disabled = false;
-    selectedCellEl.innerHTML = sanitizeRichHtml(`<strong>${escapeHtml(cellName)}</strong>`);
-}
 
 /** The answer first: the load before and after. What it rests on is folded. */
 function renderSimulationResult(container, result) {
@@ -91,38 +70,24 @@ async function simulateInto({ cellName, actionId, params, resultId, buttonId }) 
     }
 }
 
-export function runSitePlanningSimulation(cellName) {
-    if (!cellName) return;
-    simulateInto({
-        cellName,
-        actionId: 'new_site',
-        params: {},
-        resultId: 'site-planning-result',
-        buttonId: 'site-planning-run',
-    });
-}
-
 export function renderActionPanel(cellName) {
-    renderSitePlanningPanel(cellName);
-
     const panel = document.getElementById('action-panel');
     const select = document.getElementById('action-select');
     const runBtn = document.getElementById('action-run');
     const result = document.getElementById('action-result');
     if (!panel || !select || !runBtn || !result) return;
 
+    panel.hidden = !cellName;
+    document.getElementById('recommendation-panel').hidden = !cellName;
     renderRecommendationsPanel(cellName);
     loadCellActions(cellName);
     result.dataset.seq = '';
 
     if (!cellName) {
-        panel.classList.add('disabled');
         runBtn.disabled = true;
-        result.innerHTML = `<div class="action-hint">${t('Select a cell to simulate.')}</div>`;
         return;
     }
 
-    panel.classList.remove('disabled');
     clearActionResult(cellName);
     buildActionParamsUI(select.value || '');
 }

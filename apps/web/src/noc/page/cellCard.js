@@ -83,7 +83,6 @@ export function renderSuggestion(card, note = '') {
     box.replaceChildren(
         h('span', { class: 'cell-suggestion-label' }, t('Suggested action')),
         h('strong', {}, card.title),
-        h('p', {}, card.reason),
         card.evidence === 'physics' ? h('p', { class: 'cell-suggestion-note' }, t('Estimate, effect not confirmed')) : '',
         h('button', { type: 'button', class: 'btn-primary', id: 'cell-simulate', onclick: () => openSimulator(card.actionId, card.setting) }, t('Open the simulator')),
     );
@@ -131,12 +130,9 @@ export function showCellPopup(p, lngLat) {
     const popupBody = document.createElement('div');
     popupBody.className = 'cell-popup-body';
     const rows = [
-        [t('Site'), p.site_label || p.site_name],
-        [t('Sector and band'), `${sectorName(p.antenna_id)}, ${p.band}`],
         [t('Load'), formatPercent(p.load)],
         [t('Active users'), formatNumber(p.active_users)],
         [t('Congested days'), p.days_congested === null ? t('N/A') : t('{0} of {1}', p.days_congested, p.days_observed)],
-        [t('Users lost / month'), formatNumber(p.traffic_loss_ue, 1)],
     ];
     rows.forEach(([label, value]) => {
         const row = document.createElement('div');

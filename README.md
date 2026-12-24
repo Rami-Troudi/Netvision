@@ -45,24 +45,23 @@ Instead of typing these settings each time, write them in a file named `.env`, o
 - Move through the days with the slider, the arrows or play. Each cell has the color of its state at its busy hour: congested, high load, healthy or no data.
 - Click a cell or a site to open its card: congested days, load, throughput and users per day, and the proposed action.
 - Click an area to enter a governorate, then a delegation. The figures on the left follow the area. To leave it, click outside it, press Escape or choose "All Tunisia".
-- **Base map**: streets, satellite, or territory only. **View**: 2D, or 3D with the relief. **Visualization**: sectors or heatmap.
-- **Tools**: measure a distance, select cells in a rectangle, save views, export the map as an image.
+- **Tools**, at the top left: measure a distance, select cells in a rectangle, save views, export the map as an image.
 
 ### The panels
 
 | Panel | What it holds |
 | --- | --- |
-| Health and performance, Network impact | the state of the network or of the area, and what congestion costs in users and traffic |
-| Charts | distributions, and trends over time |
+| Figures | mean load, throughput and CQI, users lost, and the charts |
 | Active alerts | the congested cells of the day, and the priority worklist to sort, filter and export |
 | Search | a cell, a site or an area |
 | Recommendations | the best action for the selected cell, and the other options |
 | Action Simulator | any action with your own setting, and the loads before and after on the map |
-| Site Planning | a new site placed by hand on the map |
-| Filters | technology, band, state, place |
-| Layers | boundaries, census indicators, population, land cover, built-up areas, elevation, roads, relief shading |
+| Filters | state, band and load |
+| Map | base map, 2D or 3D, sectors or heatmap, census indicators and other colors, boundaries, population, roads, relief |
 
-"Data" exports are in the menu with the network's name, at the top. The same menu switches between imported networks and lists the keyboard shortcuts.
+Recommendations and the Action Simulator appear once a cell is selected.
+
+The menu with the network's name, at the top, exports the data as CSV. It also switches between imported networks and lists the keyboard shortcuts.
 
 ### Words used
 

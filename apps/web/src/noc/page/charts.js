@@ -1,21 +1,21 @@
 // Charts: shared settings, distributions and trends.
 import Chart from 'chart.js/auto';
-import { issueText } from '../consoleData';
+import { ACTIONS } from '../consoleData';
 import { explore } from '../explore';
-import { count, locale, percent, t } from '../text';
+import { locale, t } from '../text';
 import { toggleModal } from './dialogs';
-import { escapeHtml, formatThroughput } from './format';
-import { CONFIG, reducedMotion, state } from './state';
+import { escapeHtml } from './format';
+import { api, CONFIG, reducedMotion, state } from './state';
 
 if (reducedMotion) Chart.defaults.animation = false;
 
 /** A canvas says nothing to a screen reader: its label gives the title and the values. */
 const chartLabels = {
     id: 'chartLabels',
-    afterUpdate({ canvas, data, options }) {
+    afterUpdate({ canvas, data }) {
         if (!canvas.id) return;
         const card = canvas.closest('.analytics-card, .explore-chart-card')?.querySelector('h3')?.textContent;
-        const title = card || (options.plugins?.title?.display ? options.plugins.title.text : t('Before and after'));
+        const title = card || '';
         const number = (value) => Number(value ?? 0).toLocaleString(locale, { maximumFractionDigits: 1 });
         const parts = data.datasets.map((set) => {
             const name = set.label ? `${set.label}: ` : '';
@@ -28,7 +28,7 @@ const chartLabels = {
 
 Chart.register(chartLabels);
 
-const exploreCharts = { main: null, timeline: null };
+let exploreChart = null;
 
 // The first of January 2023 was a Sunday.
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i, 12).toLocaleDateString(locale, { weekday: 'long' }));
@@ -45,11 +45,9 @@ export function renderExploreCharts() {
     document.getElementById('explore-chart-title').textContent = {
         day: t('Per day'),
         week: t('Average per day of the week'),
-        all: t('All days together')
     }[by];
 
     const found = explore(state.timeIndex, by, metric, WEEKDAYS);
-    const daily = by === 'day' ? found : explore(state.timeIndex, 'day', metric, WEEKDAYS);
     const isCount = metric === 'congested';
     const number = (value) => (value || 0).toLocaleString(locale, { maximumFractionDigits: isCount ? 0 : 2 });
     const axis = { color: CONFIG.CHART.TEXT };
@@ -60,8 +58,8 @@ export function renderExploreCharts() {
         scales: { y: { beginAtZero: true, grid: { color: CONFIG.CHART.GRID }, ticks: axis }, x },
     });
 
-    exploreCharts.main?.destroy();
-    exploreCharts.main = new Chart(document.getElementById('chart-explore-main'), {
+    exploreChart?.destroy();
+    exploreChart = new Chart(document.getElementById('chart-explore-main'), {
         type: by === 'day' ? 'line' : 'bar',
         data: {
             labels: found.labels,
@@ -78,46 +76,12 @@ export function renderExploreCharts() {
         options: options({ grid: { display: false }, ticks: { ...axis, maxRotation: 45 } }),
     });
 
-    exploreCharts.timeline?.destroy();
-    exploreCharts.timeline = new Chart(document.getElementById('chart-explore-timeline'), {
-        type: 'line',
-        data: {
-            labels: daily.labels,
-            datasets: [{
-                label: metricLabel,
-                data: daily.values,
-                borderColor: CONFIG.CHART.SERIES,
-                backgroundColor: 'rgba(8, 94, 189, 0.12)',
-                borderWidth: 1.5,
-                fill: true,
-                tension: 0.2,
-                pointRadius: 0
-            }]
-        },
-        options: options({ display: false }),
-    });
-
-    const card = (icon, tone, label, value) => `
-        <div class="insight-card ${tone}">
-            <span class="icon">${icon}</span>
-            <div><div class="insight-label">${label}</div><div class="insight-value">${escapeHtml(value)}</div></div>
-        </div>`;
-    let cards;
-    if (by === 'all') {
-        // Only a count adds up; a total of averages means nothing.
-        cards = [
-            isCount && card('dns', '', t('Total (cells × days)'), number(found.total)),
-            card('analytics', '', t('Average per day'), number(found.average)),
-            card('trending_up', '', t('Highest day'), number(found.max)),
-            card('trending_down', '', t('Lowest day'), number(found.min)),
-        ].filter(Boolean);
-    } else {
-        const high = `${found.highest || '-'} (${number(found.max)})`;
-        const low = `${found.lowest || '-'} (${number(found.min)})`;
-        // A high CQI is good; every other metric is better low.
-        const [worst, best] = metric === 'avg_cqi' ? [low, high] : [high, low];
-        cards = [card('warning', 'insight-warning', t('Worst day'), worst), card('check_circle', 'insight-success', t('Best day'), best)];
-    }
+    const high = `${found.highest || '-'} (${number(found.max)})`;
+    const low = `${found.lowest || '-'} (${number(found.min)})`;
+    // A high CQI is good; every other metric is better low.
+    const [worst, best] = metric === 'avg_cqi' ? [low, high] : [high, low];
+    const card = (tone, label, value) => `<div class="insight-card ${tone}"><div class="insight-label">${label}</div><div class="insight-value">${escapeHtml(value)}</div></div>`;
+    const cards = [card('insight-warning', t('Worst day'), worst), card('insight-success', t('Best day'), best)];
     document.getElementById('explore-insights').innerHTML = `<div class="insights-grid">${cards.join('')}</div>`;
 }
 
@@ -127,7 +91,6 @@ export function setupExploreModal() {
         renderExploreCharts();
     });
     document.getElementById('explore-close')?.addEventListener('click', () => toggleModal('explore-modal', false));
-    document.getElementById('explore-refresh')?.addEventListener('click', renderExploreCharts);
     document.getElementById('explore-duration')?.addEventListener('change', renderExploreCharts);
     document.getElementById('explore-metric')?.addEventListener('change', renderExploreCharts);
 }
@@ -144,80 +107,54 @@ export function upsertChart(chartKey, ctx, config) {
     state.charts[chartKey] = new Chart(ctx, config);
 }
 
-const ISSUE_COLORS = Object.freeze({
-    'Normal': '#228722',
-    'Load Warning': '#FF7900',
-    'Threshold Warning': '#FF7900',
-    'Congestion Confirmed': '#CD3C14',
-    'Weak Radio Quality': '#7A4FB5',
-});
-
+/** The dialog of distributions, for the cells shown. */
 export function updateAnalyticsCharts(features) {
-    const issueCtx = document.getElementById('chart-issues');
-    const sevCtx = document.getElementById('chart-severity');
+    const actionCtx = document.getElementById('chart-actions');
+    const priorityCtx = document.getElementById('chart-priority');
     const bandCtx = document.getElementById('chart-bands');
     const loadCtx = document.getElementById('chart-load');
-    if (!issueCtx || !sevCtx || !bandCtx || !loadCtx) return;
-
-    const observed = features.filter((f) => f.properties.load !== null);
-    const mean = (key) => {
-        const values = observed.map((f) => f.properties[key]).filter((value) => value !== null && value !== undefined);
-        return values.length ? values.reduce((sum, value) => sum + Number(value), 0) / values.length : 0;
-    };
-    const summary = document.getElementById('analytics-summary');
-    if (summary) {
-        summary.innerHTML = [
-            [t('Cells shown (after filters)'), count(features.length)],
-            [t('Congested'), count(features.filter((f) => f.properties.congested).length)],
-            [t('Average load'), percent(mean('load'), 1)],
-            [t('Average throughput'), formatThroughput(mean('throughput'))],
-        ].map(([label, value]) => `<div class="analytics-summary-row"><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
-    }
+    if (!actionCtx || !priorityCtx || !bandCtx || !loadCtx) return;
 
     // The charts leave out the cells without a measurement: they are not at 0% load.
-    // Issue distribution
-    const issueCounts = {};
-    observed.forEach(f => {
-        const type = f.properties.issue_type || 'Normal';
-        issueCounts[type] = (issueCounts[type] || 0) + 1;
-    });
+    const observed = features.filter((f) => f.properties.load !== null);
 
-    upsertChart('issues', issueCtx, {
+    // Critical and high are the engine's P0 and P1; medium is congested on this day only.
+    const priorities = [0, 0, 0];
+    const actions = new Map();
+    features.forEach((f) => {
+        const rec = api.recommendations.get(f.properties.cell_name);
+        if (rec?.priority === 'P0') priorities[0]++;
+        else if (rec?.priority === 'P1') priorities[1]++;
+        else if (f.properties.congested) priorities[2]++;
+        const action = rec?.setting?.also ? 'pair' : rec?.action_id;
+        if (action) actions.set(action, (actions.get(action) || 0) + 1);
+    });
+    const rows = [...actions].sort((a, b) => b[1] - a[1]);
+
+    upsertChart('actions', actionCtx, {
         type: 'doughnut',
         data: {
-            labels: Object.keys(issueCounts).map(issueText),
+            labels: rows.map(([id]) => (id === 'pair' ? t('Two actions together') : ACTIONS[id]?.name || id)),
             datasets: [{
-                data: Object.values(issueCounts),
-                backgroundColor: Object.keys(issueCounts).map((type) => ISSUE_COLORS[type] || CONFIG.COLORS.NO_DATA),
-                borderWidth: 0
+                data: rows.map(([, cells]) => cells),
+                backgroundColor: ['#FF7900', '#4BB4E6', '#50BE87', '#FFB4E6', '#A885D8', '#FFD200', '#000000', '#999999', '#595959'],
+                borderColor: '#FFFFFF',
+                borderWidth: 1
             }]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: {
-                legend: { position: 'bottom', labels: { color: CONFIG.CHART.TEXT, boxWidth: 12 } }
-            }
+            cutout: '55%',
+            plugins: { legend: { position: 'right', labels: { color: CONFIG.CHART.TEXT, boxWidth: 12 } } }
         }
     });
 
-    // Severity distribution
-    const severityLabels = [t('Low (0-30)'), t('Medium (30-70)'), t('High (70-100)')];
-    const severityCounts = [0, 0, 0];
-    observed.forEach(f => {
-        const s = f.properties.severity || 0;
-        severityCounts[s < 30 ? 0 : s < 70 ? 1 : 2]++;
-    });
-
-    upsertChart('severity', sevCtx, {
+    upsertChart('priority', priorityCtx, {
         type: 'bar',
         data: {
-            labels: severityLabels,
-            datasets: [{
-                label: t('Cells'),
-                data: severityCounts,
-                backgroundColor: ['#228722', '#FF7900', '#CD3C14']
-            }]
+            labels: [t('Critical'), t('High'), t('Medium')],
+            datasets: [{ label: t('Cells'), data: priorities, backgroundColor: ['#CD3C14', '#FF7900', '#FFCC00'] }]
         },
         options: {
             responsive: true,

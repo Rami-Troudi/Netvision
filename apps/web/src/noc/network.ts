@@ -21,7 +21,6 @@ export interface CellFacts {
   /** Congested on the day shown. */
   congested: boolean;
   status: string;
-  health: number;
   daysCongested: number | null;
   daysObserved: number | null;
   lostUe: number;
@@ -38,7 +37,6 @@ export interface NetworkSummary {
   avgLoad: number;
   avgThroughput: number;
   avgCqi: number;
-  health: number;
   lostUe: number;
   lostGb: number;
   gainUe: number;
@@ -47,7 +45,7 @@ export interface NetworkSummary {
 }
 
 export function summarize(cells: CellFacts[]): NetworkSummary {
-  const total = { load: 0, throughput: 0, cqi: 0, health: 0, lostUe: 0, lostGb: 0, gainUe: 0, gainGb: 0 };
+  const total = { load: 0, throughput: 0, cqi: 0, lostUe: 0, lostGb: 0, gainUe: 0, gainGb: 0 };
   const seen = { load: 0, throughput: 0, cqi: 0 };
   let congested = 0;
   let highLoad = 0;
@@ -61,7 +59,6 @@ export function summarize(cells: CellFacts[]): NetworkSummary {
     add("load", cell.load);
     add("throughput", cell.throughput);
     add("cqi", cell.cqi);
-    if (cell.load !== null) total.health += cell.health;
     if (cell.congested) congested++;
     if (cell.status === "high-load") highLoad++;
     total.lostUe += cell.lostUe;
@@ -82,7 +79,6 @@ export function summarize(cells: CellFacts[]): NetworkSummary {
     avgLoad: mean("load"),
     avgThroughput: mean("throughput"),
     avgCqi: mean("cqi"),
-    health: seen.load ? total.health / seen.load : 0,
     lostUe: total.lostUe,
     lostGb: total.lostGb,
     gainUe: total.gainUe,

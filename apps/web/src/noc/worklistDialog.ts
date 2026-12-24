@@ -69,11 +69,9 @@ export class WorklistDialog {
       cell(c.load === null ? "--" : percent(c.load), true),
       cell(c.daysCongested === null ? "--" : t("{0} of {1}", c.daysCongested, c.daysObserved), true),
       cell(recommendedName(c.rec) || t("None")),
-      cell(c.rec?.action_id ? c.rec.family ?? "" : ""),
       cell(compact(c.lostUe), true),
       cell(c.rec?.action_id ? compact(c.rec.recovered_users_month) : "--", true),
-      cell(c.rec?.action_id ? compact(c.rec.recovered_gb_month) : "--", true),
-    )) : [h("tr", {}, h("td", { colspan: 9 }, t("No cell matches these filters.")))]));
+    )) : [h("tr", {}, h("td", { colspan: 7 }, t("No cell matches these filters.")))]));
     const more = byId("worklist-more");
     more.replaceChildren(...(rows.length > this.shown ? [h("button", { type: "button", class: "btn-secondary", onclick: () => { this.shown += PAGE; this.render(); } }, t("Show {0} more", Math.min(PAGE, rows.length - this.shown)))] : []));
   }

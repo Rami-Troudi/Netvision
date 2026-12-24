@@ -35,7 +35,6 @@ async function unfold(page: Page, panel: string) {
 }
 
 async function pick(page: Page, cell: string) {
-  await unfold(page, "search-panel");
   await page.locator("#cell-search").fill(cell);
   await page.locator("#search-results").getByRole("button", { name: cell }).click();
   await expect(page.locator("#cell-select")).toHaveValue(cell);
@@ -107,7 +106,6 @@ test("the cell panel and the map controls never cover each other", async ({ page
 
 test("search finds a cell and selects it", async ({ page }) => {
   await open(page);
-  await unfold(page, "search-panel");
   const input = page.locator("#cell-search");
   const results = page.locator("#search-results");
   await input.fill("medina"); // The site is written with an accent.
@@ -121,7 +119,7 @@ test("search finds a cell and selects it", async ({ page }) => {
   await expect(page.locator("#cell-info-panel")).toBeVisible();
   await expect(page.locator("#cell-info-name")).toContainText("Harbour Demo");
   await expect(page.locator("#cell-history")).toContainText("1 of 3 days congested");
-  await expect(page.locator("#site-planning-selected-cell")).toContainText(CELL_5G);
+  await expect(page.locator("#cell-select")).toHaveValue(CELL_5G);
   await expect(results.getByRole("button")).toHaveCount(0);
 });
 
@@ -319,9 +317,8 @@ test.describe("when the API fails", () => {
 test("the data export is a CSV with one row per cell", async ({ page }) => {
   await open(page);
   await page.locator("#btn-network").click();
-  await page.locator("#btn-export").click();
   const saved = page.waitForEvent("download");
-  await page.locator("#export-csv").click();
+  await page.locator("#btn-export").click();
   const lines = await csv(await saved);
   expect(lines[0]).toBe("day,cell_name,site,place,technology,band,prb_load_pct,throughput_kbps,active_users,cqi,congested,days_congested,days_observed,lost_users_month,lost_gb_month,recommended_action,family,recovered_users_month,recovered_gb_month,simulated_days_after,reason");
   expect(lines).toHaveLength(9);
@@ -330,7 +327,6 @@ test("the data export is a CSV with one row per cell", async ({ page }) => {
 
 test("the card shows the worst cell of a site and leads to the simulator", async ({ page }) => {
   await open(page);
-  await unfold(page, "search-panel");
   await page.locator("#cell-search").fill("medina");
   await page.locator("#search-results").getByRole("button").click();
   await expect(page.locator("#cell-info-place")).toHaveText("Demo Center, Demo North · 3 cells, 1 congested");
@@ -421,7 +417,6 @@ test("a first start waits for the synthetic network and says so", async ({ page,
 
 test("an area opens from the search and one level deeper from the map", async ({ page }) => {
   await open(page);
-  await unfold(page, "search-panel");
   await page.locator("#cell-search").fill("test gov");
   await page.locator("#search-results").getByRole("button").click();
   const path = page.locator("#scope-path");
@@ -448,6 +443,7 @@ test("an area opens from the search and one level deeper from the map", async ({
 test("every layer and base map can be shown", async ({ page }) => {
   await open(page);
   await page.locator("#layers-panel .panel-fold").click();
+  await page.getByText("More layers").click();
   for (const box of ["population", "roads", "relief"]) await page.locator(`label:has(#context-${box})`).click();
   const surface = page.locator("#context-surface");
   const legend = page.locator("#context-legend");
@@ -473,10 +469,10 @@ test("without boundaries the network still opens, and no area does", async ({ pa
   await page.route("**/map/areas.geojson", (route) => route.fulfill({ status: 404, body: "" }));
   await open(page);
   await page.locator("#layers-panel .panel-fold").click();
+  await page.getByText("More layers").click();
   await expect(page.locator("#boundary-field")).toBeHidden();
   await expect(page.locator("#scope-bar")).toBeHidden();
   // The place of a site then finds the site.
-  await unfold(page, "search-panel");
   await page.locator("#cell-search").fill("demo coast");
   await expect(page.locator("#search-results").getByRole("button")).toHaveText([/Harbour Demo/]);
   await unfold(page, "alerts-panel");
@@ -486,7 +482,7 @@ test("without boundaries the network still opens, and no area does", async ({ pa
 
 test("Escape closes every dialog and gives the focus back", async ({ page }) => {
   await open(page);
-  await unfold(page, "charts-panel");
+  await unfold(page, "figures-panel");
   await unfold(page, "alerts-panel");
   for (const [button, dialog] of [["btn-analytics", "analytics-modal"], ["btn-explore", "explore-modal"], ["btn-worklist", "worklist-modal"]]) {
     await page.locator(`#${button}`).click();

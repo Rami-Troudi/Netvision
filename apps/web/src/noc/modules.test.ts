@@ -10,7 +10,7 @@ import { siteNameInEnglish, toEnglish } from "./translate";
 const rec = (action: string | null, users = 0, gb = 0) => ({ action_id: action, family: "OPEX", recovered_users_month: users, recovered_gb_month: gb, reason: "nouveau secteur à 60°" }) as Recommendation;
 const cell = (key: string, over: Partial<CellFacts> = {}): CellFacts => ({
   key, site: key.slice(0, 1), siteName: `Site ${key.slice(0, 1)}`, place: "", band: "L800", technology: "4G", lon: 10, lat: 36, load: 50, throughput: 4000, users: 1, cqi: 10,
-  congested: false, status: "normal", health: 100, daysCongested: 0, daysObserved: 28, lostUe: 0, lostGb: 0, rec: null, ...over,
+  congested: false, status: "normal", daysCongested: 0, daysObserved: 28, lostUe: 0, lostGb: 0, rec: null, ...over,
 });
 
 describe("engine reasons", () => {
@@ -95,14 +95,14 @@ describe("engine reasons", () => {
 
 describe("group of cells", () => {
   const cells = [
-    cell("A1", { load: 90, congested: true, status: "congested", health: 40, lostUe: 5, rec: rec("downtilt", 3, 9) }),
+    cell("A1", { load: 90, congested: true, status: "congested", lostUe: 5, rec: rec("downtilt", 3, 9) }),
     cell("A2", { load: 70, status: "high-load", rec: rec("add_band", 8, 2) }),
     cell("B1", { load: null, throughput: null, cqi: null, status: "no-data", lostUe: 1, rec: rec(null) }),
   ];
 
   it("averages only the measured cells", () => {
-    expect(summarize(cells)).toMatchObject({ cells: 3, sites: 2, observed: 2, congested: 1, highLoad: 1, avgLoad: 80, health: 70, lostUe: 6, gainUe: 11, gainGb: 11, toTreat: 2 });
-    expect(summarize([])).toMatchObject({ cells: 0, avgLoad: 0, health: 0 });
+    expect(summarize(cells)).toMatchObject({ cells: 3, sites: 2, observed: 2, congested: 1, highLoad: 1, avgLoad: 80, lostUe: 6, gainUe: 11, gainGb: 11, toTreat: 2 });
+    expect(summarize([])).toMatchObject({ cells: 0, avgLoad: 0 });
   });
 
   it("ranks by users recovered and leaves out cells without an action", () => {

@@ -1,27 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { CellDetail, SimResult } from "../radio/model";
-import { ACTIONS, ConsoleData, consoleSimResult as simResult, gradeCell, loadChange, recommendationCards, shareNeededText, tiltAreaText, timelineLabel, type Rules } from "./consoleData";
+import { ACTIONS, ConsoleData, consoleSimResult as simResult, loadChange, recommendationCards, shareNeededText, tiltAreaText, timelineLabel, type Rules } from "./consoleData";
 import { buildSiteHierarchy, dayProperties } from "./cellModel";
 import { dayDate, explore } from "./explore";
 import { consoleMarkup } from "./markup";
 
 const rules: Rules = { prb_congested: 80, users_high: 2.5, throughput_low_kbps: { "4G": 3000, "5G": 10000 } };
-
-describe("gradeCell", () => {
-  const busy = { load: 90, throughput: 5000, users: 4, cqi: 9, congested: true };
-
-  it("uses the throughput limit of the technology", () => {
-    expect(gradeCell("5G", busy, rules).root_cause).toContain("throughput below 10 Mbps");
-    expect(gradeCell("4G", busy, rules).root_cause).not.toContain("throughput");
-  });
-
-  it("keeps a cell that is not congested below 50", () => {
-    const grade = gradeCell("4G", { load: 95, throughput: 1000, users: 9, cqi: 5, congested: false }, rules);
-    expect(grade.severity).toBe(49);
-    expect(grade.issue_type).toBe("Weak Radio Quality");
-  });
-});
 
 describe("dayProperties", () => {
   const colors = { CONGESTED: "congested", HIGH_LOAD: "high", HEALTHY: "healthy", NO_DATA: "none", CQI_POOR: "poor" };
@@ -39,7 +24,7 @@ describe("dayProperties", () => {
   });
 
   it("clears what an earlier day left when a cell has no measure", () => {
-    expect(dayProperties(undefined, 7, colors)).toMatchObject({ load: null, congested: false, severity: 0, ta: null, dynamic_radius_supported: false });
+    expect(dayProperties(undefined, 7, colors)).toMatchObject({ load: null, congested: false, ta: null, dynamic_radius_supported: false });
   });
 });
 
@@ -210,7 +195,7 @@ describe("days and sites", () => {
     // 7 and 14 December 2026 are Mondays.
     const days = [day("07-12-2026", 10), day("08-12-2026", 4), day("14-12-2026", 20)] as unknown as Parameters<typeof explore>[0];
     const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    expect(explore(days, "day", "congested", names)).toMatchObject({ values: [10, 4, 20], total: 34, max: 20, min: 4 });
+    expect(explore(days, "day", "congested", names)).toMatchObject({ values: [10, 4, 20], max: 20, min: 4 });
     const week = explore(days, "week", "congested", names);
     expect(week.values[week.labels.indexOf("Mon")]).toBe(15);
     expect(week.highest).toBe("Mon");
