@@ -2,6 +2,10 @@
 
 NetVision is a digital twin of a 4G and 5G radio network in Tunisia. It runs on one computer. You import your sites and KPIs, see the congested cells day by day on a map, get the best action for each cell, and simulate actions before touching the network.
 
+![The map with a simulated action: the load of the cell goes from 87% to 78%](docs/images/netvision.webp)
+
+[Try it in your browser](https://ramitroudi.me/#p-netvision). 1st place, AI for Telecom Innovation.
+
 It opens with a synthetic network of 14,421 cells, so everything can be tried at once. The page is in English and French.
 
 - [Install](#install)
