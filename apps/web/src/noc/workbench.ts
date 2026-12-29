@@ -107,7 +107,7 @@ export function createWorkbench(host: ConsoleHost): Workbench {
         title: `NetVision, ${host.dayLabel()}, ${areas.label()}`,
         activeLayers: [byId<HTMLSelectElement>("basemap-select").selectedOptions[0]?.textContent ?? basemap, viz === "heatmap" ? t("Load heatmap") : t("Site and sector status"), ...context.names()],
         filters: [t("{0} of {1} cells shown", count(host.filteredCells().length), count(host.cells().length))],
-        provenance: host.api.synthetic ? t("Synthetic data") : t("Orange Tunisia network data"),
+        provenance: host.api.synthetic ? t("Synthetic data") : t("Imported network data"),
         confidential,
       });
       downloadBlob(blob, `netvision-map-${host.day()}${confidential ? "-CONFIDENTIAL" : ""}.png`);

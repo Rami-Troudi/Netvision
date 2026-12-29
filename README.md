@@ -19,6 +19,8 @@ It opens with a synthetic network of 14,421 cells, so everything can be tried at
 
 ## Install
 
+NetVision runs entirely in Docker: one `docker compose up -d` builds and starts the page, the API and the database. No account, key, settings file or other program is needed.
+
 You need [Docker](https://docs.docker.com/get-docker/) with Compose, 5 GB of free disk and an internet connection for the first start. Docker Desktop on Windows and macOS includes Compose.
 
 1. Download this repository: `git clone https://github.com/Rami-Troudi/Netvision.git`, or "Code", "Download ZIP" on GitHub.
@@ -34,6 +36,8 @@ The first start downloads the map (290 MB), builds the application and makes the
 
 | To | Run |
 | --- | --- |
+| see if it runs | `docker compose ps` |
+| read its messages | `docker compose logs api web` |
 | stop it | `docker compose down` |
 | use another port | `NETVISION_PORT=8080 docker compose up -d` |
 | start without the synthetic network | `FIRST_NETWORK=false docker compose up -d` |
@@ -217,7 +221,7 @@ GitHub also installs NetVision from nothing, tests the page on the synthetic net
 
 ## Data and credits
 
-The synthetic network is made up: its sites, cells and KPIs are drawn from a fixed seed, spread by the population of each delegation. This repository holds no operator data.
+The synthetic network is made up: its sites, cells and KPIs are drawn from a fixed seed, spread by the population of each delegation. This repository, its images and its map files hold no operator data. The networks you import stay in Docker volumes on your computer, and `.gitignore` keeps backups, Excel files and database copies out of Git.
 
 | Data | Source | Licence |
 | --- | --- | --- |

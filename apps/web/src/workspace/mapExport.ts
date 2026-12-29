@@ -38,7 +38,7 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
   context.fillText(`${"NetVision"} · ${new Date().toLocaleDateString(language === "fr" ? "fr-FR" : "en-GB")}`, 26 * scale, 60 * scale);
   if (metadata.confidential) {
     context.font = `700 ${12 * scale}px system-ui, sans-serif`;
-    const label = t("ORANGE CONFIDENTIAL, internal use only");
+    const label = t("CONFIDENTIAL, internal use only");
     const paddingX = 12 * scale;
     const badgeWidth = context.measureText(label).width + paddingX * 2;
     const badgeHeight = 28 * scale;
@@ -58,7 +58,7 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
     context.rotate(-Math.PI / 8);
     for (let y = -source.height; y < source.height * 2; y += step / 2) {
       for (let x = -source.width; x < source.width * 2; x += step * 1.6) {
-        context.fillText(t("ORANGE CONFIDENTIAL"), x, y);
+        context.fillText(t("CONFIDENTIAL"), x, y);
       }
     }
     context.restore();
@@ -73,7 +73,7 @@ export async function captureMapPng(map: Map, metadata: MapExportMetadata): Prom
   context.fillStyle = "#64748b";
   context.fillText(`${t("Filters")}: ${metadata.filters.join(" · ")}`, 18 * scale, footerY + 43 * scale);
   context.fillText(
-    metadata.confidential ? `${metadata.provenance} · ${t("ORANGE CONFIDENTIAL, internal use only")}` : metadata.provenance,
+    metadata.confidential ? `${metadata.provenance} · ${t("CONFIDENTIAL, internal use only")}` : metadata.provenance,
     18 * scale,
     footerY + 62 * scale,
   );
